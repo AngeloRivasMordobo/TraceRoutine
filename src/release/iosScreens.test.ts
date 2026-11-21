@@ -12,10 +12,11 @@ import { LANGS, t, type Lang } from '../i18n';
 import { appStore, bootstrapStore } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { alerts, platform, press, resetStubs, tapAlert } from '../test/nativeStubs';
+import { Sheet } from '../ui/controls';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
-import { dark, light, mix } from '../ui/tokens';
+import { dark, light, mix, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -24,7 +25,11 @@ const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
 vi.mock('react-native-svg', async () => (await import('../test/nativeStubs')).svgStub);
-vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('../test/nativeStubs')).reactNativeStub.View }));
+// A phone with a 48-pt bar at the bottom: Android's 3-button navigation bar, or the iPhone's home indicator area.
+vi.mock('react-native-safe-area-context', async () => ({
+  SafeAreaView: (await import('../test/nativeStubs')).reactNativeStub.View,
+  useSafeAreaInsets: () => ({ top: 24, right: 0, bottom: 48, left: 0 }),
+}));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' }, platform: { ios: {} } } }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 vi.mock('expo-router', () => ({
@@ -361,5 +366,28 @@ describe('The "How much?" sheet', () => {
     const { html, text } = render(sheet('amount', 'km'), 'android', 'en');
     expect(text).toContain(`${t('today.valueHelp', undefined, 'en')} · km`);
     expect(html).toContain('data-placeholder="km"');
+  });
+});
+
+describe('A bottom sheet and the navigation bar', () => {
+  // Android draws modals edge to edge, so every sheet (Delete all data, Today's row menu, the log sheets) ran on
+  // behind the navigation bar and its last button had no room on screen (TR-112, TR-114).
+  /** Sheet with its children optional, so they can go as createElement's third argument. */
+  const AnySheet = Sheet as ComponentType<{ visible: boolean; onClose: () => void; title?: string; children?: ReactNode }>;
+  function OpenSheet() {
+    return createElement(AnySheet, { visible: true, onClose: () => {}, title: 'Delete all data?' }, 'Delete anyway');
+  }
+  /** The bottom padding of the sheet, its only view that sets one. */
+  const sheetPadding = (html: string) => {
+    const found = [...html.matchAll(/data-padding-bottom="([^"]+)"/g)].map((m) => Number(m[1]));
+    expect(found).toHaveLength(1);
+    return found[0];
+  };
+
+  it('ends above the bar on Android', () => {
+    expect(sheetPadding(render(OpenSheet, 'android', 'en').html)).toBe(space[12] + 48);
+  });
+  it('keeps its padding on iOS', () => {
+    expect(sheetPadding(render(OpenSheet, 'ios', 'en').html)).toBe(space[12]);
   });
 });

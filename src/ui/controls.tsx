@@ -3,15 +3,20 @@
  */
 import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from './theme';
 import { elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
+  // Android modals are edge to edge: while the app is, React Native draws every modal under the system bars too.
+  // A sheet anchored to the bottom ran on behind the navigation bar, so its last button had no room on screen
+  // ("Delete anyway", the row menu's "Edit": TR-112, TR-114). Its padding now clears the bar. iOS is unchanged.
+  const navBar = useSafeAreaInsets().bottom;
   const content = (
     <>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="close" />
-      <View style={[styles.sheet, { backgroundColor: th.surface }, elevation('lg', th)]}>
+      <View style={[styles.sheet, { backgroundColor: th.surface, paddingBottom: space[12] + (Platform.OS === 'android' ? navBar : 0) }, elevation('lg', th)]}>
         <View style={[styles.grab, { backgroundColor: th.line }]} />
         {!!title && <Text style={[styles.sheetTitle, { color: th.text }]}>{title}</Text>}
         {children}
@@ -23,7 +28,8 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
       {/* iOS lays the keyboard over the modal, so a field in a sheet (the value, the typed DELETE) and the
           button under it ended up hidden. The sheet now rides up on top of the keyboard and the backdrop
           shrinks. The modal fills the screen, so the view measures the keyboard in screen coordinates.
-          Android keeps the layout that is live on Google Play. */}
+          On Android the sheet is not wrapped: there is no keyboard avoidance, and the padding above clears the
+          navigation bar. */}
       {Platform.OS === 'ios' ? <KeyboardAvoidingView behavior="padding" style={styles.fill}>{content}</KeyboardAvoidingView> : content}
     </Modal>
   );
@@ -117,7 +123,7 @@ export function Input({ style, onFocus, onBlur, placeholderTextColor, ...props }
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: rgba(neutral[900], 0.5) },
-  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space[6], paddingBottom: space[12], gap: space[3] },
+  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space[6], gap: space[3] },
   grab: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: space[3] },
   sheetTitle: { fontFamily: font.medium, fontSize: font.size.lg, marginBottom: space[2] },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space[4], alignSelf: 'flex-start' },
