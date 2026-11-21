@@ -9,7 +9,8 @@
     "today": "Today",
     "month": "Month",
     "stats": "Stats",
-    "settings": "Settings"
+    "settings": "Settings",
+    "named": "{name}, tab, {n} of {count}"
   },
   "states": {
     "done": "done",

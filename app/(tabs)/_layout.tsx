@@ -1,18 +1,89 @@
 import { Tabs, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View, type ColorValue } from 'react-native';
+import type { BottomTabBarButtonProps } from 'expo-router/tabs';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { t } from '@/src/i18n';
 import { isTab, noteTabsShown, tabHref, tabToRestore } from '@/src/navigation/links';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, focusRing, font, stateFill } from '@/src/ui/tokens';
+import { accentRamp, focusRing, font, stateFill, stateInk, type InteractionState } from '@/src/ui/tokens';
 
+/** Whether the button a tab's icon and label are drawn in is pressed, hovered or holding keyboard focus (TabButton). */
+const TabState = createContext<InteractionState>({});
+
+/**
+ * The ink of a tab's icon or label: the bar's at rest, and always on the tab shown; hovered or pressed, a tab not
+ * shown turns the accent text, as the canvas hovers the tab bar (TR-150).
+ */
+function useTabInk(rest: ColorValue, shown: boolean): ColorValue {
+  const th = useTheme();
+  const state = useContext(TabState);
+  return shown || typeof rest !== 'string' ? rest : stateInk(th, rest, state);
+}
+
+/** React Navigation draws a tab's icon twice, shown and not, and fades between them; `focused` says which copy. */
 const icon = (name: UIIconKey) =>
   function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
-    return <UIIcon name={name} color={color} size={19} weight={focused ? 'fill' : 'regular'} />;
+    return <TabGlyph name={name} color={color} shown={focused} />;
   };
+
+function TabGlyph({ name, color, shown }: { name: UIIconKey; color: ColorValue; shown: boolean }) {
+  return <UIIcon name={name} color={useTabInk(color, shown)} size={19} weight={shown ? 'fill' : 'regular'} />;
+}
+
+/**
+ * A tab's label, drawn here so it can take its button's state, as React Navigation draws one: a line, centred, in the
+ * bar's 9.5, beside the icon where the bar is wide (a tablet). On iOS it keeps that size at any text size, since
+ * holding the tab shows its name large.
+ */
+function TabLabel({ color, shown, position, children }: { color: ColorValue; shown: boolean; position: 'beside-icon' | 'below-icon'; children: string }) {
+  return (
+    <Text numberOfLines={1} allowFontScaling={Platform.OS !== 'ios'} style={[styles.label, position === 'beside-icon' && styles.labelBeside, { color: useTabInk(color, shown) }]}>
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * A labelled tab's button. React Navigation's own showed nothing pressed on iOS and a black ripple on Android, and left
+ * keyboard focus to the platform; this one takes the app's states (TR-150). Its icon and label read them (TabState),
+ * and keyboard focus rings it 2 inside, since the tabs touch. React Navigation's press looks and its web link are
+ * dropped; the rest it gives the button is kept: its name for a screen reader, its role, its selected state and the
+ * large name iOS shows while it is held.
+ */
+function TabButton({ children, style, ref, href, android_ripple, pressColor, pressOpacity, hoverEffect, onPressIn, onPressOut, onHoverIn, onHoverOut, onFocus, onBlur, ...rest }: BottomTabBarButtonProps) {
+  const th = useTheme();
+  const ui = usePressState({ onPressIn, onPressOut, onHoverIn, onHoverOut, onFocus, onBlur });
+  return (
+    <TabState.Provider value={ui}>
+      <Pressable {...rest} {...ui.handlers} style={[style, ui.focused && focusRing(th, true)]}>
+        {children}
+      </Pressable>
+    </TabState.Provider>
+  );
+}
+
+/** The bar's slots in order, the "+" among them, and the title and glyph of each labelled tab. */
+const SLOTS = ['index', 'month', 'new', 'stats', 'settings'] as const;
+const LABELLED = {
+  index: { title: 'tabs.today', glyph: 'today' },
+  month: { title: 'tabs.month', glyph: 'month' },
+  stats: { title: 'tabs.stats', glyph: 'stats' },
+  settings: { title: 'tabs.settings', glyph: 'settings' },
+} as const;
+
+/**
+ * A labelled tab's options. iOS has no tab role for a view, so React Navigation names a tab "Today, tab, 1 of 5" for
+ * VoiceOver, the "+" counted, but only while it draws the label itself. TabLabel draws it now, so the tab is given that
+ * name here, in the app's language.
+ */
+function tab(slot: keyof typeof LABELLED) {
+  const title = t(LABELLED[slot].title);
+  const named = t('tabs.named', { name: title, n: SLOTS.indexOf(slot) + 1, count: SLOTS.length });
+  return { title, tabBarIcon: icon(LABELLED[slot].glyph), tabBarAccessibilityLabel: Platform.OS === 'ios' ? named : undefined };
+}
 
 /**
  * The middle slot of the design's bottom bar: a raised circular "+" with an accent
@@ -70,19 +141,24 @@ export default function TabLayout() {
         tabBarActiveTintColor: th.navActive,
         tabBarInactiveTintColor: th.navInactive,
         tabBarStyle: { backgroundColor: th.chrome, borderTopColor: th.surface2 },
-        tabBarLabelStyle: { fontFamily: font.medium, fontSize: 9.5 },
+        // The four labelled tabs; the "+" brings its own button.
+        tabBarButton: (props) => <TabButton {...props} />,
+        tabBarLabel: ({ color, focused, position, children }) => <TabLabel color={color} shown={focused} position={position}>{children}</TabLabel>,
         sceneStyle: { backgroundColor: th.bg },
       }}>
-      <Tabs.Screen name="index" options={{ title: t('tabs.today'), tabBarIcon: icon('today') }} />
-      <Tabs.Screen name="month" options={{ title: t('tabs.month'), tabBarIcon: icon('month') }} />
+      <Tabs.Screen name="index" options={tab('index')} />
+      <Tabs.Screen name="month" options={tab('month')} />
       <Tabs.Screen name="new" options={{ title: '', tabBarButton: () => <PlusTabButton /> }} />
-      <Tabs.Screen name="stats" options={{ title: t('tabs.stats'), tabBarIcon: icon('stats') }} />
-      <Tabs.Screen name="settings" options={{ title: t('tabs.settings'), tabBarIcon: icon('settings') }} />
+      <Tabs.Screen name="stats" options={tab('stats')} />
+      <Tabs.Screen name="settings" options={tab('settings')} />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
+  label: { fontFamily: font.medium, fontSize: 9.5, textAlign: 'center' },
+  /** React Navigation's spacing for a label beside its icon. */
+  labelBeside: { marginStart: 5, marginEnd: 12, lineHeight: 24 },
   plusSlot: { flex: 1, alignItems: 'center', justifyContent: 'flex-start' },
   plus: {
     width: 40,

@@ -9,7 +9,8 @@
     "today": "Hoy",
     "month": "Mes",
     "stats": "Estadísticas",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "named": "{name}, pestaña, {n} de {count}"
   },
   "states": {
     "done": "hecha",

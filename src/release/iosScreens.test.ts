@@ -5,7 +5,7 @@
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
  */
-import { createElement, type ComponentType, type ReactNode } from 'react';
+import { createElement, Fragment, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
@@ -29,7 +29,8 @@ import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral
 
 /**
  * The route params of the screen rendered (`useLocalSearchParams`), the params a link brings it while it is open
- * (`relinked`), where the screens navigated to, the props of each <Link> drawn, and the options the tab bar was given.
+ * (`relinked`), where the screens navigated to, the props of each <Link> drawn, the options the tab bar was given and
+ * each tab's own, by its name.
  */
 const route = vi.hoisted(() => ({
   params: {} as Record<string, string>,
@@ -39,6 +40,7 @@ const route = vi.hoisted(() => ({
   replaced: [] as unknown[],
   links: [] as Record<string, unknown>[],
   tabs: {} as Record<string, unknown>,
+  screens: {} as Record<string, Record<string, unknown>>,
 }));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
@@ -75,19 +77,29 @@ vi.mock('expo-router', async () => {
       return children;
     },
     Stack: { Screen: () => null },
-    // The tab bar keeps the options it is given; a tab draws only the button it brings (the "+").
+    // The tab bar keeps the options it is given, and each tab's; a tab draws only the button it brings (the "+").
     Tabs: Object.assign(
       ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
         route.tabs = screenOptions ?? {};
         return children;
       },
-      { Screen: ({ options }: { options?: { tabBarButton?: () => unknown } }) => options?.tabBarButton?.() ?? null },
+      {
+        Screen: ({ name, options }: { name: string; options?: { tabBarButton?: () => unknown } }) => {
+          route.screens[name] = options ?? {};
+          return options?.tabBarButton?.() ?? null;
+        },
+      },
     ),
   };
 });
+// The screens' glyphs draw nothing; the interface's keep their name and colour, last drawn last.
+const glyphs = vi.hoisted(() => ({ drawn: [] as { name: string; color: unknown }[] }));
 vi.mock('../ui/icons', () => ({
   ActivityIcon: () => null,
-  UIIcon: () => null,
+  UIIcon: ({ name, color }: { name: string; color: unknown }) => {
+    glyphs.drawn.push({ name, color });
+    return null;
+  },
   ICON_KEYS: ['paint', 'barbell', 'book', 'meditate', 'water', 'pill', 'plant', 'guitar', 'run', 'write'],
 }));
 vi.mock('../ui/Logo', () => ({ Logo: () => null }));
@@ -98,11 +110,21 @@ vi.mock('expo-haptics', () => ({
   impactAsync: async (style: string) => { haptics.played.push(`impact:${style}`); },
   selectionAsync: async () => { haptics.played.push('selection'); },
 }));
-// A static render gives no control keyboard focus: while `focus.all` is set, every control draws itself focused.
+// A static render gives no control keyboard focus, and presses or hovers nothing: while `focus.all` is set, every
+// control draws itself focused, and while `pointer.pressed` or `pointer.hovered` is, pressed or hovered.
 const focus = vi.hoisted(() => ({ all: false }));
+const pointer = vi.hoisted(() => ({ pressed: false, hovered: false }));
 vi.mock('../ui/states', async (importOriginal) => {
   const real = await importOriginal<typeof import('../ui/states')>();
-  return { ...real, usePressState: (...args: Parameters<typeof real.usePressState>) => ({ ...real.usePressState(...args), ...(focus.all ? { focused: true } : {}) }) };
+  return {
+    ...real,
+    usePressState: (...args: Parameters<typeof real.usePressState>) => ({
+      ...real.usePressState(...args),
+      ...(focus.all ? { focused: true } : {}),
+      ...(pointer.pressed ? { pressed: true } : {}),
+      ...(pointer.hovered ? { hovered: true } : {}),
+    }),
+  };
 });
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
 // The screens draw no time field (above); the real one is loaded on its own for its Android dialog.
@@ -182,6 +204,7 @@ afterEach(() => {
   route.replaced = [];
   route.links = [];
   route.tabs = {};
+  route.screens = {};
   notifications.granted = false;
   notifications.asked = 0;
   haptics.played = [];
@@ -686,6 +709,85 @@ describe('The tab bar (TR-134)', () => {
       expect(pressables.find((p) => p.label === t('editor.newTitle', undefined, 'en'))?.style).toMatchObject({ backgroundColor: th.bg, borderColor: accentRamp[500] });
     });
   }
+});
+
+describe("The tab bar's tabs (TR-150)", () => {
+  // React Navigation drew the four labelled tabs: nothing pressed on iOS, a black ripple on Android, no hover and the
+  // platform's own keyboard focus. They take the app's states now, as every other control does.
+  afterEach(() => {
+    focus.all = false;
+    pointer.pressed = false;
+    pointer.hovered = false;
+  });
+  type Bar = {
+    tabBarButton: (p: { 'aria-selected': boolean; onPress: () => void; children: ReactNode }) => ReactNode;
+    tabBarLabel: (p: { focused: boolean; color: string; position: 'below-icon' | 'beside-icon'; children: string }) => ReactNode;
+    tabBarActiveTintColor: string;
+    tabBarInactiveTintColor: string;
+  };
+  type Tab = { title: string; tabBarIcon: (p: { focused: boolean; color: string; size: number }) => ReactNode; tabBarAccessibilityLabel?: string };
+  /**
+   * The tab `name`, shown or not, as React Navigation draws it in the theme `mode`: the bar's button round both copies
+   * of the icon (it fades between them) and the label, each in the bar's colour for it. Returns the button's style, the
+   * ink of its label and of the copy of the icon that shows.
+   */
+  function drawTab(name: string, shown: boolean, mode: ThemeMode = 'dark') {
+    render(TabBar, 'android', 'en', mode);
+    const bar = route.tabs as Bar;
+    const { title, tabBarIcon } = route.screens[name] as Tab;
+    glyphs.drawn = [];
+    const { html } = render(
+      () =>
+        bar.tabBarButton({
+          'aria-selected': shown,
+          onPress: () => {},
+          children: createElement(
+            Fragment,
+            null,
+            tabBarIcon({ focused: true, color: bar.tabBarActiveTintColor, size: 25 }),
+            tabBarIcon({ focused: false, color: bar.tabBarInactiveTintColor, size: 25 }),
+            bar.tabBarLabel({ focused: shown, color: shown ? bar.tabBarActiveTintColor : bar.tabBarInactiveTintColor, position: 'below-icon', children: title }),
+          ),
+        }),
+      'android',
+      'en',
+      mode,
+    );
+    return {
+      style: pressables.find((p) => p.label === title)?.style,
+      label: html.match(new RegExp(`<span[^>]*data-color="([^"]+)"[^>]*>${title}</span>`))?.[1],
+      glyph: glyphs.drawn[shown ? 0 : 1]?.color,
+    };
+  }
+  it('rings a tab 2 inside it under keyboard focus, since the tabs touch, and draws no ring otherwise', () => {
+    expect(drawTab('month', false).style).not.toHaveProperty('outlineColor');
+    focus.all = true;
+    expect(drawTab('month', false).style).toMatchObject({ outlineWidth: 2, outlineColor: dark.accent, outlineOffset: -2 });
+    expect(drawTab('index', true, 'light').style).toMatchObject({ outlineColor: light.accent, outlineOffset: -2 });
+  });
+  // The accent text is accent-300 in the dark theme, the canvas's hover on the bar (tokens.test.ts).
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`turns a tab not shown the accent text, icon and label, pressed or hovered, and leaves the tab shown as it is (${mode})`, () => {
+      expect(drawTab('stats', false, mode)).toMatchObject({ label: th.navInactive, glyph: th.navInactive });
+      expect(drawTab('stats', true, mode)).toMatchObject({ label: th.navActive, glyph: th.navActive });
+      pointer.pressed = true;
+      expect(drawTab('stats', false, mode)).toMatchObject({ label: th.accentText, glyph: th.accentText });
+      expect(drawTab('stats', true, mode)).toMatchObject({ label: th.navActive, glyph: th.navActive });
+      pointer.pressed = false;
+      pointer.hovered = true;
+      expect(drawTab('settings', false, mode)).toMatchObject({ label: th.accentText, glyph: th.accentText });
+    });
+  }
+  it("names each tab for VoiceOver as React Navigation did while it drew the labels, in the app's language", () => {
+    const named = () => ['index', 'month', 'stats', 'settings'].map((name) => (route.screens[name] as Tab).tabBarAccessibilityLabel);
+    render(TabBar, 'ios', 'en');
+    expect(named()).toEqual(['Today, tab, 1 of 5', 'Month, tab, 2 of 5', 'Stats, tab, 4 of 5', 'Settings, tab, 5 of 5']);
+    render(TabBar, 'ios', 'es');
+    expect(named()).toEqual(['Hoy, pestaña, 1 de 5', 'Mes, pestaña, 2 de 5', 'Estadísticas, pestaña, 4 de 5', 'Ajustes, pestaña, 5 de 5']);
+    // TalkBack reads the label and the tab's role, as it did.
+    render(TabBar, 'android', 'en');
+    expect(named()).toEqual([undefined, undefined, undefined, undefined]);
+  });
 });
 
 describe('Keyboard focus on a Month cell (TR-150)', () => {
