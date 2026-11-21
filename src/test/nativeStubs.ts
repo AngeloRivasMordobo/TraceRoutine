@@ -33,8 +33,9 @@ type Props = {
   maxLength?: number;
   /** A scroll view that scrolls sideways. */
   horizontal?: boolean;
-  /** How a KeyboardAvoidingView makes room for the keyboard. */
+  /** How a KeyboardAvoidingView makes room for the keyboard, and how far it moves where it takes the keyboard to start. */
   behavior?: string;
+  keyboardVerticalOffset?: number;
   /** How far past a control a tap still lands on it. */
   hitSlop?: unknown;
   /** The most lines a text takes before it is cut. */
@@ -78,7 +79,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, hitSlop, numberOfLines, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, keyboardVerticalOffset, hitSlop, numberOfLines, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
     return createElement(
       tag,
       {
@@ -92,6 +93,7 @@ const host = (tag: string) =>
         'data-max-length': attr(maxLength),
         'data-horizontal': attr(horizontal),
         'data-behavior': attr(behavior),
+        'data-keyboard-vertical-offset': attr(keyboardVerticalOffset),
         'data-hit-slop': slopAttr(hitSlop),
         'data-number-of-lines': attr(numberOfLines),
         'data-important-for-accessibility': attr(importantForAccessibility),

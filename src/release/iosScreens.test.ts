@@ -1558,9 +1558,11 @@ describe('Touch targets, labels and text size (TR-75)', () => {
   });
 });
 
-describe('A bottom sheet and the navigation bar', () => {
+describe('A bottom sheet, the navigation bar and the keyboard', () => {
   // Android draws modals edge to edge, so every sheet (Delete all data, Today's row menu, the log sheets) ran on
-  // behind the navigation bar and its last button had no room on screen (TR-112, TR-114).
+  // behind the navigation bar and its last button had no room on screen (TR-112, TR-114). For the same reason the
+  // window no longer shrinks for the keyboard there, and it covered a day's note, the words for "Other" and the button
+  // under them (TR-121, TR-42).
   /** Sheet with its children optional, so they can go as createElement's third argument. */
   const AnySheet = Sheet as ComponentType<{ visible: boolean; onClose: () => void; title?: string; children?: ReactNode }>;
   function OpenSheet() {
@@ -1572,12 +1574,42 @@ describe('A bottom sheet and the navigation bar', () => {
     expect(found).toHaveLength(1);
     return found[0];
   };
+  /** The opening tag of the view the sheet sits in, the one that makes room for the keyboard, or '' with none. */
+  const keyboardFrame = (html: string) => html.match(/<dialog>(<div[^>]*>)/)?.[1] ?? '';
 
   it('ends above the bar on Android', () => {
     expect(sheetPadding(render(OpenSheet, 'android', 'en').html)).toBe(space[12] + 48);
   });
   it('keeps its padding on iOS', () => {
     expect(sheetPadding(render(OpenSheet, 'ios', 'en').html)).toBe(space[12]);
+  });
+  it('rides up on top of the keyboard on Android, taking off once the bar its padding clears (TR-121, TR-42)', () => {
+    expect(keyboardFrame(render(OpenSheet, 'android', 'en').html)).toBe('<div data-behavior="padding" data-keyboard-vertical-offset="-48">');
+  });
+  it('rides up on top of the keyboard on iOS, as before', () => {
+    expect(keyboardFrame(render(OpenSheet, 'ios', 'en').html)).toBe('<div data-behavior="padding" data-keyboard-vertical-offset="0">');
+  });
+  it('rides up with a day\'s note and with the words for "Other" on Android, and the button under each', () => {
+    const today = appStore.getState().today;
+    const fern = { ...newDraft('fern', today), name: 'Fern' };
+    function DaySheet() {
+      return createElement(LogSheet, { activity: fern, date: today, mode: 'full', visible: true, onClose: () => {} });
+    }
+    function SkipSheet() {
+      return createElement(LogSheet, { activity: fern, date: today, mode: 'skip', visible: true, onClose: () => {} });
+    }
+    appStore.setLog('fern', today, 'skip', { reason: 'other' });
+    try {
+      for (const [screen, field, button] of [[DaySheet, 'month.note', 'today.confirm'], [SkipSheet, 'today.reasonOther', 'today.confirmSkip']] as const) {
+        const { html } = render(screen, 'android', 'en');
+        expect(keyboardFrame(html)).toContain('data-behavior="padding"');
+        // The field, then its button, before that view and the dialog close.
+        const label = t(field, undefined, 'en').replace(/[()]/g, '\\$&');
+        expect(html).toMatch(new RegExp(`<input aria-label="${label}"[\\s\\S]*>${t(button, undefined, 'en')}</span></button>[\\s\\S]*</div></dialog>$`));
+      }
+    } finally {
+      appStore.setLog('fern', today, null);
+    }
   });
 });
 

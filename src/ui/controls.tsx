@@ -19,25 +19,23 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   // A sheet anchored to the bottom ran on behind the navigation bar, so its last button had no room on screen
   // ("Delete anyway", the row menu's "Edit": TR-112, TR-114). Its padding now clears the bar. iOS is unchanged.
   const navBar = useSafeAreaInsets().bottom;
-  const content = (
-    <>
-      {/* A screen reader finds the backdrop as a button that closes, in the app's language (TR-75). */}
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('app.close')} />
-      <View style={[styles.sheet, { backgroundColor: th.surface, paddingBottom: space[12] + (Platform.OS === 'android' ? navBar : 0) }, elevation('lg', th)]}>
-        <View style={[styles.grab, { backgroundColor: th.line }]} />
-        {!!title && <Text style={[styles.sheetTitle, { color: th.text }]}>{title}</Text>}
-        {children}
-      </View>
-    </>
-  );
   return (
     <Modal visible={visible} transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
-      {/* iOS lays the keyboard over the modal, so a field in a sheet (the value, the typed DELETE) and the
-          button under it ended up hidden. The sheet now rides up on top of the keyboard and the backdrop
-          shrinks. The modal fills the screen, so the view measures the keyboard in screen coordinates.
-          On Android the sheet is not wrapped: there is no keyboard avoidance, and the padding above clears the
-          navigation bar. */}
-      {Platform.OS === 'ios' ? <KeyboardAvoidingView behavior="padding" style={styles.fill}>{content}</KeyboardAvoidingView> : content}
+      {/* The keyboard covered a field in a sheet (the value, a day's note, the words for "Other", the typed DELETE)
+          and the button under it: iOS lays the keyboard over the modal, and Android no longer shrinks a window drawn
+          edge to edge (TR-121, TR-42). The sheet now rides up on top of the keyboard and the backdrop shrinks. On both
+          the modal fills the screen, so the view measures the keyboard in screen coordinates. On Android the space it
+          measures counts the navigation bar under the keyboard, which the sheet's padding already clears, so the
+          offset takes the bar off once. */}
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? -navBar : 0} style={styles.fill}>
+        {/* A screen reader finds the backdrop as a button that closes, in the app's language (TR-75). */}
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('app.close')} />
+        <View style={[styles.sheet, { backgroundColor: th.surface, paddingBottom: space[12] + (Platform.OS === 'android' ? navBar : 0) }, elevation('lg', th)]}>
+          <View style={[styles.grab, { backgroundColor: th.line }]} />
+          {!!title && <Text style={[styles.sheetTitle, { color: th.text }]}>{title}</Text>}
+          {children}
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
