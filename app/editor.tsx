@@ -23,7 +23,8 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, holdUnsaved, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
@@ -35,6 +36,11 @@ import { showToast } from '@/src/ui/toast';
 import { ACTIVITY_COLOR_KEYS, accentRamp, activityColors, font, mix, radius, rgba, space, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+/**
+ * iOS: how long after a cycle's step is dropped a pull on the sheet is still put down to the drag. The sheet can take
+ * the touch from a drag that runs downwards, and it reports the pull only once the finger lifts.
+ */
+const STEP_DRAG_GRACE_MS = 2000;
 /**
  * iOS: the dates are typed as YYYY-MM-DD, so the number keyboard with the hyphen, and no autocorrect or
  * predictions ("I", "The" over a date). Android keeps the keyboard that is live on Google Play.
@@ -68,6 +74,13 @@ export default function EditorScreen() {
   const [touched, setTouched] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [stepInput, setStepInput] = useState('');
+  // A cycle's step held to be dragged (TR-137): the form does not scroll under it, and on iOS the sheet holds on.
+  const [draggingStep, setDraggingStep] = useState(false);
+  const stepDragged = useRef({ now: false, endedAt: 0 });
+  const onStepDrag = (on: boolean) => {
+    stepDragged.current = { now: on, endedAt: on ? 0 : Date.now() };
+    setDraggingStep(on);
+  };
   const [iconSheet, setIconSheet] = useState(false);
   // The canvas shows eight icons at once; keep the chosen one visible even when it is not one of them.
   const inlineIcons = ICON_KEYS.slice(0, 8);
@@ -134,12 +147,17 @@ export default function EditorScreen() {
   // iOS presents the editor as a sheet that a swipe down closes, and that swipe threw a draft away without
   // the question the back button asks. Once something has changed, the sheet holds on (it springs back)
   // and the same question appears. Android has no such gesture; its editor is unchanged.
+  // While a cycle's step is dragged the sheet holds on too, and a pull that comes from the drag asks nothing (TR-137).
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    navigation.setOptions({ gestureEnabled: !touched });
+    navigation.setOptions({ gestureEnabled: !touched && !draggingStep });
     if (!touched) return;
-    return navigation.addListener('gestureCancel', askDiscard);
-  }, [navigation, touched, askDiscard]);
+    return navigation.addListener('gestureCancel', () => {
+      const drag = stepDragged.current;
+      if (drag.now || Date.now() - drag.endedAt < STEP_DRAG_GRACE_MS) return;
+      askDiscard();
+    });
+  }, [navigation, touched, draggingStep, askDiscard]);
 
   // Android's back button (and its back gesture) closed a changed draft without that question (TR-37). Once something
   // has changed, the editor holds on and asks; Discard, Save, Archive and Delete close it as before.
@@ -234,6 +252,7 @@ export default function EditorScreen() {
         {/* iOS: dragging the form also lowers the keyboard, which otherwise stayed over half the form until return. */}
         <ScrollView
           ref={scrollRef}
+          scrollEnabled={!draggingStep}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : undefined}
@@ -359,11 +378,16 @@ export default function EditorScreen() {
           )}
           {isCycle && (
             <>
-              <View {...at('cycle')} style={[styles.rowGap, { marginTop: space[4] }]}>
-                {(f.steps ?? []).map((s, i) => (
-                  <Chip key={`${s.label}-${i}`} label={`${s.label} ×`} on={!s.rest} accessibilityLabel={t('editor.removeStep', { label: s.label })} onPress={() => patchFreq((r) => removeCycleStep(r, i))} />
-                ))}
+              {/* A tap removes a step; a hold lifts it to drag it into another place (TR-137, TR-33). */}
+              <View {...at('cycle')} style={{ marginTop: space[4] }}>
+                <CycleStepChips
+                  steps={f.steps ?? []}
+                  onRemove={(i) => patchFreq((r) => removeCycleStep(r, i))}
+                  onMove={(from, to) => patchFreq((r) => moveCycleStep(r, from, to))}
+                  onDragChange={onStepDrag}
+                />
               </View>
+              {(f.steps ?? []).length > 0 && <Help>{t('editor.stepsHelp')}</Help>}
               <View style={[styles.rowGap, { marginTop: space[3], alignItems: 'center' }]}>
                 <Input value={stepInput} onChangeText={setStepInput} placeholder={t('editor.stepPlaceholder')} maxLength={14} style={[{ flex: 1 }]} />
                 <Chip label={t('editor.addStep')} onPress={() => { patchFreq((r) => addCycleStep(r, stepInput)); setStepInput(''); }} />

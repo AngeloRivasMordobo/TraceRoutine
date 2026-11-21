@@ -3,7 +3,7 @@
  * label, error text.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReduceMotion } from './motion';
 import { useTheme } from './theme';
@@ -59,17 +59,26 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: { val
   );
 }
 
-export function Chip({ label, on, onPress, accessibilityLabel }: { label: string; on?: boolean; onPress?: () => void; accessibilityLabel?: string }) {
+type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPress' | 'onPressOut' | 'accessibilityActions' | 'onAccessibilityAction'> & {
+  label: string;
+  on?: boolean;
+  accessibilityLabel?: string;
+  /** Laid over the chip's own look, as a cycle step does while it is dragged (TR-137). */
+  style?: StyleProp<ViewStyle>;
+};
+
+export function Chip({ label, on, accessibilityLabel, style, ...handlers }: ChipProps) {
   const th = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: !!on }}
-      onPress={onPress}
+      {...handlers}
       style={({ pressed }) => [
         styles.chip,
         { borderColor: on ? th.accentLine : th.line, backgroundColor: on ? th.accentTint : pressed ? rgba(th.accent, 0.1) : 'transparent' },
+        style,
       ]}>
       <Text style={[styles.chipLabel, { color: on ? th.onAccentTint : th.icon }]}>{label}</Text>
     </Pressable>

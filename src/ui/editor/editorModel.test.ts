@@ -3,7 +3,7 @@ import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulat
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, holdUnsaved, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, holdUnsaved, isValidTime, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, stepDrag, stepDropIndex, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -283,6 +283,114 @@ describe('editor model', () => {
       for (const type of ['daily', 'weekdays', 'perWeek'] as const) expect(withType(r, type, es)).toEqual({ ...r, type });
       const cycle = { ...r, type: 'cycle' as const };
       expect(withType(cycle, 'cycle', es)).toBe(cycle);
+    });
+  });
+  describe('reordering the steps of a cycle (TR-137, TR-33)', () => {
+    const ppl = (): FrequencyRule => ({ type: 'cycle', anchor: 'relative', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }] });
+    const labels = (r: FrequencyRule) => (r.steps ?? []).map((s) => s.label);
+
+    it('moves a step to another place, the ones between shifting by one', () => {
+      expect(labels(moveCycleStep(ppl(), 3, 0))).toEqual(['Rest', 'Push', 'Pull', 'Legs']);
+      expect(labels(moveCycleStep(ppl(), 0, 2))).toEqual(['Pull', 'Legs', 'Push', 'Rest']);
+      expect(moveCycleStep(ppl(), 3, 0).steps?.[0]).toEqual({ label: 'Rest', rest: true });
+      expect(moveCycleStep(ppl(), 3, 0).anchor).toBe('relative');
+    });
+    it('keeps the place within the steps, and gives the same rule back when nothing moves', () => {
+      expect(labels(moveCycleStep(ppl(), 0, 9))).toEqual(['Pull', 'Legs', 'Rest', 'Push']);
+      expect(labels(moveCycleStep(ppl(), 2, -3))).toEqual(['Legs', 'Push', 'Pull', 'Rest']);
+      const r = ppl();
+      expect(moveCycleStep(r, 1, 1)).toBe(r);
+      expect(moveCycleStep(r, 4, 0)).toBe(r);
+      expect(moveCycleStep(r, -1, 0)).toBe(r);
+      expect(moveCycleStep(r, 1, Number.NaN)).toBe(r);
+      expect(moveCycleStep({ type: 'cycle' }, 0, 1)).toEqual({ type: 'cycle' });
+    });
+    it('leaves the rule it is given as it was', () => {
+      const r = ppl();
+      const steps = r.steps;
+      moveCycleStep(r, 3, 0);
+      expect(r.steps).toBe(steps);
+      expect(labels(r)).toEqual(['Push', 'Pull', 'Legs', 'Rest']);
+    });
+
+    // Two lines of chips, 36 high with 6 between: Push · Pull · Legs on the first, Rest · Cardio on the second.
+    const boxes = [
+      { x: 0, y: 0, width: 60, height: 36 },
+      { x: 65, y: 0, width: 60, height: 36 },
+      { x: 130, y: 0, width: 60, height: 36 },
+      { x: 0, y: 42, width: 70, height: 36 },
+      { x: 75, y: 42, width: 65, height: 36 },
+    ];
+    it('drops on the line nearest the chip first, then on the chip nearest across it', () => {
+      expect(stepDropIndex(boxes, 10, 18)).toBe(0);
+      expect(stepDropIndex(boxes, 150, 10)).toBe(2);
+      expect(stepDropIndex(boxes, 300, 18)).toBe(2); // past the end of the first line
+      expect(stepDropIndex(boxes, 100, 60)).toBe(4);
+      expect(stepDropIndex(boxes, 160, 60)).toBe(4); // under Legs, but on the second line
+      expect(stepDropIndex(boxes, 5, 38)).toBe(0); // in the gap, nearer the first line
+      expect(stepDropIndex(boxes, 5, 41)).toBe(3); // nearer the second
+      expect(stepDropIndex(boxes, 40, -50)).toBe(0); // above everything
+    });
+    it('drops nowhere while no chip has been laid out', () => {
+      expect(stepDropIndex([], 10, 10)).toBe(-1);
+      expect(stepDropIndex([undefined, boxes[1]], 0, 0)).toBe(1);
+    });
+
+    /** The drag with the five chips above laid out. */
+    const dragOver = () => {
+      const drag = stepDrag();
+      boxes.forEach((b, i) => drag.layout(i, b));
+      drag.count(boxes.length);
+      return drag;
+    };
+    it('lifts a step, follows it to the step under it, and drops it there', () => {
+      const drag = dragOver();
+      expect(drag.lifted()).toBe(false);
+      expect(drag.lift(3)).toEqual({ from: 3, to: 3 }); // Rest, at the start of the second line
+      expect(drag.lifted()).toBe(true);
+      drag.take();
+      expect(drag.move(0, -42)).toEqual({ from: 3, to: 0 }); // straight up, over Push
+      expect(drag.move(5, -40)).toBeNull(); // still over Push: nothing new to draw
+      expect(drag.move(170, -42)).toEqual({ from: 3, to: 2 });
+      expect(drag.end()).toEqual({ from: 3, to: 2 });
+      expect(drag.lifted()).toBe(false);
+    });
+    it('sends a step back to its place when it is let go where it was', () => {
+      const drag = dragOver();
+      drag.lift(1);
+      drag.take();
+      drag.move(80, 0);
+      drag.move(0, 0);
+      expect(drag.end()).toEqual({ from: 1, to: 1 });
+    });
+    it('drops a step held and let go without moving where it was, removing nothing', () => {
+      const drag = dragOver();
+      drag.lift(2);
+      expect(drag.release()).toEqual({ from: 2, to: 2 });
+      expect(drag.lifted()).toBe(false);
+    });
+    it("lets the row end the drag once it has the touch, whatever the chip's own touch does", () => {
+      const drag = dragOver();
+      drag.lift(0);
+      drag.take();
+      expect(drag.release()).toBeNull(); // the chip lets go of the touch as the row takes it
+      expect(drag.lifted()).toBe(true);
+      expect(drag.move(140, 0)).toEqual({ from: 0, to: 2 });
+      expect(drag.end()).toEqual({ from: 0, to: 2 });
+    });
+    it('does nothing with nothing lifted', () => {
+      const drag = dragOver();
+      drag.take();
+      expect(drag.move(100, 100)).toBeNull();
+      expect(drag.release()).toBeNull();
+      expect(drag.end()).toBeNull();
+    });
+    it('only drops on the steps there are now', () => {
+      const drag = dragOver();
+      drag.count(3); // Rest and Cardio were removed; their old frames do not count
+      drag.lift(0);
+      drag.take();
+      expect(drag.move(70, 50)).toEqual({ from: 0, to: 1 }); // over where Cardio was, nearest Pull now
     });
   });
   it('edits cycle steps and weekdays immutably', () => {

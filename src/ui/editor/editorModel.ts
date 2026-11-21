@@ -237,6 +237,105 @@ export function removeCycleStep(rule: FrequencyRule, index: number): FrequencyRu
   return { ...rule, steps: (rule.steps ?? []).filter((_, i) => i !== index) };
 }
 
+/**
+ * The rule with the step at `from` moved to `to`, the steps in between shifting by one (TR-137, TR-33): Rest
+ * dragged to the front of Push · Pull · Legs · Rest gives Rest · Push · Pull · Legs. `to` is kept within the steps;
+ * the same rule comes back when nothing moves, or when there is no step at `from`.
+ */
+export function moveCycleStep(rule: FrequencyRule, from: number, to: number): FrequencyRule {
+  const steps = rule.steps ?? [];
+  if (!Number.isInteger(from) || from < 0 || from >= steps.length || !Number.isFinite(to)) return rule;
+  const at = Math.max(0, Math.min(steps.length - 1, Math.round(to)));
+  if (at === from) return rule;
+  const next = steps.filter((_, i) => i !== from);
+  next.splice(at, 0, steps[from]);
+  return { ...rule, steps: next };
+}
+
+/** Where a step's chip sits among the others: its frame from onLayout, in the coordinates of the chips' row. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The step a dragged chip would be dropped on when its centre is at (x, y) (TR-137): the chips wrap onto more lines,
+ * so the line nearest y first, then the chip on it whose centre is nearest x. -1 while no chip has been laid out.
+ */
+export function stepDropIndex(boxes: readonly (Box | undefined)[], x: number, y: number): number {
+  let best = -1;
+  let bestLine = Infinity;
+  let bestAcross = Infinity;
+  boxes.forEach((b, i) => {
+    if (!b) return;
+    const line = y < b.y ? b.y - y : y > b.y + b.height ? y - (b.y + b.height) : 0;
+    const across = Math.abs(x - (b.x + b.width / 2));
+    if (line < bestLine || (line === bestLine && across < bestAcross)) {
+      best = i;
+      bestLine = line;
+      bestAcross = across;
+    }
+  });
+  return best;
+}
+
+/** A step being dragged (TR-137): the index it was lifted from, and the one it would be dropped on now. */
+export interface StepDrag {
+  from: number;
+  to: number;
+}
+
+/**
+ * The drag of a cycle's step as the row of chips plays it (TR-137), with no React in it:
+ * - `layout(i, box)`: where chip i sits, as each chip reports it; `count(n)`: how many steps there are now.
+ * - `lift(i)`: a hold on chip i has lifted it. The row then takes the touch over from the chip at the first move.
+ * - `take()`: the row has the touch. From here on the chip's own end of touch drops nothing.
+ * - `move(dx, dy)`: the finger is (dx, dy) from where the row took it, and so is the centre of the lifted chip; the
+ *   new drag when the step it would be dropped on has changed, else null.
+ * - `end()`: the touch is over (let go, or taken by the system): the drag as it stands, so the step can be dropped
+ *   there (`to === from` sends it back to its place), or null when nothing was lifted.
+ * - `release()`: the chip's own touch ended. A hold let go without moving: `end()`; with the row in charge: null.
+ *   Ask once the row has had its chance to take the touch: the chip's touch ends as the row takes it.
+ */
+export function stepDrag() {
+  const boxes: (Box | undefined)[] = [];
+  let steps = 0;
+  let drag: (StepDrag & { taken: boolean }) | null = null;
+  const end = (): StepDrag | null => {
+    const was = drag;
+    drag = null;
+    return was && { from: was.from, to: was.to };
+  };
+  return {
+    layout: (i: number, box: Box): void => {
+      boxes[i] = box;
+    },
+    count: (n: number): void => {
+      steps = n;
+    },
+    lifted: (): boolean => drag !== null,
+    lift: (from: number): StepDrag => {
+      drag = { from, to: from, taken: false };
+      return { from, to: from };
+    },
+    take: (): void => {
+      if (drag) drag.taken = true;
+    },
+    move: (dx: number, dy: number): StepDrag | null => {
+      const box = drag && boxes[drag.from];
+      if (!drag || !box) return null;
+      const to = stepDropIndex(boxes.slice(0, steps), box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
+      if (to < 0 || to === drag.to) return null;
+      drag.to = to;
+      return { from: drag.from, to };
+    },
+    end,
+    release: (): StepDrag | null => (drag && !drag.taken ? end() : null),
+  };
+}
+
 export function toggleWeekday(rule: FrequencyRule, day: number): FrequencyRule {
   const days = rule.days ?? [];
   return { ...rule, days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day] };

@@ -10,11 +10,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { addDays } from '../engine';
-import { formatRelativeDay, LANGS, t, tCount, type Lang } from '../i18n';
+import { formatRelativeDay, LANGS, localizedCycleSteps, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Sheet } from '../ui/controls';
+import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
@@ -201,6 +202,77 @@ describe('Editor on iOS', () => {
       const { html, text } = render(Editor, os, 'es');
       expect(text).toContain(['daily', 'everyOtherDay', 'mwf', 'threePerWeek', 'everyN', 'weekends', 'pushPullLegs'].map((p) => t(`presets.${p}`, undefined, 'es')).join(' '));
       expect(html).not.toContain('data-horizontal');
+    });
+  }
+});
+
+describe("A cycle's steps in the editor (TR-137, TR-33)", () => {
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`lists the steps as buttons that remove them, and says how to reorder them (${os}, ${lang})`, () => {
+        route.params = { preset: 'pushPullLegs' };
+        const { text } = render(Editor, os, lang);
+        expect(text).toContain(t('editor.stepsHelp', undefined, lang));
+        const removes = localizedCycleSteps(lang).map((s) => t('editor.removeStep', { label: s.label }, lang));
+        expect(removes).toHaveLength(4);
+        expect(pressables.filter((p) => removes.includes(p.label)).map((p) => p.label)).toEqual(removes);
+      });
+    }
+  }
+  it('says nothing about reordering a cycle with no steps left', () => {
+    appStore.upsertActivity({ ...newDraft('bare', appStore.getState().today), name: 'Bare', freq: { type: 'cycle', steps: [] } });
+    route.params = { id: 'bare' };
+    const { text } = render(Editor, 'android', 'en');
+    expect(text).toContain(t('editor.editTitle', undefined, 'en')); // the activity's own editor
+    expect(text).toContain(t('editor.addRest', undefined, 'en')); // with its cycle's step controls
+    expect(text).not.toContain(t('editor.stepsHelp', undefined, 'en'));
+    appStore.deleteActivity('bare');
+  });
+});
+
+describe("The chips of a cycle's steps (TR-137)", () => {
+  const steps = [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }];
+  const calls = { removed: [] as number[], moved: [] as [number, number][], dragging: [] as boolean[] };
+  function ChipsHarness() {
+    return createElement(CycleStepChips, {
+      steps,
+      onRemove: (i) => calls.removed.push(i),
+      onMove: (from, to) => calls.moved.push([from, to]),
+      onDragChange: (on) => calls.dragging.push(on),
+    });
+  }
+  afterEach(() => {
+    calls.removed = [];
+    calls.moved = [];
+    calls.dragging = [];
+  });
+  /** The labels of the screen reader's actions on the control labelled `label`. */
+  const actionsOf = (label: string) => pressables.find((p) => p.label === label)?.actions.map((a) => a.label);
+
+  it('removes a step with a tap', () => {
+    render(ChipsHarness, 'android', 'en');
+    press('Remove Rest');
+    expect(calls.removed).toEqual([3]);
+  });
+  it('lifts a step that is held, and the hold removes nothing', () => {
+    render(ChipsHarness, 'ios', 'en');
+    longPress('Remove Rest');
+    expect(calls.dragging).toEqual([true]);
+    expect(calls.removed).toEqual([]);
+  });
+  for (const lang of LANGS) {
+    it(`moves a step earlier or later for a screen reader, in the app's language (${lang})`, () => {
+      render(ChipsHarness, 'ios', lang);
+      const remove = (label: string) => t('editor.removeStep', { label }, lang);
+      const earlier = t('editor.moveStepEarlier', undefined, lang);
+      const later = t('editor.moveStepLater', undefined, lang);
+      expect(actionsOf(remove('Push'))).toEqual([later]);
+      expect(actionsOf(remove('Pull'))).toEqual([earlier, later]);
+      expect(actionsOf(remove('Rest'))).toEqual([earlier]);
+      accessibilityAction(remove('Rest'), 'moveEarlier');
+      accessibilityAction(remove('Push'), 'moveLater');
+      expect(calls.moved).toEqual([[3, 2], [0, 1]]);
+      expect(calls.removed).toEqual([]);
     });
   }
 });
