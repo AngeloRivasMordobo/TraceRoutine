@@ -8,8 +8,10 @@ import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekd
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Card, Eyebrow, Kicker, Title } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
+import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
+import { pop, useReduceMotion } from '@/src/ui/motion';
 import { useTheme } from '@/src/ui/theme';
 import { activityColor, font, mix, neutral, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
@@ -18,6 +20,8 @@ type SheetMode = 'skip' | 'value' | 'menu' | null;
 const CHECK = 40;
 /** How much a skipped row fades. */
 const SKIPPED = 0.55;
+/** What a tap on the check does, as a screen reader says it in each state (TR-40). */
+const CHECK_LABEL = { done: 'today.undo', min: 'today.minToDone', skip: 'today.undoSkip', none: 'today.markDone' } as const;
 
 /**
  * Today (TR-39 … TR-47), laid out as the design canvas's "Lista" default: a large
@@ -140,6 +144,8 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
   const color = activityColor(a.color);
   const [sheet, setSheet] = useState<SheetMode>(null);
   const [tx] = useState(() => new Animated.Value(0));
+  const [checkScale] = useState(() => new Animated.Value(1));
+  const reduceMotion = useReduceMotion();
   const hit = st === 'done' || st === 'min';
 
   const pan = useMemo(
@@ -156,13 +162,23 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
     [tx, setSheet],
   );
 
+  /**
+   * Done or the minimum, from the check, the menu or the value sheet: the canvas's pop and a light tap
+   * (TR-40). Called by the handlers that log, not from an effect, so a Month edit of today stays quiet.
+   * Under Reduce Motion there is only the tap.
+   */
+  const celebrate = () => {
+    haptic.done();
+    if (!reduceMotion) pop(checkScale);
+  };
   const tap = () => {
     if (st === 'done' || st === 'skip') return appStore.setLog(a.id, today, null);
     if (a.record !== 'check' && st !== 'min') return setSheet('value');
     appStore.setLog(a.id, today, 'done', { value: log?.value ?? null });
+    celebrate();
     track('complete', { type: a.freq.type });
   };
-  const minimum = () => { appStore.setLog(a.id, today, 'min', { value: log?.value ?? null }); track('minimum', { type: a.freq.type }); };
+  const minimum = () => { appStore.setLog(a.id, today, 'min', { value: log?.value ?? null }); celebrate(); track('minimum', { type: a.freq.type }); };
 
   // The four check states the canvas draws: filled, bottom half, dashed, outlined.
   const check =
@@ -187,16 +203,19 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
           <Pressable
             testID={`check-${a.id}`}
             accessibilityRole="button"
-            accessibilityLabel={st ? t('today.undo', { name: a.name }) : t('today.markDone', { name: a.name })}
+            accessibilityLabel={t(CHECK_LABEL[st ?? 'none'], { name: a.name })}
             accessibilityActions={[{ name: 'minimum', label: t('today.didMinimum') }, { name: 'skip', label: t('today.skip') }]}
             onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'minimum' ? minimum() : setSheet('skip'))}
             onPress={tap}
             onLongPress={minimum}
             delayLongPress={450}
-            style={({ pressed }) => [styles.check, check, st === 'skip' && styles.skipped, pressed && { transform: [{ scale: 0.92 }] }]}>
-            {/* The minimum fills the bottom half of the circle. */}
-            {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
-            {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : neutral[200]} size={19} />}
+            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressed && { transform: [{ scale: 0.92 }] }]}>
+            {/* The circle itself, so it can pop without moving the touch target. */}
+            <Animated.View style={[styles.check, check, { transform: [{ scale: checkScale }] }]}>
+              {/* The minimum fills the bottom half of the circle. */}
+              {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
+              {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : neutral[200]} size={19} />}
+            </Animated.View>
           </Pressable>
           <Pressable
             onPress={() => setSheet('menu')}
@@ -218,7 +237,7 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
           </Pressable>
         </View>
       </Animated.View>
-      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} />}
+      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} />}
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={a.name}>
         <Button label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
         <Button label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
@@ -241,6 +260,7 @@ const styles = StyleSheet.create({
   skipHint: { position: 'absolute', right: space[6], fontFamily: font.medium, fontSize: font.size.xs, letterSpacing: trackEm('label', font.size.xs) },
   row: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12 },
   skipped: { opacity: SKIPPED },
+  checkHit: { width: CHECK, height: CHECK },
   check: { width: CHECK, height: CHECK, borderRadius: CHECK / 2, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   checkHalf: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

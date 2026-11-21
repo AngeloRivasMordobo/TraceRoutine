@@ -38,6 +38,8 @@
     "emptyTitle": "Tap + to create your first activity",
     "markDone": "{name}: mark as done",
     "undo": "{name}: done, tap to undo",
+    "minToDone": "{name}: minimum, tap to mark as done",
+    "undoSkip": "{name}: skipped, tap to undo",
     "didMinimum": "I did the minimum",
     "skip": "Skip",
     "menu": "More options for {name}",

@@ -16,7 +16,8 @@ import { space } from './tokens';
 type Mode = 'skip' | 'value' | 'full';
 const REASONS = ['noTime', 'sick', 'travel', 'other'] as const;
 
-export function LogSheet({ activity, date, mode, visible, onClose }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void }) {
+/** `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. */
+export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void }) {
   const th = useTheme();
   const log = useLog(activity.id, date);
   // The sheet is mounted only while open, so initial state is read once per opening.
@@ -31,6 +32,7 @@ export function LogSheet({ activity, date, mode, visible, onClose }: { activity:
   const confirm = () => {
     const n = value.trim() === '' ? null : Number(value.replace(',', '.'));
     appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null });
+    if (state === 'done' || state === 'min') onDone?.();
     if (state === 'skip') track('skip', { reason: reason ?? 'none' });
     else if (mode === 'full') track('edit_past', { state: state ?? 'empty' });
     onClose();
@@ -76,7 +78,7 @@ export function LogSheet({ activity, date, mode, visible, onClose }: { activity:
         </View>
       )}
       <Button label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
-      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done'); onClose(); }} />}
+      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done'); onDone?.(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>
   );

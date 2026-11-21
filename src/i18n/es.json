@@ -38,6 +38,8 @@
     "emptyTitle": "Toca + para crear tu primera actividad",
     "markDone": "{name}: marcar como hecha",
     "undo": "{name}: hecha, toca para deshacer",
+    "minToDone": "{name}: mínima, toca para marcar como hecha",
+    "undoSkip": "{name}: omitida, toca para deshacer",
     "didMinimum": "Hice la mínima",
     "skip": "Omitir",
     "menu": "Más opciones de {name}",

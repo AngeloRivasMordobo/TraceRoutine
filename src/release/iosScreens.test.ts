@@ -9,9 +9,9 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LANGS, t, type Lang } from '../i18n';
-import { appStore, bootstrapStore } from '../store/appStore';
+import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { alerts, platform, press, resetStubs, tapAlert } from '../test/nativeStubs';
+import { alerts, longPress, platform, press, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Sheet } from '../ui/controls';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
@@ -44,6 +44,13 @@ vi.mock('../ui/icons', () => ({
   ICON_KEYS: ['paint', 'barbell', 'book', 'meditate', 'water', 'pill', 'plant', 'guitar', 'run', 'write'],
 }));
 vi.mock('../ui/Logo', () => ({ Logo: () => null }));
+// Every haptic the screens play, by kind ("impact:light", "selection").
+const haptics = vi.hoisted(() => ({ played: [] as string[] }));
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light', Soft: 'soft' },
+  impactAsync: async (style: string) => { haptics.played.push(`impact:${style}`); },
+  selectionAsync: async () => { haptics.played.push('selection'); },
+}));
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
 vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => null }));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
@@ -96,6 +103,7 @@ afterEach(() => {
   route.params = {};
   notifications.granted = false;
   notifications.asked = 0;
+  haptics.played = [];
 });
 /** Let the screen's async handlers (permission checks, the store's write-through) run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -339,7 +347,58 @@ describe('A skipped row on Today', () => {
     const row = html.slice(label).match(/<div[^>]*><div([^>]*)>/)?.[1] ?? '';
     expect(row).toContain(`data-bg="${mix(dark.surface2, dark.bg, 0.55)}"`);
     expect(row).not.toContain('data-opacity');
-    expect(html).toMatch(/<button aria-label="Walk: done, tap to undo"[^>]*data-opacity="0.55"/);
+    expect(html).toMatch(/<button aria-label="Walk: skipped, tap to undo"[^>]*data-opacity="0.55"/);
+  });
+});
+
+describe("Today's check", () => {
+  // TR-40: the label says what a tap does in each state, and logging done or the minimum pops the circle
+  // (the canvas's trPop) with a light haptic. Undoing is quiet.
+  const today = () => appStore.getState().today;
+  const stateOf = () => logLookup(appStore.getState().logs)('tea', today());
+  beforeAll(() => appStore.upsertActivity({ ...newDraft('tea', today()), name: 'Tea', freq: { type: 'daily' } }));
+  afterEach(() => {
+    appStore.setLog('tea', today(), null);
+    vi.restoreAllMocks();
+  });
+  afterAll(() => appStore.deleteActivity('tea'));
+
+  it('says what a tap does in each state', () => {
+    expect(render(Today, 'ios', 'en').html).toContain('aria-label="Tea: mark as done"');
+    appStore.setLog('tea', today(), 'min');
+    expect(render(Today, 'ios', 'en').html).toContain('aria-label="Tea: minimum, tap to mark as done"');
+    expect(render(Today, 'android', 'es').html).toContain('aria-label="Tea: mínima, toca para marcar como hecha"');
+    appStore.setLog('tea', today(), 'done');
+    expect(render(Today, 'ios', 'es').html).toContain('aria-label="Tea: hecha, toca para deshacer"');
+    appStore.setLog('tea', today(), 'skip');
+    expect(render(Today, 'android', 'es').html).toContain('aria-label="Tea: omitida, toca para deshacer"');
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`pops with a light haptic when a tap marks it done (${os})`, () => {
+      const sequence = vi.spyOn(reactNativeStub.Animated, 'sequence');
+      render(Today, os, 'en');
+      press('Tea: mark as done');
+      expect(stateOf()).toBe('done');
+      expect(haptics.played).toEqual(['impact:light']);
+      expect(sequence).toHaveBeenCalledTimes(1);
+    });
+  }
+  it('pops with a light haptic when a long-press logs the minimum', () => {
+    const sequence = vi.spyOn(reactNativeStub.Animated, 'sequence');
+    render(Today, 'ios', 'en');
+    longPress('Tea: mark as done');
+    expect(stateOf()).toBe('min');
+    expect(haptics.played).toEqual(['impact:light']);
+    expect(sequence).toHaveBeenCalledTimes(1);
+  });
+  it('stays still when a tap undoes', () => {
+    const sequence = vi.spyOn(reactNativeStub.Animated, 'sequence');
+    appStore.setLog('tea', today(), 'done');
+    render(Today, 'ios', 'en');
+    press('Tea: done, tap to undo');
+    expect(stateOf()).toBeNull();
+    expect(haptics.played).toEqual([]);
+    expect(sequence).not.toHaveBeenCalled();
   });
 });
 
@@ -366,6 +425,43 @@ describe('The "How much?" sheet', () => {
     const { html, text } = render(sheet('amount', 'km'), 'android', 'en');
     expect(text).toContain(`${t('today.valueHelp', undefined, 'en')} · km`);
     expect(html).toContain('data-placeholder="km"');
+  });
+});
+
+describe('The sheets Today opens from a row', () => {
+  // Done logged from the "How much?" sheet pops Today's check like a tap (TR-40); a skip does not. The
+  // sheet plays nothing itself: Month opens it without onDone, and an edit there stays quiet.
+  const today = () => appStore.getState().today;
+  const sheet = (mode: 'value' | 'skip', onDone: () => void) =>
+    function RowSheetHarness() {
+      return createElement(LogSheet, {
+        activity: { ...newDraft('ink', today()), name: 'Ink', record: 'amount', unit: 'ml' },
+        date: today(),
+        mode,
+        visible: true,
+        onClose: () => {},
+        onDone,
+      });
+    };
+  afterEach(() => appStore.setLog('ink', today(), null));
+
+  it('tell the row when the value sheet logs done, with a value or without one', () => {
+    const onDone = vi.fn();
+    render(sheet('value', onDone), 'ios', 'en');
+    press(t('today.confirm', undefined, 'en'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    render(sheet('value', onDone), 'ios', 'en');
+    press(t('today.noValue', undefined, 'en'));
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(logLookup(appStore.getState().logs)('ink', today())).toBe('done');
+    expect(haptics.played).toEqual([]);
+  });
+  it('stay quiet for a skip', () => {
+    const onDone = vi.fn();
+    render(sheet('skip', onDone), 'android', 'en');
+    press(t('today.confirmSkip', undefined, 'en'));
+    expect(logLookup(appStore.getState().logs)('ink', today())).toBe('skip');
+    expect(onDone).not.toHaveBeenCalled();
   });
 });
 

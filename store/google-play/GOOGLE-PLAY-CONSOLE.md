@@ -32,6 +32,8 @@ Estados: `declarado AAAA-MM-DD` · `publicado AAAA-MM-DD` · **(verificar)**: to
 | Precio | Gratis, sin productos dentro de la app | (verificar) |
 | Publicación gestionada | Desactivada: lo que se aprueba se publica solo | (verificar) |
 
+**Próximo build (1.0.1, todavía sin subir): el permiso VIBRATE.** TR-40 añade `expo-haptics` (la vibración ligera al marcar una actividad como hecha o la mínima en Hoy), y su manifiesto declara `android.permission.VIBRATE`. Es un permiso normal: Android lo concede al instalar, sin aviso, y Play Console no pide declararlo (solo los sensibles o restringidos tienen formulario en Contenido de la app). La plantilla de Android de Expo ya lo incluye y `app.json` no tiene `android.permissions`, así que el AAB 1.0.0 (versionCode 2) probablemente ya lo declaraba (verificar en Play Console → Explorador de app bundles → la versión → Permisos). Seguridad de los datos no cambia: vibrar no recopila ni envía nada. En App Store Connect tampoco cambia nada: iOS no pide permiso para la vibración.
+
 ## 3. Contenido de la app (Política y programas → Contenido de la app)
 
 | Declaración | Valor | Lo hace verdad | Estado |
@@ -65,6 +67,7 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | Los anuncios o un SDK de atribución | Anuncios, ID de publicidad, Seguridad de los datos | `docs/privacy.html` |
 | La edad (una edad mínima en el código o un público nuevo) | Público objetivo y, si cambia el contenido, la clasificación IARC | `docs/privacy.html` → "Menores" |
 | Contenido de salud o datos de Health Connect | Apps de salud y, con Health Connect, su declaración de permisos | El registro de iOS (§4 y §5) |
+| Los permisos del manifiesto de Android (una dependencia nativa nueva o `android.permissions` en `app.json`) | Nada si el permiso es normal (como VIBRATE, [§2](#2-producción)). Uno sensible o restringido (SMS, registro de llamadas, ubicación en segundo plano, alarmas exactas, servicio en primer plano…) pide su declaración en Contenido de la app, y Seguridad de los datos si lo que da sale del dispositivo. | `docs/privacy.html`, si cambia lo que la app lee del teléfono |
 | Las compras (TR-96) | Productos dentro de la app, perfil de pagos (todavía no existe) y Seguridad de los datos → compras | La ficha |
 | `SUPPORT_EMAIL` | Correo de contacto, si se alinea con iOS (conflicto 2) | — |
 | `privacyPolicyUrl` | Política de privacidad | — |
@@ -87,3 +90,4 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | 2026-09-17 | Aprobado y publicado en producción | 2 |
 | 2026-10-21 | Se crea este registro a partir de las notas del envío. No se ha leído nada de Play Console, por eso todo está en (verificar). | 2 |
 | 2026-10-22 | El conflicto 1 se actualiza: App Store Connect ya tiene introducido "Health or wellness topics" = No (21 de octubre de 2026). Nada cambia en Play Console. | 2 |
+| 2026-11-21 | Se anota en §2 el permiso VIBRATE que trae `expo-haptics` (TR-40) para la 1.0.1. Nada cambia en Play Console. | 2 |

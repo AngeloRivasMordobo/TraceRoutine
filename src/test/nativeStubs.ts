@@ -11,6 +11,7 @@ type Props = {
   accessibilityLabel?: string;
   value?: unknown;
   onPress?: () => unknown;
+  onLongPress?: () => unknown;
   disabled?: boolean | null;
   visible?: boolean;
   /** Keyboard behaviour of scroll views and text fields, written out so a test can read it from the markup. */
@@ -93,8 +94,8 @@ class AnimatedValue {
 /** `Platform.OS` is mutable so one test file can render the same screen as iOS and as Android. */
 export const platform = { OS: 'ios' as string, select: <T,>(o: Record<string, T>): T | undefined => o[platform.OS] ?? o.default };
 
-/** Every Pressable of the last renders, by its label (or its text), with its handler. */
-export const pressables: { label: string; onPress?: () => unknown; disabled: boolean }[] = [];
+/** Every Pressable of the last renders, by its label (or its text), with its handlers. */
+export const pressables: { label: string; onPress?: () => unknown; onLongPress?: () => unknown; disabled: boolean }[] = [];
 type AlertButton = { text?: string; onPress?: () => unknown };
 /** Every `Alert.alert` call, with the texts of its buttons (and their handlers, for `tapAlert`). */
 export const alerts: { title: string; body?: string; buttons: string[]; actions: AlertButton[] }[] = [];
@@ -113,6 +114,13 @@ export function press(label: string): unknown {
   return target.onPress();
 }
 
+/** Long-press the last rendered control labelled `label`. */
+export function longPress(label: string): unknown {
+  const target = [...pressables].reverse().find((p) => p.label === label);
+  if (!target?.onLongPress || target.disabled) throw new Error(`Nothing to long-press labelled "${label}"`);
+  return target.onLongPress();
+}
+
 export function resetStubs(): void {
   pressables.length = 0;
   alerts.length = 0;
@@ -122,13 +130,26 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, onPress, disabled, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, disabled: !!disabled });
+  Pressable: function Pressable({ children, accessibilityLabel, onPress, onLongPress, disabled, style }: Props) {
+    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled });
     return createElement('button', { 'aria-label': accessibilityLabel, ...colours(style) }, children);
   },
   ScrollView: host('div'),
   FlatList,
-  Animated: { View: host('div'), Value: AnimatedValue, spring: () => ({ start: () => {} }) },
+  Animated: {
+    View: host('div'),
+    Value: AnimatedValue,
+    spring: () => ({ start: () => {} }),
+    timing: () => ({ start: () => {} }),
+    sequence: () => ({ start: () => {} }),
+  },
+  Easing: { bezier: () => (t: number) => t },
+  /** Reduce Motion off, as on most phones; nothing is announced. */
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => {} }),
+    announceForAccessibility: () => {},
+  },
   PanResponder: { create: () => ({ panHandlers: {} }) },
   KeyboardAvoidingView: host('div'),
   TextInput: host('input'),
