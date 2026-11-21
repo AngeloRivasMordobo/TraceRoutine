@@ -2,7 +2,7 @@ import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigat
 import { track } from '@/src/analytics';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,7 +23,7 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, minimalSuggestions, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -45,6 +45,7 @@ export default function EditorScreen() {
   const today = useAppStore((s) => s.today);
   const lang = useAppStore((s) => s.lang);
   const activities = useAppStore((s) => s.activities);
+  const logs = useAppStore((s) => s.logs);
   const L = useLogLookup();
   const router = useRouter();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
@@ -90,6 +91,10 @@ export default function EditorScreen() {
 
   // The activity's own logs, so an edit previews the days Month will paint (TR-35).
   const summary = previewSummary(draft, pm.y, pm.m, today, L);
+  // An edit keeps every log. When the frequency or the dates leave some of them on off days, the editor says how
+  // many, under the preview, as it changes: no dialog, and the logs stay as they are (TR-131, TR-38).
+  const loggedDates = useMemo(() => (existing ? Object.values(logs).filter((l) => l.activityId === existing.id).map((l) => l.date) : []), [logs, existing]);
+  const offSchedule = existing ? offScheduleDays(existing, draft, loggedDates, L) : [];
 
   // The editor can be the only route in the stack: first-activity replaces into it,
   // and on web it can be opened directly by URL. back() would have nothing to pop.
@@ -392,6 +397,7 @@ export default function EditorScreen() {
               <Pressable onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('month.next')} style={[styles.previewStep, { borderColor: th.line }]}><UIIcon name="forward" color={th.icon} size={13} /></Pressable>
             </View>
           </View>
+          {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}
 
           <View style={styles.twoCol}>
             <View style={{ flex: 1 }}>

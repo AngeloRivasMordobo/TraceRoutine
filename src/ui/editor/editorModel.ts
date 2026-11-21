@@ -2,7 +2,7 @@
  * Pure editor logic (TR-31 … TR-38): drafts, validation, anchor examples,
  * duration shortcuts and the preview summary. No React here so it is testable.
  */
-import { addDays, cycleLetters, cycleStep, daysBetween, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type FrequencyType, type LogLookup } from '../../engine';
+import { addDays, cycleLetters, cycleStep, daysBetween, inWindow, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type FrequencyType, type LogLookup } from '../../engine';
 import { DEFAULT_CYCLE_STEPS, defaultRule, validateRule } from '../../engine/presets';
 
 /** `endDate`: the end is not a real date (2026-02-30); `end`: it is one, but before the start. */
@@ -145,6 +145,22 @@ export function previewSummary(a: Activity, y: number, m: number, today: DateKey
   }
   const dueToday = !flexible && isDue(a, today, PL);
   return { count, dueToday, next: flexible ? null : nextDue(a, today, PL), flexible, dueDays, flexDays, letters };
+}
+
+/** A day of the activity: a due day, or for a number of times a week any day between its start and its end. */
+function onSchedule(a: Activity, d: DateKey, L: LogLookup): boolean {
+  return a.freq.type === 'perWeek' ? inWindow(a, d) : isDue(a, d, L);
+}
+
+/**
+ * The logged days (`dates`) that are days of the activity as saved (`before`) and off days with the edit (`after`),
+ * sorted. Changing the frequency keeps every log; the editor says how many end up on off days (TR-131, TR-38).
+ * Nothing while a date or the rule is not valid yet: the field's own error says what is wrong.
+ */
+export function offScheduleDays(before: Activity, after: Activity, dates: DateKey[], L: LogLookup): DateKey[] {
+  const datesValid = isValidKey(after.start) && (!after.end || (isValidKey(after.end) && !isBefore(after.end, after.start)));
+  if (!datesValid || validateRule(after.freq).length) return [];
+  return [...dates].sort().filter((d) => onSchedule(before, d, L) && !onSchedule(after, d, L));
 }
 
 /** Words of a name that call for a minimum, written without accents, and the i18n key of the minimum offered. */

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { activePreset, addDays, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
+import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
-import { LANGS, localizedCycleSteps, t } from '../../i18n';
+import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, minimalSuggestions, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -155,6 +155,45 @@ describe('editor model', () => {
           }
         }
       }
+    });
+  });
+  describe('logged days an edit leaves on off days (TR-131)', () => {
+    // Every other day from Thursday 1 October 2026 (due on the odd days), logged on Monday 12, Tuesday 13 and
+    // Thursday 15: the 12th is already an off day, logged anyway.
+    const before: Activity = { ...newDraft('q', '2026-10-01'), name: 'QAGrid' };
+    const L = logsOf('q', { '2026-10-12': 'done', '2026-10-13': 'done', '2026-10-15': 'min' });
+    const dates = ['2026-10-15', '2026-10-12', '2026-10-13'];
+    const mwf = { ...before, freq: applyPreset(before.freq, 'mwf') };
+
+    it('names the days that were due and are not any more, in date order', () => {
+      expect(offScheduleDays(before, mwf, dates, L)).toEqual(['2026-10-13', '2026-10-15']);
+      expect(offScheduleDays(before, { ...before, freq: { ...before.freq, n: 3 } }, dates, L)).toEqual(['2026-10-15']);
+      expect(offScheduleDays(before, before, dates, L)).toEqual([]);
+    });
+    it('takes every day of a number of times a week as a day of the activity', () => {
+      const weekly = { ...before, freq: applyPreset(before.freq, 'threePerWeek') };
+      expect(offScheduleDays(weekly, mwf, dates, L)).toEqual(['2026-10-13', '2026-10-15']);
+      expect(offScheduleDays(mwf, weekly, dates, L)).toEqual([]);
+    });
+    it('reads the logs for a rule that counts from the last time', () => {
+      // Due on the 12th (nothing done before), not on the 13th (done the day before), due again on the 15th.
+      const relative = { ...before, freq: { ...before.freq, anchor: 'relative' as const } };
+      expect(offScheduleDays(relative, mwf, dates, L)).toEqual(['2026-10-15']);
+    });
+    it('counts a log the start moves past', () => {
+      expect(offScheduleDays(before, { ...before, start: '2026-10-15' }, dates, L)).toEqual(['2026-10-13']);
+    });
+    it('says nothing while a date or the rule is not valid yet', () => {
+      expect(offScheduleDays(before, { ...mwf, start: '2026-10-' }, dates, L)).toEqual([]);
+      expect(offScheduleDays(before, { ...mwf, end: '2026-1' }, dates, L)).toEqual([]);
+      expect(offScheduleDays(before, { ...mwf, end: '2026-09-30' }, dates, L)).toEqual([]);
+      expect(offScheduleDays(before, { ...before, freq: { ...before.freq, type: 'weekdays', days: [] } }, dates, L)).toEqual([]);
+    });
+    it('words the notice for one day and for several, in both languages', () => {
+      expect(tCount('editor.offSchedule', 1, {}, 'en')).toBe('With this frequency, 1 day you logged is now an off day. It stays in your history.');
+      expect(tCount('editor.offSchedule', 2, {}, 'en')).toBe('With this frequency, 2 days you logged are now off days. They stay in your history.');
+      expect(tCount('editor.offSchedule', 1, {}, 'es')).toBe('Con esta frecuencia, 1 día que registraste ya no toca. Sigue en tu historial.');
+      expect(tCount('editor.offSchedule', 3, {}, 'es')).toBe('Con esta frecuencia, 3 días que registraste ya no tocan. Siguen en tu historial.');
     });
   });
   it('offers a minimum from whole words of the name, in either language (TR-138)', () => {

@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { addDays } from '../engine';
-import { formatRelativeDay, LANGS, t, type Lang } from '../i18n';
+import { formatRelativeDay, LANGS, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
@@ -175,6 +175,19 @@ describe('Editor on iOS', () => {
       render(Editor, 'android', 'en');
       expect(offered('en')).toBe(false);
     });
+  });
+  it('says nothing about off days while the frequency is the one saved, even with a log on an off day (TR-131)', () => {
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('fern', addDays(today, -6)), name: 'Fern' }); // every other day
+    appStore.setLog('fern', addDays(today, -6), 'done');
+    appStore.setLog('fern', addDays(today, -5), 'done'); // an off day, logged anyway
+    route.params = { id: 'fern' };
+    for (const lang of LANGS) {
+      const { text } = render(Editor, 'android', lang);
+      expect(text).toContain(t('editor.editTitle', undefined, lang)); // the activity's own editor
+      for (const n of [1, 2]) expect(text).not.toContain(tCount('editor.offSchedule', n, {}, lang));
+    }
+    appStore.deleteActivity('fern');
   });
   for (const os of ['ios', 'android'] as const) {
     it(`wraps the presets onto more lines, as the canvas does, instead of a row that scrolls sideways (TR-33, ${os})`, () => {
