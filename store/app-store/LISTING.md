@@ -8,7 +8,7 @@ Everything App Store Connect asks for the first iOS release, ready to paste. Eac
 - **Every claim is checked against the code**: each feature line and each number of the Promotional text, the Description and the review Notes is derived from the build in `src/release/appStoreDeclarations.test.ts` (`STATEMENTS`, with the declarations of `app-store-declarations.json`), and a number in an entered text that no declaration explains fails the test. [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Qué dice la ficha" maps each line to its code and to the fields to change.
 - **What is actually entered**: [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) records what was entered in App Store Connect, field by field, with dates, builds and where it differs from the blocks below. Each `## <locale>` heading says "entered AAAA-MM-DD" or "draft, not entered"; a draft never counts as entered (`localizations` in `app-store-declarations.json`).
 - **Languages**: **English (U.S.) is the primary language and the only localization entered** (2026-10-21). `eas submit` created the record in English (U.S.), and Angelo keeps the three apps English-only on the App Store. The es-MX and es-ES sections below are **drafts, not entered**, kept ready and still checked by the tests. The app binary is bilingual (English and Spanish, `CFBundleLocalizations`), so the App Store page lists both languages whatever the listing localizations are. The app has one Spanish (`src/i18n/es.json`), so in-app labels quoted in the drafts are the same in both Spanish listings; the es-ES copy only changes the prose around them.
-- **Known issues in build 1.0.0 (1)**, deferred to 1.0.1 (the owner did not ask for a fix before submitting): in Month, tapping a day marks the next day, so "Tap a past cell to edit the past" (Description) and "tap a past cell to change it" (Notes, step 3) only hold once that is fixed. Today does not put pending activities first ("Pending first." in the Description), weekly goals are miscounted in a week that starts in the month before, and one line of the Notes step 3 says something other than what Stats does ("patterns appear after 14 scheduled days"). These are in [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Fallos conocidos" and in `KNOWN_ISSUES` of `src/release/appStoreDeclarations.test.ts`; the lines stay as entered until the next version. Already fixed in the code for 1.0.1, and moved to the record's history: the Cycle steps in Spanish (fallo 2), the editor's month preview (fallo 3) and the trend, which showed with no logs and now waits for two weeks of logs, as the Notes say (fallo 7). Also fixed in the code for 1.0.1, but still listed until an iPhone confirms it: Done and Minimum tapped on a notification with the app not running were lost, so "mark it done or minimum without opening the app" (Description) only held with the app open or in the background (fallo 8, TR-151).
+- **Known issues in build 1.0.0 (1)**, deferred to 1.0.1 (the owner did not ask for a fix before submitting): in Month, tapping a day marks the next day, so "Tap a past cell to edit the past" (Description) and "tap a past cell to change it" (Notes, step 3) only hold once that is fixed. Today does not put pending activities first ("Pending first." in the Description), weekly goals are miscounted in a week that starts in the month before, and two lines of the Notes step 3 say something other than what Stats does ("patterns appear after 14 scheduled days", and "the 12-week trend after two weeks of logs", which build 1.0.0 (1) showed with no logs at all; in the 1.0.1 code Stats shows no number, the trend included, before 7 days with a log, so with fewer due days a week the trend comes later). These are in [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Fallos conocidos" and in `KNOWN_ISSUES` of `src/release/appStoreDeclarations.test.ts`; the lines stay as entered until the next version. Already fixed in the code for 1.0.1, and moved to the record's history: the Cycle steps in Spanish (fallo 2) and the editor's month preview (fallo 3). The trend no longer shows with no logs (TR-57), but fallo 7 stays in the table for the 7 days with a log (TR-117). Also fixed in the code for 1.0.1, but still listed until an iPhone confirms it: Done and Minimum tapped on a notification with the app not running were lost, so "mark it done or minimum without opening the app" (Description) only held with the app open or in the background (fallo 8, TR-151).
 
 ---
 
@@ -92,7 +92,7 @@ routine,tracker,reminder,consistency,goals,daily,planner,schedule,workout,gym,ch
 Thanks for using TraceRoutine. This version fixes:
 • The month preview in the editor now takes your logs into account, so an activity that counts from the last time shows the same days there as in Month.
 • Choosing Cycle in the editor now starts with step names in the app's language.
-• The 12-week trend in Stats now appears after two weeks of logs, and no longer draws the weeks before your activities started as zero.
+• The 12-week trend in Stats now waits for your logs, and no longer draws the weeks before your activities started.
 • Done and Minimum on an activity's notification now log the day even when the app is closed.
 
 Something not working as you expect? Write to support@mordobo.com.
@@ -193,7 +193,7 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 Gracias por usar TraceRoutine. Esta versión corrige:
 • La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 • Al elegir Ciclo en el editor, los pasos ya salen en el idioma de la app: empuje, jalón, pierna y descanso.
-• La tendencia de 12 semanas de Estadísticas ahora aparece con dos semanas de registros, y ya no dibuja en cero las semanas de antes de que empezaran tus actividades.
+• La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -294,7 +294,7 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 Gracias por usar TraceRoutine. Esta versión corrige:
 • La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 • Al elegir Ciclo en el editor, los pasos ya salen en el idioma de la app: empuje, jalón, pierna y descanso.
-• La tendencia de 12 semanas de Estadísticas ahora aparece con dos semanas de registros, y ya no dibuja en cero las semanas de antes de que empezaran tus actividades.
+• La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -326,21 +326,21 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Promotional text | 165 | 170 |
 | en-US | Description | 2599 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
-| en-US | What's New | 582 | 4000 |
+| en-US | What's New | 562 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
 | es-MX | Description | 2716 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
-| es-MX | What's New | 663 | 4000 |
+| es-MX | What's New | 641 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
 | es-ES | Description | 2724 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
-| es-ES | What's New | 663 | 4000 |
+| es-ES | What's New | 641 | 4000 |
 
-**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1 and lists what the code fixes so far, one line each (from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md): fallo 2, TR-33; fallo 3, TR-35; fallo 7, TR-57; fallo 8, TR-151, whose line holds only once an iPhone confirms it, `docs/RELEASE-IOS.md` §4, step 4). Add a line for each fix that lands before the build, and read it again before submitting.
+**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1 and lists what the code fixes so far, one line each (from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md): fallo 2, TR-33; fallo 3, TR-35; fallo 7, TR-57, in part: the line says only that the trend waits for logs; fallo 8, TR-151, whose line holds only once an iPhone confirms it, `docs/RELEASE-IOS.md` §4, step 4). Add a line for each fix that lands before the build, and read it again before submitting.
 
 ---
 
