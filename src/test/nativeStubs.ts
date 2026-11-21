@@ -37,6 +37,8 @@ type Props = {
   behavior?: string;
   /** How far past a control a tap still lands on it. */
   hitSlop?: unknown;
+  /** The most lines a text takes before it is cut. */
+  numberOfLines?: number;
   /** A view a screen reader skips, with all it holds: Android's and iOS's words for it. */
   importantForAccessibility?: string;
   accessibilityElementsHidden?: boolean;
@@ -76,7 +78,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, hitSlop, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, hitSlop, numberOfLines, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
     return createElement(
       tag,
       {
@@ -91,6 +93,7 @@ const host = (tag: string) =>
         'data-horizontal': attr(horizontal),
         'data-behavior': attr(behavior),
         'data-hit-slop': slopAttr(hitSlop),
+        'data-number-of-lines': attr(numberOfLines),
         'data-important-for-accessibility': attr(importantForAccessibility),
         'data-elements-hidden': attr(accessibilityElementsHidden),
         ...colours(style),

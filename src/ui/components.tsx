@@ -223,12 +223,17 @@ function SegOption({ label, on, first, onPress }: { label: string; on: boolean; 
  * neutral-700 ring and the md shadow, neutral-200 text at 11.5, at the foot of the screen, rising in over 0.25 s
  * (`trToast`; it simply appears under Reduce Motion). It never takes a tap. Every tab renders one, last in its
  * SafeAreaView.
+ * The canvas cuts a line too long for its 340 points with an ellipsis. With a larger text size the words wrap
+ * instead, up to 3 lines, centred, on corners of the cards' radius, since the pill's round ends would run into them
+ * (TR-132, TR-75): the toast is the only place those words are, and it takes no tap to read the rest.
  */
 export function ToastHost() {
   const th = useTheme();
   const toast = useToast();
   const reduceMotion = useReduceMotion();
   const [rise] = useState(() => new Animated.Value(0));
+  /** The toast whose words took more than one line, by its id: a new one starts as a pill again. */
+  const [wrapped, setWrapped] = useState<number | null>(null);
   const shown = toast !== null;
   useEffect(() => {
     if (!shown) rise.setValue(0);
@@ -241,11 +246,19 @@ export function ToastHost() {
       <Animated.View
         style={[
           styles.toast,
+          wrapped === toast.id && styles.toastWrapped,
           { backgroundColor: th.surface2 },
           elevation('md', th),
           { opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }), transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
         ]}>
-        <Text style={[styles.toastText, { color: th.name === 'dark' ? neutral[200] : th.text }]} numberOfLines={1} ellipsizeMode="tail">
+        <Text
+          style={[styles.toastText, { color: th.name === 'dark' ? neutral[200] : th.text }]}
+          numberOfLines={3}
+          ellipsizeMode="tail"
+          onTextLayout={(e) => {
+            const id = e.nativeEvent.lines.length > 1 ? toast.id : null;
+            if (id !== wrapped) setWrapped(id);
+          }}>
           {toast.message}
         </Text>
       </Animated.View>
@@ -256,7 +269,8 @@ export function ToastHost() {
 const styles = StyleSheet.create({
   toastSlot: { position: 'absolute', left: 0, right: 0, bottom: space[8], alignItems: 'center', paddingHorizontal: space[6], pointerEvents: 'none' },
   toast: { maxWidth: 340, paddingHorizontal: 14, paddingVertical: 9, borderRadius: radius.pill },
-  toastText: { fontFamily: font.family, fontSize: font.size.label, lineHeight: 17 },
+  toastWrapped: { borderRadius: radius.lg },
+  toastText: { fontFamily: font.family, fontSize: font.size.label, lineHeight: 17, textAlign: 'center' },
   button: {
     minHeight: TOUCH,
     paddingHorizontal: space[3] * 1.2,

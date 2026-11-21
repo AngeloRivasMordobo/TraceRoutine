@@ -481,10 +481,11 @@ describe('The toast on each tab (TR-132)', () => {
     hideToast();
     for (const screen of [Today, Settings]) expect(render(screen, 'android', 'en').text).not.toContain('Changes saved');
   });
-  it('is drawn as the canvas draws it: neutral-900, with neutral-200 text in the dark theme', () => {
+  it('is drawn as the canvas draws it: neutral-900, with neutral-200 text in the dark theme, its words wrapping at a larger text size', () => {
     showToast('Data deleted');
-    expect(render(Settings, 'android', 'en').html).toMatch(new RegExp(`data-bg="${neutral[900]}"[^>]*><span data-color="${neutral[200]}">Data deleted</span>`));
-    expect(render(Today, 'ios', 'en', 'light').html).toMatch(new RegExp(`data-bg="${light.surface2}"[^>]*><span data-color="${light.text}">Data deleted</span>`));
+    // Up to 3 lines where the canvas cuts one with an ellipsis: the toast takes no tap, so the rest could not be read.
+    expect(render(Settings, 'android', 'en').html).toMatch(new RegExp(`data-bg="${neutral[900]}"[^>]*><span data-number-of-lines="3" data-color="${neutral[200]}">Data deleted</span>`));
+    expect(render(Today, 'ios', 'en', 'light').html).toMatch(new RegExp(`data-bg="${light.surface2}"[^>]*><span data-number-of-lines="3" data-color="${light.text}">Data deleted</span>`));
   });
 });
 
