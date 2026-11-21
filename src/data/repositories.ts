@@ -128,3 +128,33 @@ export class SettingsRepository {
     for (const t of ['logs', 'cycle_steps', 'schedules', 'activities', 'settings']) await this.db.run(`DELETE FROM ${t}`);
   }
 }
+
+/** What a backup's import writes (TR-66). */
+export interface ImportWrite {
+  /** A Replace: delete everything first, the settings too, then write `settings` back. */
+  wipe: boolean;
+  settings: Record<string, string>;
+  activities: Activity[];
+  logs: Log[];
+}
+
+/**
+ * Writes an import in one transaction (TR-66): all of it, or none of it when the database refuses any part, the
+ * wipe included. A file `parseBackup` took that SQLite still turns down leaves the database as it was.
+ */
+export async function writeImport(db: SqlDriver, w: ImportWrite): Promise<void> {
+  const activities = new ActivityRepository(db);
+  const logs = new LogRepository(db);
+  const settings = new SettingsRepository(db);
+  await db.exec('BEGIN');
+  try {
+    if (w.wipe) await settings.clearAll();
+    for (const [key, value] of Object.entries(w.settings)) await settings.set(key, value);
+    for (const a of w.activities) await activities.save(a);
+    for (const l of w.logs) await logs.set(l.activityId, l.date, l.state, l);
+    await db.exec('COMMIT');
+  } catch (err) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw err;
+  }
+}

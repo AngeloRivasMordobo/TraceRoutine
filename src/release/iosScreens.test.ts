@@ -9,6 +9,7 @@ import { createElement, Fragment, type ComponentType, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
+import { toBackup } from '../data/backup';
 import { addDays, parseKey, type CellState } from '../engine';
 import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
@@ -133,7 +134,9 @@ vi.mock('@react-native-community/datetimepicker', () => ({
   default: () => null,
   DateTimePickerAndroid: { open: (options: (typeof picker.opened)[number]) => { picker.opened.push(options); } },
 }));
-vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => null }));
+/** The file "Import backup" picks, and whether the phone's database refuses its import (TR-66). */
+const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false }));
+vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => backupFile.picked }));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
 // moment it loads; no reminder has been tapped.
@@ -157,6 +160,9 @@ vi.mock('../data/persistence', async () => {
     setLog: async () => {},
     setSetting: async () => {},
     clearAll: async () => {},
+    importAll: async () => {
+      if (backupFile.refused) throw new Error('CHECK constraint failed: type IN (...)');
+    },
   });
   return { createMemoryPersister: memory, createPersister: async () => memory() };
 });
@@ -239,6 +245,39 @@ describe('Settings on Android, as live on Google Play', () => {
     expect(text).toContain(t('settings.notifyMe', undefined, 'en'));
     expect(text).toContain(t('settings.privacy', undefined, 'en'));
     expect(text).toContain(t('settings.analytics', undefined, 'en'));
+  });
+});
+
+describe('Importing a backup in Settings (TR-66)', () => {
+  afterEach(() => {
+    backupFile.picked = null;
+    backupFile.refused = false;
+    hideToast();
+  });
+  for (const os of ['ios', 'android'] as const) {
+    for (const mode of ['importReplace', 'importMerge'] as const) {
+      it(`says nothing changed when the phone refuses the file, with no "imported" toast (${os}, ${mode})`, async () => {
+        backupFile.picked = toBackup([{ ...newDraft('walk', appStore.getState().today), name: 'Walk' }], [], {});
+        backupFile.refused = true;
+        render(Settings, os, 'es');
+        const before = appStore.getState();
+        press(t('settings.backupImport', undefined, 'es'));
+        await settle();
+        expect(alerts.at(-1)?.title).toBe(t('settings.backupImport', undefined, 'es')); // the preview, which took the file
+        tapAlert(t(`settings.${mode}`, undefined, 'es'));
+        await settle();
+        expect(alerts.at(-1)?.title).toBe('No se pudo importar ese respaldo. Tus datos siguen como estaban.');
+        expect(currentToast()).toBeNull();
+        expect(appStore.getState()).toBe(before); // the activities and logs on screen, untouched
+      });
+    }
+  }
+  it('takes no file with an activity the phone could not keep, before asking anything', async () => {
+    backupFile.picked = JSON.stringify({ version: 1, activities: [{ id: 'z', name: 'Z', freq: { type: 'daily' } }], logs: [] });
+    render(Settings, 'ios', 'en');
+    press(t('settings.backupImport', undefined, 'en'));
+    await settle();
+    expect(alerts.map((a) => a.title)).toEqual([t('settings.importError', undefined, 'en')]);
   });
 });
 

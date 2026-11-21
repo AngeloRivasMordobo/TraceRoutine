@@ -68,7 +68,16 @@ export default function SettingsScreen() {
     if (!parsed.ok) return Alert.alert(parsed.error === 'newer_version' ? t('settings.importNewer') : t('settings.importError'));
     const s = backupSummary(parsed.backup);
     const preview = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
-    const apply = async (mode: 'replace' | 'merge') => { await appStore.importSnapshot(parsed.backup, mode); track('import', { mode, logs: s.logs }); showToast(t('settings.importDone')); };
+    const apply = async (mode: 'replace' | 'merge') => {
+      try {
+        await appStore.importSnapshot(parsed.backup, mode);
+      } catch {
+        // The import is written all at once or not at all (TR-66): nothing changed, on the phone or on screen.
+        return Alert.alert(t('settings.importFailed'));
+      }
+      track('import', { mode, logs: s.logs });
+      showToast(t('settings.importDone'));
+    };
     Alert.alert(t('settings.backupImport'), preview, [
       { text: t('editor.cancel'), style: 'cancel' },
       { text: t('settings.importMerge'), onPress: () => void apply('merge') },

@@ -270,6 +270,7 @@
     "importMerge": "Combinar",
     "importDone": "Respaldo importado",
     "importError": "Ese archivo no es un respaldo de TraceRoutine.",
+    "importFailed": "No se pudo importar ese respaldo. Tus datos siguen como estaban.",
     "importNewer": "Ese respaldo es de una versión más nueva de la app.",
     "archivedTitle": "Archivadas",
     "archivedEmpty": "Nada archivado",

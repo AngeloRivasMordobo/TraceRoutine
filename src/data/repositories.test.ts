@@ -6,18 +6,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../engine/types';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
-import { ActivityRepository } from './repositories';
+import { ActivityRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
 import { MIGRATIONS, SCHEMA_VERSION } from './schema';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
-/** A new database in memory, behind the driver the repositories take. */
+/**
+ * A new database in memory, behind the driver the repositories take. A value left out is bound as NULL, as
+ * expo-sqlite binds it on the phone (its normalizeParams), so SQLite answers with the error a phone would get.
+ */
 function open(): SqlDriver {
   const db = new sqlite!.DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
+  const bind = (params: Param[]) => params.map((p) => p ?? null);
   return {
-    async run(sql: string, params: Param[] = []) { db.prepare(sql).run(...params); },
-    async all<T extends Row = Row>(sql: string, params: Param[] = []) { return db.prepare(sql).all(...params) as T[]; },
+    async run(sql: string, params: Param[] = []) { db.prepare(sql).run(...bind(params)); },
+    async all<T extends Row = Row>(sql: string, params: Param[] = []) { return db.prepare(sql).all(...bind(params)) as T[]; },
     async exec(sql: string) { db.exec(sql); },
   };
 }
@@ -73,5 +77,52 @@ describe.skipIf(!sqlite)('SQLite schema and activities', () => {
     expect(await activities.get('run')).toMatchObject({ archived: true, archivedOn: '2026-11-02' });
     await activities.setArchived('run', false, '2026-11-03');
     expect(await activities.get('run')).toMatchObject({ archived: false, archivedOn: null });
+  });
+});
+
+describe.skipIf(!sqlite)('a backup written into SQLite (TR-66)', () => {
+  /** A phone's database: Run with one log, and a saved language. */
+  async function phone(): Promise<SqlDriver> {
+    const db = open();
+    await migrate(db);
+    await new ActivityRepository(db).save(run);
+    await new LogRepository(db).set('run', '2026-10-02', 'done', { value: 5, note: 'easy' });
+    await new SettingsRepository(db).set('lang', 'es');
+    return db;
+  }
+  async function contents(db: SqlDriver) {
+    return {
+      activities: (await new ActivityRepository(db).list({ includeArchived: true })).map((a) => a.id),
+      logs: (await new LogRepository(db).range('0000-01-01', '9999-12-31')).map((l) => `${l.activityId}|${l.date}|${l.state}|${l.value}|${l.note}`),
+      settings: (await db.all<{ key: string; value: string }>('SELECT key, value FROM settings ORDER BY key')).map((r) => `${r.key}=${r.value}`),
+    };
+  }
+  const walk: Activity = { ...run, id: 'walk', name: 'Walk' };
+  // What SQLite refuses though the file looked like a backup: an activity with no icon, a rule it does not list.
+  const noIcon = { ...run, id: 'noIcon', icon: undefined } as unknown as Activity;
+  const monthly = { ...run, id: 'monthly', freq: { type: 'monthly' } } as unknown as Activity;
+
+  it('replaces everything in one go, writing back the settings it keeps', async () => {
+    const db = await phone();
+    await writeImport(db, { wipe: true, settings: { lang: 'es', onboarded: '1' }, activities: [walk], logs: [{ activityId: 'walk', date: '2026-10-03', state: 'min', value: null, note: null }] });
+    expect(await contents(db)).toEqual({ activities: ['walk'], logs: ['walk|2026-10-03|min|null|null'], settings: ['lang=es', 'onboarded=1'] });
+  });
+  it('leaves the database as it was when SQLite refuses an activity halfway through a Replace: nothing is wiped', async () => {
+    for (const bad of [noIcon, monthly]) {
+      const db = await phone();
+      const before = await contents(db);
+      await expect(writeImport(db, { wipe: true, settings: { onboarded: '1' }, activities: [walk, bad], logs: [] }), bad.id).rejects.toThrow(/constraint failed/i);
+      expect(await contents(db), bad.id).toEqual(before);
+    }
+  });
+  it('leaves it as it was when a Merge fails halfway, a log included, and takes the next import', async () => {
+    const db = await phone();
+    const before = await contents(db);
+    await expect(writeImport(db, { wipe: false, settings: {}, activities: [walk, noIcon], logs: [] })).rejects.toThrow(/NOT NULL/);
+    expect(await contents(db)).toEqual(before);
+    await expect(writeImport(db, { wipe: false, settings: {}, activities: [walk], logs: [{ activityId: 'ghost', date: '2026-10-03', state: 'done' }] })).rejects.toThrow(/FOREIGN KEY/);
+    expect(await contents(db)).toEqual(before);
+    await writeImport(db, { wipe: false, settings: {}, activities: [walk], logs: [] }); // no transaction was left open
+    expect((await contents(db)).activities).toEqual(['run', 'walk']);
   });
 });

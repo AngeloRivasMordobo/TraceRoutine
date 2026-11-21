@@ -54,10 +54,12 @@ let followSystemLang = false;
  */
 let lastTab: TabKey = 'index';
 
-/** Save a language the app should start in; on iOS, with the device language it was saved against. */
+/** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
+function langSettings(lang: Lang): Record<string, string> {
+  return followSystemLang ? { lang, deviceLang: langFromLocales(deviceLocaleTags()) } : { lang };
+}
 async function saveLang(lang: Lang): Promise<void> {
-  await persister.setSetting('lang', lang);
-  if (followSystemLang) await persister.setSetting('deviceLang', langFromLocales(deviceLocaleTags()));
+  for (const [key, value] of Object.entries(langSettings(lang))) await persister.setSetting(key, value);
 }
 
 const listeners = new Set<() => void>();
@@ -245,31 +247,30 @@ export const appStore = {
       settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
     };
   },
-  /** Import a backup. `replace` wipes first; `merge` keeps the most recent log per activity and date (imported wins on ties). */
+  /**
+   * Import a backup. `replace` wipes first; `merge` keeps what is here, the imported log winning on a day both have.
+   * The database takes all of it or, when it refuses any part, none of it, the wipe included (TR-66), and the screens
+   * change only once it has: a failed import throws and leaves the data, on the phone and on screen, as it was.
+   */
   async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<void> {
-    if (mode === 'replace') {
-      // The wipe takes the settings table with it; write back what this session still shows, so the next
-      // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
-      await persister.clearAll();
-      await saveLang(state.lang);
-      const keep: Record<string, string> = {
-        themeMode: state.themeMode,
-        onboarded: '1',
-        hintDismissed: '1',
-        morningSummary: state.morningSummary ? '1' : '0',
-        morningTime: state.morningTime,
-        analyticsOptOut: state.analyticsOptOut ? '1' : '0',
-        seeded: '1',
-        lastTab,
-      };
-      for (const [key, value] of Object.entries(keep)) await persister.setSetting(key, value);
-    }
     const byId = new Map(mode === 'merge' ? state.activities.map((a) => [a.id, a] as const) : []);
     for (const a of snap.activities) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
-    for (const a of byId.values()) await persister.saveActivity(a);
-    for (const l of snap.logs) await persister.setLog(l.activityId, l.date, l.state, l);
+    // The wipe takes the settings table with it; write back what this session still shows, so the next
+    // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
+    const keep: Record<string, string> = mode === 'replace' ? {
+      ...langSettings(state.lang),
+      themeMode: state.themeMode,
+      onboarded: '1',
+      hintDismissed: '1',
+      morningSummary: state.morningSummary ? '1' : '0',
+      morningTime: state.morningTime,
+      analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      seeded: '1',
+      lastTab,
+    } : {};
+    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
     emit({ activities: [...byId.values()], logs });
   },
   async clearAll(): Promise<void> {

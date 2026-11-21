@@ -6,7 +6,9 @@ import { Platform } from 'react-native';
 import type { Activity, DateKey, Log, LogState } from '../engine';
 import { migrate } from './driver';
 import { ExpoSqliteDriver } from './sqliteDriver';
-import { ActivityRepository, LogRepository, SettingsRepository } from './repositories';
+import { ActivityRepository, LogRepository, SettingsRepository, writeImport, type ImportWrite } from './repositories';
+
+export type { ImportWrite } from './repositories';
 
 export interface Snapshot {
   activities: Activity[];
@@ -21,20 +23,32 @@ export interface Persister {
   setLog(activityId: string, date: DateKey, state: LogState | null, extra?: Partial<Log>): Promise<void>;
   setSetting(key: string, value: string): Promise<void>;
   clearAll(): Promise<void>;
+  /** A backup's import, written all at once or, when any part of it is refused, not at all (TR-66). */
+  importAll(w: ImportWrite): Promise<void>;
 }
 
 export function createMemoryPersister(): Persister {
   const snap: Snapshot = { activities: [], logs: [], settings: {} };
+  const saveActivity = (to: Snapshot, a: Activity) => { const i = to.activities.findIndex((x) => x.id === a.id); if (i >= 0) to.activities[i] = a; else to.activities.push(a); };
+  const setLog = (to: Snapshot, activityId: string, date: DateKey, state: LogState | null, extra: Partial<Log> = {}) => {
+    to.logs = to.logs.filter((l) => !(l.activityId === activityId && l.date === date));
+    if (state) to.logs.push({ activityId, date, state, ...extra });
+  };
   return {
     async load() { return snap; },
-    async saveActivity(a) { const i = snap.activities.findIndex((x) => x.id === a.id); if (i >= 0) snap.activities[i] = a; else snap.activities.push(a); },
+    async saveActivity(a) { saveActivity(snap, a); },
     async deleteActivity(id) { snap.activities = snap.activities.filter((a) => a.id !== id); snap.logs = snap.logs.filter((l) => l.activityId !== id); },
-    async setLog(activityId, date, state, extra = {}) {
-      snap.logs = snap.logs.filter((l) => !(l.activityId === activityId && l.date === date));
-      if (state) snap.logs.push({ activityId, date, state, ...extra });
-    },
+    async setLog(activityId, date, state, extra) { setLog(snap, activityId, date, state, extra); },
     async setSetting(key, value) { snap.settings[key] = value; },
     async clearAll() { snap.activities = []; snap.logs = []; snap.settings = {}; },
+    async importAll(w) {
+      // Built on a copy and put in place at the end, as SQLite commits it.
+      const next: Snapshot = w.wipe ? { activities: [], logs: [], settings: {} } : { activities: [...snap.activities], logs: [...snap.logs], settings: { ...snap.settings } };
+      Object.assign(next.settings, w.settings);
+      for (const a of w.activities) saveActivity(next, a);
+      for (const l of w.logs) setLog(next, l.activityId, l.date, l.state, l);
+      Object.assign(snap, next);
+    },
   };
 }
 
@@ -58,6 +72,7 @@ export async function createSqlitePersister(): Promise<Persister> {
     setLog: (activityId, date, state, extra) => logs.set(activityId, date, state, extra),
     setSetting: (key, value) => settings.set(key, value),
     clearAll: () => settings.clearAll(),
+    importAll: (w) => writeImport(driver, w),
   };
 }
 

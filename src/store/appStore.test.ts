@@ -20,6 +20,8 @@ const device = vi.hoisted(() => ({
   /** How many times the database was read, and whether the next read fails. */
   loads: 0,
   failNextLoad: false,
+  /** Whether the next import fails, as SQLite fails one it refuses: nothing of it written. */
+  failNextImport: false,
 }));
 
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
@@ -40,6 +42,14 @@ vi.mock('../data/persistence', () => {
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
     setSetting: async (key, value) => { device.saved[key] = value; },
     clearAll: async () => { device.saved = {}; },
+    importAll: async ({ wipe, settings }) => {
+      if (device.failNextImport) {
+        device.failNextImport = false;
+        throw new Error('NOT NULL constraint failed: activities.icon');
+      }
+      if (wipe) device.saved = {};
+      Object.assign(device.saved, settings);
+    },
   });
   return { createMemoryPersister: disk, createPersister: async () => disk() };
 });
@@ -150,6 +160,35 @@ describe('settings that outlive Delete all data and a replace import', () => {
     await bootstrapStore(false);
     expect(appStore.getState().analyticsOptOut).toBe(true);
     expect(appStore.getState().morningSummary).toBe(false);
+  });
+});
+
+describe('a backup import the database refuses (TR-66)', () => {
+  beforeEach(() => { device.saved = {}; device.tags = ['en-US']; });
+
+  for (const mode of ['replace', 'merge'] as const) {
+    it(`throws and changes nothing, on the phone or on screen (${mode})`, async () => {
+      await bootstrapStore(false);
+      const walk = { ...newDraft('walk', appStore.getState().today), name: 'Walk' };
+      appStore.upsertActivity(walk);
+      await appStore.setLog('walk', appStore.getState().today, 'done');
+      appStore.setMorningSummary(false);
+      await settle();
+      const before = appStore.getState();
+      const saved = { ...device.saved };
+      device.failNextImport = true;
+      await expect(appStore.importSnapshot({ activities: [{ ...walk, id: 'other' }], logs: [], settings: {} }, mode)).rejects.toThrow(/constraint/);
+      expect(appStore.getState()).toBe(before); // not a single emit
+      expect(device.saved).toEqual(saved); // the settings were not wiped
+      await bootstrapStore(false); // next launch
+      expect(appStore.getState().morningSummary).toBe(false);
+    });
+  }
+  it('writes the language with what it keeps after a Replace, in the same write', async () => {
+    device.tags = ['es-MX'];
+    await bootstrapStore(false);
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.saved).toMatchObject({ lang: 'es', onboarded: '1', seeded: '1' });
   });
 });
 

@@ -118,6 +118,7 @@ vi.mock('../data/persistence', () => {
     },
     setSetting: async () => {},
     clearAll: async () => {},
+    importAll: async () => {},
   });
   return { createMemoryPersister: persister, createPersister: async () => persister() };
 });

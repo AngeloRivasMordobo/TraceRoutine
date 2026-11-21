@@ -270,6 +270,7 @@
     "importMerge": "Merge",
     "importDone": "Backup imported",
     "importError": "That file isn't a TraceRoutine backup.",
+    "importFailed": "That backup couldn't be imported. Your data is as it was.",
     "importNewer": "That backup comes from a newer version of the app.",
     "archivedTitle": "Archived",
     "archivedEmpty": "Nothing archived",
