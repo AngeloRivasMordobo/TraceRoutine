@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../../app/+native-intent';
 import { requestToday, takeOpenRequest } from '../reminders/openRequest';
-import { ALIASES, isTab, noteLaunch, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
+import { ALIASES, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -85,6 +85,21 @@ describe('the tab the app reopens on (TR-146)', () => {
     expect(tabToRestore('settings')).toBeNull();
     takeOpenRequest();
     expect(tabToRestore('settings')).toBe('settings');
+  });
+  it('is restored once per launch: tabs that mount later, over another screen, open where they were sent', () => {
+    expect(tabToRestore('stats')).toBe('stats'); // the launch's first tabs, as they draw
+    expect(tabToRestore('stats')).toBe('stats'); // drawn again before they show: reading it uses nothing up
+    noteTabsShown();
+    expect(tabToRestore('stats')).toBeNull(); // e.g. the first activity's "Not now" after a link while the app was open
+    noteLaunch('traceroutine:///'); // the app opened again
+    expect(tabToRestore('stats')).toBe('stats');
+  });
+  it('is used up by the launch\'s first tabs even when a tapped reminder won over it (TR-152)', () => {
+    requestToday('gym');
+    expect(tabToRestore('settings')).toBeNull();
+    noteTabsShown();
+    takeOpenRequest();
+    expect(tabToRestore('settings')).toBeNull();
   });
   it("takes no development build's own URL, and no URL at all, for a link", () => {
     for (const url of [

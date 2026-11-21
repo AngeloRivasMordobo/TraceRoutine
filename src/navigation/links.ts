@@ -37,6 +37,8 @@ export const tabHref = (tab: TabKey) => (tab === 'index' ? '/' : (`/${tab}` as c
 
 /** Whether the app was launched by a link that names a screen (see `noteLaunch`). */
 let openedByLink = false;
+/** Whether this launch's tabs have yet to show: only the first of them reopen on the saved tab (see `noteTabsShown`). */
+let restorePending = true;
 
 /**
  * The URL the app was launched with, which `redirectSystemPath` gets once (`initial`). A link that names a screen
@@ -48,12 +50,23 @@ export function noteLaunch(url: string): void {
   const m = APP_LINK.exec(url);
   const first = m ? m[1].replace(/^\/+/, '').split('/')[0].toLowerCase() : '';
   openedByLink = first !== '' && first !== 'expo-development-client';
+  restorePending = true;
 }
 
 /**
- * The tab to reopen on: the one the app was left on, unless a launch link chose the screen, or a tapped reminder that
- * asks for Today is waiting (TR-152, src/reminders/openRequest.ts); none for Today, where the tabs open.
+ * The tab to reopen on: the one the app was left on, as this launch's tabs first show, unless a launch link chose the
+ * screen, or a tapped reminder that asks for Today is waiting (TR-152, src/reminders/openRequest.ts); none for Today,
+ * where the tabs open. Read as the tabs draw, so it changes nothing: they say they have shown with `noteTabsShown`.
  */
 export function tabToRestore(saved: TabKey): Exclude<TabKey, 'index'> | null {
-  return openedByLink || peekOpenRequest() || saved === 'index' ? null : saved;
+  return !restorePending || openedByLink || peekOpenRequest() || saved === 'index' ? null : saved;
+}
+
+/**
+ * The tabs have shown, on the saved tab or not: tabs that mount later in this launch open where they were sent. A
+ * screen opened over the tabs can replace itself with a second copy of them (the first activity's "Not now", its
+ * editor's way to Month), and that copy jumped to the saved tab instead (TR-146).
+ */
+export function noteTabsShown(): void {
+  restorePending = false;
 }

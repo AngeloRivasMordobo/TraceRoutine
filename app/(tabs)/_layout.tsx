@@ -2,7 +2,7 @@ import { Tabs, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@/src/i18n';
-import { isTab, tabHref, tabToRestore } from '@/src/navigation/links';
+import { isTab, noteTabsShown, tabHref, tabToRestore } from '@/src/navigation/links';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { usePressState } from '@/src/ui/states';
@@ -48,9 +48,11 @@ export default function TabLayout() {
   const router = useRouter();
   useAppStore((s) => s.lang); // re-render on language change
   // The tab the app was left on (TR-146), read as the tabs first draw: Today's own focus, which comes next, saves
-  // over it. A link the app was launched with chose the screen and wins (src/navigation/links.ts).
+  // over it. A link the app was launched with chose the screen and wins (src/navigation/links.ts). Only the launch's
+  // first tabs reopen on it: tabs that mount later, over another screen, open where they were sent.
   const [restore] = useState(() => tabToRestore(appStore.lastTab()));
   useEffect(() => {
+    noteTabsShown(); // once the tabs are on screen, so a draw React throws away uses nothing up
     // On the web the address bar says where the app is.
     if (restore && Platform.OS !== 'web') router.navigate(tabHref(restore));
   }, [restore, router]);

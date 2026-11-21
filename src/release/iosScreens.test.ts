@@ -28,7 +28,7 @@ import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral
 
 /**
  * The route params of the screen rendered (`useLocalSearchParams`), the params a link brings it while it is open
- * (`relinked`), where the screens navigated to, and the options the tab bar was given.
+ * (`relinked`), where the screens navigated to, the props of each <Link> drawn, and the options the tab bar was given.
  */
 const route = vi.hoisted(() => ({
   params: {} as Record<string, string>,
@@ -36,6 +36,7 @@ const route = vi.hoisted(() => ({
   navigated: [] as unknown[],
   pushed: [] as unknown[],
   replaced: [] as unknown[],
+  links: [] as Record<string, unknown>[],
   tabs: {} as Record<string, unknown>,
 }));
 
@@ -68,7 +69,11 @@ vi.mock('expo-router', async () => {
       navigate: (href: unknown) => { route.navigated.push(href); },
     }),
     useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
-    Link: ({ children }: { children?: unknown }) => children,
+    Link: ({ children, ...props }: { children?: unknown }) => {
+      route.links.push(props);
+      return children;
+    },
+    Stack: { Screen: () => null },
     // The tab bar keeps the options it is given; a tab draws only the button it brings (the "+").
     Tabs: Object.assign(
       ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
@@ -134,6 +139,7 @@ let Stats: ComponentType;
 let Month: ComponentType;
 let TabBar: ComponentType;
 let Onboarding: ComponentType;
+let NotFound: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -156,6 +162,7 @@ beforeAll(async () => {
   Month = (await import('../../app/(tabs)/month')).default;
   TabBar = (await import('../../app/(tabs)/_layout')).default;
   Onboarding = (await import('../../app/onboarding')).default;
+  NotFound = (await import('../../app/+not-found')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -164,6 +171,7 @@ afterEach(() => {
   route.navigated = [];
   route.pushed = [];
   route.replaced = [];
+  route.links = [];
   route.tabs = {};
   notifications.granted = false;
   notifications.asked = 0;
@@ -541,6 +549,18 @@ describe('A link that comes while the editor is open (TR-144)', () => {
     expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
     expect(route.replaced).toEqual(['/(tabs)/month']);
   });
+});
+
+describe('The screen for a link the app has no screen for (TR-145, TR-146)', () => {
+  // "Go to Today" goes back to the tabs under it. A plain link opened a second copy of the tabs over it, and that copy
+  // jumped to the tab the app was left on, so the user landed on Stats instead of Today.
+  for (const lang of LANGS) {
+    it(`says so, and goes back to the tabs under it for Today (${lang})`, () => {
+      const { text } = render(NotFound, 'android', lang);
+      expect(text).toBe(`${t('notFound.body', undefined, lang)} ${t('notFound.goToday', undefined, lang)}`);
+      expect(route.links).toEqual([expect.objectContaining({ href: '/', dismissTo: true })]);
+    });
+  }
 });
 
 describe('The toast on each tab (TR-132)', () => {
