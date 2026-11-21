@@ -1369,6 +1369,7 @@ function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Wh
     { fallo: 4, where: 'enDescription', phrase: "Stats shows the month's consistency and each activity's", holdsNow: perWeekFullAtMonthStart, check: 'consistency() of a 3-times-a-week activity done every week, over a month that starts on a Thursday, must be 100%' },
     { fallo: 5, where: 'enDescription', phrase: 'Pending first.', holdsNow: !todayListsDueToday || pendingFirstInDueToday, check: todayListsDueToday ? 'dueToday in src/engine/rules.ts keeps the order the activities were created in' : 'app/(tabs)/index.tsx no longer lists dueToday(…) as it comes: check the order and update this entry' },
     { fallo: 6, where: 'notes', phrase: `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`, holdsNow: shown.best <= d.patternsAfterScheduledDays && shown.worst <= d.patternsAfterScheduledDays, check: `weekdayPatternShownAfterDays: Stats names the best weekday after ${shown.best} due days and the day you miss most after ${shown.worst}` },
+    { fallo: 8, where: 'enDescription', phrase: "From an activity's notification you can mark it done or minimum without opening the app.", holdsNow: null, check: 'Done or Minimum tapped on a reminder with the app not running (launchResponse() in src/reminders/service.ts, TR-151), only on an iPhone: docs/RELEASE-IOS.md §4, step 4' },
   ];
 }
 
