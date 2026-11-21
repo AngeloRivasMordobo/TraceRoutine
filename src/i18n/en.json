@@ -176,7 +176,11 @@
     "chooseIcon": "Icon {name}",
     "chooseColor": "Color {name}",
     "previewNoteFlex": "you pick the days",
-    "previewNoteRelative": "recalculates when you miss"
+    "previewNoteRelative": "recalculates when you miss",
+    "minimalSuggestRun": "Walk 10 min",
+    "minimalSuggestRead": "1 page",
+    "minimalSuggestMeditate": "3 breaths",
+    "minimalSuggestion": "Use “{text}” as the minimum"
   },
   "month": {
     "overall": "Overall consistency",

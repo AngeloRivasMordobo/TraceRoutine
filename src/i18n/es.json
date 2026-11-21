@@ -176,7 +176,11 @@
     "chooseIcon": "Ícono {name}",
     "chooseColor": "Color {name}",
     "previewNoteFlex": "tú eliges qué días",
-    "previewNoteRelative": "se recalcula al fallar"
+    "previewNoteRelative": "se recalcula al fallar",
+    "minimalSuggestRun": "Caminar 10 min",
+    "minimalSuggestRead": "1 página",
+    "minimalSuggestMeditate": "3 respiraciones",
+    "minimalSuggestion": "Usar «{text}» como mínima"
   },
   "month": {
     "overall": "Constancia global",

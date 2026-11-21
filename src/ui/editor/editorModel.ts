@@ -147,6 +147,23 @@ export function previewSummary(a: Activity, y: number, m: number, today: DateKey
   return { count, dueToday, next: flexible ? null : nextDue(a, today, PL), flexible, dueDays, flexDays, letters };
 }
 
+/** Words of a name that call for a minimum, written without accents, and the i18n key of the minimum offered. */
+const MINIMAL_SUGGESTIONS: { key: string; words: string[] }[] = [
+  { key: 'editor.minimalSuggestRun', words: ['run', 'runs', 'running', 'jog', 'jogging', 'correr', 'trotar'] },
+  { key: 'editor.minimalSuggestRead', words: ['read', 'reads', 'reading', 'leer', 'lectura'] },
+  { key: 'editor.minimalSuggestMeditate', words: ['meditate', 'meditation', 'meditating', 'meditar', 'meditacion'] },
+];
+
+/**
+ * The minimums the editor offers for an activity's name, as i18n keys: "Run 5 km" → "Walk 10 min", "Leer" →
+ * "1 página", "Meditación" → "3 respiraciones" (TR-32, TR-138). Whole words with accents and case set aside, so
+ * "Brunch" and "Ready" offer nothing. They are offered, never filled in on their own.
+ */
+export function minimalSuggestions(name: string): string[] {
+  const words = new Set(name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  return MINIMAL_SUGGESTIONS.filter((s) => s.words.some((w) => words.has(w))).map((s) => s.key);
+}
+
 /** The English steps every rule starts with (`defaultRule`), as stored: SQLite gives `rest: false` back for a step that is not a rest. */
 function hasDefaultSteps(rule: FrequencyRule): boolean {
   const steps = rule.steps;

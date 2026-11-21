@@ -3,7 +3,7 @@ import { activePreset, addDays, eachDay, isDue, monthRange, simulatePerfect, typ
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, minimalSuggestions, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -156,6 +156,21 @@ describe('editor model', () => {
         }
       }
     });
+  });
+  it('offers a minimum from whole words of the name, in either language (TR-138)', () => {
+    const run = 'editor.minimalSuggestRun';
+    const read = 'editor.minimalSuggestRead';
+    const meditate = 'editor.minimalSuggestMeditate';
+    expect(minimalSuggestions('Run 5 km')).toEqual([run]);
+    expect(minimalSuggestions('Correr')).toEqual([run]);
+    expect(minimalSuggestions('Lectura 10 min')).toEqual([read]);
+    expect(minimalSuggestions('Leer')).toEqual([read]);
+    expect(minimalSuggestions('Meditación')).toEqual([meditate]);
+    for (const name of ['', 'Brunch', 'Ready', 'Water the plants']) expect(minimalSuggestions(name), name).toEqual([]);
+    expect(minimalSuggestions('Read, then run')).toEqual([run, read]);
+    for (const key of [run, read, meditate, 'editor.minimalSuggestion']) {
+      for (const lang of LANGS) expect(t(key, { text: 'x' }, lang), `${key} (${lang})`).not.toBe(key);
+    }
   });
   describe('switching the type to Cycle (TR-33)', () => {
     const es = localizedCycleSteps('es');

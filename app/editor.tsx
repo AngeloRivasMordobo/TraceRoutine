@@ -23,7 +23,7 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, minimalSuggestions, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -86,6 +86,7 @@ export default function EditorScreen() {
   const letters = weekdayLetters(lang);
   const anchor = f.anchor ?? 'calendar';
   const freqHelp = frequencyHelp(Platform.OS);
+  const suggestions = (draft.minimal ?? '').trim() ? [] : minimalSuggestions(draft.name);
 
   // The activity's own logs, so an edit previews the days Month will paint (TR-35).
   const summary = previewSummary(draft, pm.y, pm.m, today, L);
@@ -244,6 +245,15 @@ export default function EditorScreen() {
           <FieldLabel>{t('editor.minimal')}</FieldLabel>
           <Input value={draft.minimal ?? ''} onChangeText={(v) => patch({ minimal: v })} placeholder={t('editor.minimalPlaceholder')} maxLength={40}  />
           <Help>{t('editor.minimalHelp')}</Help>
+          {/* A minimum that fits the name ("Run 5 km": "Walk 10 min"), while the field is empty: one tap fills it in,
+              and nothing is filled in on its own (TR-32, TR-138). */}
+          {suggestions.length > 0 && (
+            <View style={[styles.rowGap, { marginTop: space[3] }]}>
+              {suggestions.map((k) => (
+                <Chip key={k} label={t(k)} accessibilityLabel={t('editor.minimalSuggestion', { text: t(k) })} onPress={() => patch({ minimal: t(k) })} />
+              ))}
+            </View>
+          )}
 
           <View style={[styles.rule, { borderTopColor: th.surface2 }]} />
           <Text style={[styles.sectionHeading, { color: th.accentText }]}>{t('editor.frequency')}</Text>

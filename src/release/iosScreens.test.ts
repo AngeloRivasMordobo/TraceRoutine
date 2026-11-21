@@ -152,6 +152,30 @@ describe('Editor on iOS', () => {
   it('keeps "never a paid feature" on Android', () => {
     expect(render(Editor, 'android', 'en').text).toContain(t('freq.neverPaid', undefined, 'en'));
   });
+  describe('the minimum suggested by the name (TR-138)', () => {
+    const offer = (lang: Lang) => t('editor.minimalSuggestion', { text: t('editor.minimalSuggestRun', undefined, lang) }, lang);
+    const offered = (lang: Lang) => pressables.some((p) => p.label === offer(lang));
+    afterAll(() => appStore.deleteActivity('jog'));
+
+    for (const os of ['ios', 'android'] as const) {
+      it(`offers "Walk 10 min" for "Run 5 km" while the minimum is empty (${os})`, () => {
+        route.params = { name: 'Run 5 km' };
+        const { text } = render(Editor, os, 'en');
+        expect(offered('en')).toBe(true);
+        expect(text).toContain(`${t('editor.minimalHelp', undefined, 'en')} Walk 10 min`);
+        render(Editor, os, 'es');
+        expect(offered('es')).toBe(true);
+      });
+    }
+    it('offers nothing with no name, or once the minimum is written', () => {
+      render(Editor, 'ios', 'en');
+      expect(offered('en')).toBe(false);
+      appStore.upsertActivity({ ...newDraft('jog', appStore.getState().today), name: 'Run 5 km', minimal: 'Stretch' });
+      route.params = { id: 'jog' };
+      render(Editor, 'android', 'en');
+      expect(offered('en')).toBe(false);
+    });
+  });
   for (const os of ['ios', 'android'] as const) {
     it(`wraps the presets onto more lines, as the canvas does, instead of a row that scrolls sideways (TR-33, ${os})`, () => {
       const { html, text } = render(Editor, os, 'es');
