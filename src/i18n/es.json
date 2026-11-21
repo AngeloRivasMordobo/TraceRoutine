@@ -201,6 +201,10 @@
     "prev": "Mes anterior",
     "next": "Mes siguiente",
     "cellLabel": "{name}, {date}: {state}",
+    "tipDue": "Toca el {date}",
+    "tipDueStep": "Toca el {date} · {step}",
+    "tipAvailable": "Disponible el {date}",
+    "tipOff": "El {date} no toca",
     "kicker": "Cuadrícula"
   },
   "stats": {

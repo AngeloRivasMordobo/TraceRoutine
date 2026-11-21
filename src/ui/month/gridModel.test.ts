@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type Activity, type LogLookup } from '../../engine';
-import { buildMonthGrid, shiftMonth } from './gridModel';
+import { buildMonthGrid, cellTipKey, shiftMonth } from './gridModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -37,6 +37,19 @@ describe('month grid model', () => {
     expect(cell(28)).toMatchObject({ state: 'future', letter: 'L', editable: false });
     expect(cell(29)).toMatchObject({ state: 'none', letter: '' });
     expect(cell(30)).toMatchObject({ state: 'future', letter: 'P' });
+  });
+  it("names each day's step of a cycle, and none on a rest day or off a cycle (TR-120)", () => {
+    const g = buildMonthGrid([gym, water], 2026, 8, TODAY, L);
+    expect([26, 27, 28, 29, 30].map((day) => g.rows[0].cells[day - 1].step)).toEqual(['Push', 'Pull', 'Legs', '', 'Push']);
+    expect(g.rows[1].cells.filter((c) => c.step)).toEqual([]);
+  });
+  it("says what a day Month can't edit is: due with its step, due, available, or an off day (TR-120)", () => {
+    const books = base('books', { type: 'perWeek', times: 3 }, -10);
+    const g = buildMonthGrid([gym, water, books], 2026, 8, TODAY, L);
+    const [cycle, daily, perWeek] = g.rows.map((r) => (day: number) => r.cells[day - 1]);
+    const days = [cycle(28), daily(28), perWeek(28), cycle(29), cycle(25)];
+    expect(days.map(cellTipKey)).toEqual(['month.tipDueStep', 'month.tipDue', 'month.tipAvailable', 'month.tipOff', 'month.tipOff']);
+    expect(days.filter((c) => c.editable)).toEqual([]); // a rest day, and a day before the cycle started, are off days too
   });
   it('carries consistency per row and overall', () => {
     const g = buildMonthGrid([water], 2026, 8, TODAY, L);

@@ -942,7 +942,7 @@ describe("Month's cells (TR-51, TR-155)", () => {
     render(Month, 'ios', 'en');
     const sundays = [2, 9, 16, 23, 30];
     const slops = cells().map((p) => p.hitSlop);
-    expect(slops).toHaveLength(27); // up to today: the future takes no tap
+    expect(slops).toHaveLength(31);
     slops.forEach((slop, i) => {
       const day = i + 1;
       // The row's ends keep 6 on their open side.
@@ -961,6 +961,50 @@ describe("Month's cells (TR-51, TR-155)", () => {
       expect(haptics.played).toEqual(['selection', 'selection', 'selection', 'selection']);
     });
   }
+});
+
+describe("A day Month can't edit (TR-120, TR-52)", () => {
+  // A day to come, or off the schedule, took no tap at all. It now says what it is in the toast, and stays as it is.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00')); // a Thursday
+    appStore.refreshToday();
+    // Push, Pull, Legs and a rest from yesterday, each waiting until it is done: Push was, Pull is today's.
+    const steps = [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }];
+    appStore.upsertActivity({ ...newDraft('gym', '2026-08-26'), name: 'Gym', reminder: null, freq: { type: 'cycle', anchor: 'relative', steps } });
+    appStore.setLog('gym', '2026-08-26', 'done');
+  });
+  afterAll(() => {
+    appStore.deleteActivity('gym');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(() => hideToast());
+
+  it('names the day and the step of a day to come, as the projection has it', () => {
+    render(Month, 'ios', 'en');
+    expect(pressables.map((p) => p.label)).toEqual(expect.arrayContaining(['Gym, Aug 26: done · Push', 'Gym, Aug 27: pending · Pull', 'Gym, Aug 28: due · Legs']));
+    press('Gym, Aug 28: due · Legs');
+    expect(currentToast()).toBe('Due Friday 28 · Legs');
+    render(Month, 'android', 'es');
+    press('Gym, 30 ago: toca · Push');
+    expect(currentToast()).toBe('Toca el domingo 30 · Push');
+  });
+  it('says that a rest day, or a day before the activity started, is an off day', () => {
+    render(Month, 'ios', 'en');
+    press('Gym, Aug 29: off day');
+    expect(currentToast()).toBe('Off day on Saturday 29');
+    render(Month, 'android', 'es');
+    press('Gym, 1 ago: no toca');
+    expect(currentToast()).toBe('El sábado 1 no toca');
+  });
+  it('changes nothing: no log, no tick, and no day sheet on a long-press', () => {
+    render(Month, 'android', 'en');
+    press('Gym, Aug 28: due · Legs');
+    expect(logLookup(appStore.getState().logs)('gym', '2026-08-28')).toBeNull();
+    expect(haptics.played).toEqual([]);
+    expect(() => longPress('Gym, Aug 28: due · Legs')).toThrow('Nothing to long-press');
+  });
 });
 
 describe('A bottom sheet and the navigation bar', () => {

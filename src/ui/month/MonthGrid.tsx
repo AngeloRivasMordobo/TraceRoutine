@@ -4,21 +4,23 @@
  * frequency and month percentage; a day strip labels day 1, every fifth day and
  * today; the week break is the wider gap after each Sunday. Tapping a cell cycles
  * the log state, long-press opens the full edit sheet, the row header opens the editor.
+ * A day that can't be edited (to come, or off the schedule) says what it is in the toast.
  */
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { track } from '../../analytics';
-import type { Activity, CellState, DateKey } from '../../engine';
-import { formatShortDate, freqLabel, t } from '../../i18n';
+import { weekday, type Activity, type CellState, type DateKey } from '../../engine';
+import { formatShortDate, freqLabel, t, weekdayNames } from '../../i18n';
 import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
 import { Cell } from '../Cell';
 import { haptic } from '../haptics';
 import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { useTheme } from '../theme';
+import { showToast } from '../toast';
 import { accentRamp, activityColor, font, space } from '../tokens';
-import { buildMonthGrid } from './gridModel';
+import { buildMonthGrid, cellTipKey, type GridCell } from './gridModel';
 
 /** Cell metrics from the canvas: a 9.5 px cell, 1.5 px apart, 3.5 px after Sunday. */
 const GAP = 1.5;
@@ -27,6 +29,9 @@ const CELL = 9.5;
 const H_PAD = space[6];
 /** How far past a cell a tap still lands on it, where no other day is in the way. */
 const SLOP = 6;
+
+/** The words a tap on a day Month can't edit shows: "Due Friday 28 · Legs", "Off day on Saturday 1" (TR-120). */
+const tipText = (c: GridCell) => t(cellTipKey(c), { date: t('dates.weekdayDay', { weekday: weekdayNames()[weekday(c.date)], day: c.day }), step: c.step });
 
 export function MonthGrid({ y, m }: { y: number; m: number }) {
   const th = useTheme();
@@ -99,9 +104,9 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                         size={size}
                         isToday={c.isToday}
                         hitSlop={hitSlop(i)}
-                        disabled={!c.editable}
-                        accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.letter ? ` · ${c.letter}` : ''}`}
-                        onPress={c.editable ? () => onCell(activity, c.date) : undefined}
+                        accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.step ? ` · ${c.step}` : ''}`}
+                        // A day that can't be edited (to come, or off the schedule) says what it is, and stays as it is.
+                        onPress={c.editable ? () => onCell(activity, c.date) : () => showToast(tipText(c))}
                         onLongPress={c.editable ? () => setSheet({ activity, date: c.date }) : undefined}
                       />
                     </View>

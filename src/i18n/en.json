@@ -201,6 +201,10 @@
     "prev": "Previous month",
     "next": "Next month",
     "cellLabel": "{name}, {date}: {state}",
+    "tipDue": "Due {date}",
+    "tipDueStep": "Due {date} · {step}",
+    "tipAvailable": "Available {date}",
+    "tipOff": "Off day on {date}",
     "kicker": "Grid"
   },
   "stats": {
