@@ -18,6 +18,12 @@ import { activityColor, font, mix, neutral, radius, rgba, space, track as trackE
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
 const CHECK = 40;
+/**
+ * Its touch target (TR-130): Android's 48 dp, over iOS's 44 pt. The Pressable is 48 square with a -4 margin,
+ * so it still takes the circle's 40 in the row and the circle does not move. The extra 4 per side sits in
+ * the row's padding and the gap, short of the name's own Pressable.
+ */
+const CHECK_TARGET = 48;
 /** How much a skipped row fades. */
 const SKIPPED = 0.55;
 /** What a tap on the check does, as a screen reader says it in each state (TR-40). */
@@ -260,7 +266,7 @@ const styles = StyleSheet.create({
   skipHint: { position: 'absolute', right: space[6], fontFamily: font.medium, fontSize: font.size.xs, letterSpacing: trackEm('label', font.size.xs) },
   row: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12 },
   skipped: { opacity: SKIPPED },
-  checkHit: { width: CHECK, height: CHECK },
+  checkHit: { width: CHECK_TARGET, height: CHECK_TARGET, margin: -(CHECK_TARGET - CHECK) / 2, alignItems: 'center', justifyContent: 'center' },
   check: { width: CHECK, height: CHECK, borderRadius: CHECK / 2, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   checkHalf: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

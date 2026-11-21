@@ -94,8 +94,8 @@ class AnimatedValue {
 /** `Platform.OS` is mutable so one test file can render the same screen as iOS and as Android. */
 export const platform = { OS: 'ios' as string, select: <T,>(o: Record<string, T>): T | undefined => o[platform.OS] ?? o.default };
 
-/** Every Pressable of the last renders, by its label (or its text), with its handlers. */
-export const pressables: { label: string; onPress?: () => unknown; onLongPress?: () => unknown; disabled: boolean }[] = [];
+/** Every Pressable of the last renders, by its label (or its text), with its handlers and its style (unpressed, flattened). */
+export const pressables: { label: string; onPress?: () => unknown; onLongPress?: () => unknown; disabled: boolean; style: Record<string, unknown> }[] = [];
 type AlertButton = { text?: string; onPress?: () => unknown };
 /** Every `Alert.alert` call, with the texts of its buttons (and their handlers, for `tapAlert`). */
 export const alerts: { title: string; body?: string; buttons: string[]; actions: AlertButton[] }[] = [];
@@ -131,7 +131,7 @@ export const reactNativeStub = {
   View: host('div'),
   Text: host('span'),
   Pressable: function Pressable({ children, accessibilityLabel, onPress, onLongPress, disabled, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled });
+    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled, style: flatStyle(style) });
     return createElement('button', { 'aria-label': accessibilityLabel, ...colours(style) }, children);
   },
   ScrollView: host('div'),

@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { LANGS, t, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { alerts, longPress, platform, press, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Sheet } from '../ui/controls';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
@@ -353,7 +353,7 @@ describe('A skipped row on Today', () => {
 
 describe("Today's check", () => {
   // TR-40: the label says what a tap does in each state, and logging done or the minimum pops the circle
-  // (the canvas's trPop) with a light haptic. Undoing is quiet.
+  // (the canvas's trPop) with a light haptic. Undoing is quiet. TR-130: the touch target is 48 points.
   const today = () => appStore.getState().today;
   const stateOf = () => logLookup(appStore.getState().logs)('tea', today());
   beforeAll(() => appStore.upsertActivity({ ...newDraft('tea', today()), name: 'Tea', freq: { type: 'daily' } }));
@@ -390,6 +390,11 @@ describe("Today's check", () => {
     expect(stateOf()).toBe('min');
     expect(haptics.played).toEqual(['impact:light']);
     expect(sequence).toHaveBeenCalledTimes(1);
+  });
+  it("takes taps over 48 points and still takes the circle's 40 in the row (TR-130)", () => {
+    render(Today, 'android', 'en');
+    const check = pressables.find((p) => p.label === 'Tea: mark as done');
+    expect(check?.style).toMatchObject({ width: 48, height: 48, margin: -4 });
   });
   it('stays still when a tap undoes', () => {
     const sequence = vi.spyOn(reactNativeStub.Animated, 'sequence');
