@@ -468,6 +468,39 @@ describe("Today's check", () => {
   });
 });
 
+describe('Today with nothing due', () => {
+  // TR-154: with no activity, Today is a message on the ground, not a card that reads as a button which does
+  // nothing (creating one is the + in the tab bar). TR-73: archived activities alone leave it empty too.
+  const today = () => appStore.getState().today;
+
+  for (const lang of LANGS) {
+    it(`with no activities, reads as a message, not a card (${lang})`, () => {
+      expect(appStore.getState().activities).toEqual([]);
+      const { html, text } = render(Today, 'ios', lang);
+      expect(text).toContain(t('today.emptyTitle', undefined, lang));
+      expect(html).not.toContain(`data-bg="${dark.surface}"`);
+    });
+  }
+  it('with only archived activities, is empty rather than a free day', () => {
+    appStore.upsertActivity({ ...newDraft('gone', today()), name: 'Gone', archived: true, freq: { type: 'daily' } });
+    const { html, text } = render(Today, 'android', 'en');
+    expect(text).toContain(t('today.emptyTitle', undefined, 'en'));
+    expect(text).not.toContain(t('today.freeDay', undefined, 'en').toUpperCase());
+    expect(html).not.toContain(`data-bg="${dark.surface}"`);
+    appStore.deleteActivity('gone');
+  });
+  it('with an active activity not due today, keeps the free-day card and what comes next', () => {
+    // Every 2 days from yesterday: due yesterday and tomorrow.
+    appStore.upsertActivity({ ...newDraft('later', addDays(today(), -1)), name: 'Later', freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+    const { html, text } = render(Today, 'ios', 'en');
+    expect(text).toContain(`${t('today.freeDay', undefined, 'en').toUpperCase()} ${t('today.freeDayBody', undefined, 'en')}`);
+    expect(text).toContain(t('today.nextIs', { name: 'Later', when: t('dates.tomorrow', undefined, 'en') }, 'en'));
+    expect(text).not.toContain(t('today.emptyTitle', undefined, 'en'));
+    expect(html).toContain(`data-bg="${dark.surface}"`);
+    appStore.deleteActivity('later');
+  });
+});
+
 describe('The "How much?" sheet', () => {
   const sheet = (record: 'minutes' | 'amount', unit: string | null) =>
     function ValueSheetHarness() {

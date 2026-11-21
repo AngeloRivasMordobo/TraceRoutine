@@ -48,6 +48,8 @@ export default function TodayScreen() {
     [activities, today, L],
   );
   const doneCount = due.filter((a) => isHit(L(a.id, today))).length;
+  /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
+  const hasActive = activities.some((a) => !a.archived);
   const upcoming = useMemo(
     () =>
       activities
@@ -86,12 +88,19 @@ export default function TodayScreen() {
                   <Bar pct={due.length ? (doneCount / due.length) * 100 : 0} height={4} solid />
                 </View>
               </>
-            ) : (
+            ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
-                <Eyebrow>{activities.length ? t('today.freeDay') : t('app.name')}</Eyebrow>
-                <Text style={[styles.freeTitle, { color: th.text }]}>{activities.length ? t('today.freeDayBody') : t('today.emptyTitle')}</Text>
+                <Eyebrow>{t('today.freeDay')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.freeDayBody')}</Text>
                 {upcoming[0] && <Text style={{ color: th.muted }}>{t('today.nextIs', { name: upcoming[0].a.name, when: formatRelativeDay(upcoming[0].d, today) })}</Text>}
               </Card>
+            ) : (
+              // No activity yet, or only archived ones: a message on the ground, not a card. Framed, the one line
+              // read as a button that did nothing (TR-154). Creating an activity is the + in the tab bar.
+              <View style={styles.empty}>
+                <Eyebrow>{t('app.name')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.emptyTitle')}</Text>
+              </View>
             )}
           </View>
         }
@@ -272,6 +281,7 @@ const styles = StyleSheet.create({
   barWrap: { marginTop: space[5], marginBottom: space[6] },
   hint: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: space[6] },
   hintText: { flex: 1, fontFamily: font.family, fontSize: font.size.xs, lineHeight: 17 },
+  empty: { marginTop: space[8] },
   freeTitle: { fontFamily: font.medium, fontSize: font.size.xl, marginVertical: space[3] },
   rowWrap: { borderRadius: 12, marginBottom: space[3], overflow: 'hidden', justifyContent: 'center' },
   skipHint: { position: 'absolute', right: space[6], fontFamily: font.medium, fontSize: font.size.xs, letterSpacing: trackEm('label', font.size.xs) },
