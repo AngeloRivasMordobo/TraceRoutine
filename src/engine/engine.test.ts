@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   activePreset,
   addDays,
@@ -13,6 +13,7 @@ import {
   defaultRule,
   describeFrequency,
   dueToday,
+  eachDay,
   futureState,
   isDue,
   isEditable,
@@ -20,6 +21,7 @@ import {
   makeKey,
   nextDue,
   nextLogState,
+  parseKey,
   pendingSince,
   PRESET_IDS,
   projectedLookup,
@@ -80,6 +82,13 @@ describe('dates', () => {
     expect(startOfWeek('2026-08-30')).toBe('2026-08-24');
     expect(startOfWeek('2026-08-24')).toBe('2026-08-24');
   });
+  it('starts a week that crosses the new year on the Monday of the old year', () => {
+    expect(weekday('2027-01-01')).toBe(5); // Friday
+    expect(startOfWeek('2027-01-01')).toBe('2026-12-28');
+    expect(startOfWeek('2026-12-31')).toBe('2026-12-28');
+    expect(startOfWeek('2027-01-03')).toBe('2026-12-28');
+    expect(startOfWeek('2027-01-04')).toBe('2027-01-04');
+  });
   it('validates keys strictly', () => {
     expect(isValidKey('2026-08-27')).toBe(true);
     expect(isValidKey('2026-02-30')).toBe(false);
@@ -88,6 +97,57 @@ describe('dates', () => {
   it('todayKey uses the injected local clock, not UTC', () => {
     expect(todayKey(new Date(2026, 7, 27, 23, 59))).toBe('2026-08-27');
     expect(makeKey(2026, 1, 5)).toBe('2026-01-05');
+  });
+});
+
+/**
+ * Two zones whose clocks change on a Sunday: the day they go back (autumn) and forward (spring), and the
+ * instants of 00:30 and 23:30 local time on each of those days, written in UTC.
+ */
+const DST_ZONES = [
+  { zone: 'America/New_York', autumn: '2026-11-01', spring: '2027-03-14', autumnEnds: ['2026-11-01T04:30Z', '2026-11-02T04:30Z'], springEnds: ['2027-03-14T05:30Z', '2027-03-15T03:30Z'] },
+  { zone: 'Europe/Madrid', autumn: '2026-10-25', spring: '2027-03-28', autumnEnds: ['2026-10-24T22:30Z', '2026-10-25T22:30Z'], springEnds: ['2027-03-27T23:30Z', '2027-03-28T21:30Z'] },
+];
+
+describe.each(DST_ZONES)('dates across the daylight-saving changes in $zone', ({ zone, autumn, spring, autumnEnds, springEnds }) => {
+  let saved: string | undefined;
+  beforeAll(() => {
+    saved = process.env.TZ;
+    process.env.TZ = zone;
+  });
+  afterAll(() => {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  });
+
+  it('runs in a zone that really changes its offset on those days', () => {
+    /** Minutes behind UTC at `hour` local time on `key`. */
+    const offset = (key: DateKey, hour: number) => {
+      const { y, m, d } = parseKey(key);
+      return new Date(y, m - 1, d, hour).getTimezoneOffset();
+    };
+    expect(offset(autumn, 12) - offset(addDays(autumn, -1), 12)).toBe(60);
+    expect(offset(spring, 12) - offset(addDays(spring, -1), 12)).toBe(-60);
+  });
+  it('never skips or repeats a day in addDays, daysBetween or eachDay', () => {
+    for (const k of [autumn, spring]) {
+      expect(weekday(k)).toBe(0); // the clocks change on a Sunday
+      expect(addDays(addDays(k, -1), 1)).toBe(k);
+      expect(addDays(k, 1)).toBe(addDays(addDays(k, 2), -1));
+      expect(daysBetween(addDays(k, -1), addDays(k, 1))).toBe(2);
+    }
+    expect(eachDay('2026-10-01', '2026-11-30')).toHaveLength(61);
+    expect(new Set(eachDay('2027-03-01', '2027-03-31')).size).toBe(31);
+  });
+  it('todayKey keeps the local day from 00:30 to 23:30 on the change days', () => {
+    for (const instant of autumnEnds) expect(todayKey(new Date(instant))).toBe(autumn);
+    for (const instant of springEnds) expect(todayKey(new Date(instant))).toBe(spring);
+  });
+  it('keeps "every other day" on its rhythm through each change', () => {
+    for (const k of [autumn, spring]) {
+      const a = mk({ type: 'everyN', n: 2, anchor: 'calendar' }, 0, undefined, { start: addDays(k, -2) });
+      expect(eachDay(addDays(k, -2), addDays(k, 4)).filter((d) => isDue(a, d, NONE))).toEqual([addDays(k, -2), k, addDays(k, 2), addDays(k, 4)]);
+    }
   });
 });
 

@@ -6,8 +6,20 @@
 /** Calendar date as `YYYY-MM-DD` (local calendar day, never a timestamp). */
 export type DateKey = string;
 
+/**
+ * What a log records besides its state: `check` is the tick alone; `minutes` and `amount` also keep a number
+ * (`Log.value`), in minutes or in the activity's `unit`.
+ */
 export type RecordType = 'check' | 'minutes' | 'amount';
 
+/**
+ * The rule an activity follows. Each type reads its own fields of `FrequencyRule`:
+ * - `daily`: every day.
+ * - `everyN`: every `n` days, following the calendar or counting from the last time (`anchor`).
+ * - `weekdays`: on fixed days of the week (`days`).
+ * - `perWeek`: `times` times a week, on any days of a Monday-to-Sunday week.
+ * - `cycle`: a rotation of `steps`, rest steps included, following the calendar or waiting until you do it (`anchor`).
+ */
 export type FrequencyType = 'daily' | 'everyN' | 'weekdays' | 'perWeek' | 'cycle';
 
 /**
@@ -17,14 +29,28 @@ export type FrequencyType = 'daily' | 'everyN' | 'weekdays' | 'perWeek' | 'cycle
  */
 export type Anchor = 'calendar' | 'relative';
 
+/**
+ * What was logged for a day, as docs/glossary.md defines it:
+ * - `done`: the full version. Counts as a hit.
+ * - `min`: the minimum version, on a bad day. Counts as a hit.
+ * - `skip`: skipped on purpose, with an optional reason (`Log.reason`). Counts as a miss. It does not restart
+ *   "every N days, counting from the last time", does not count towards "X times a week", and moves a cycle
+ *   that waits until you do it to its next step.
+ * A day with no log has no entry: the lookup returns null.
+ */
 export type LogState = 'done' | 'min' | 'skip';
 
+/** One step of a cycle, e.g. Push, Pull, Legs or Rest. */
 export interface CycleStep {
   label: string;
   /** A rest step is never due and is consumed on its own as the day passes. */
   rest?: boolean;
 }
 
+/**
+ * How often an activity is due. `type` picks the rule and the fields it reads; the other fields are ignored.
+ * `validateRule` (presets.ts) checks the ranges given below.
+ */
 export interface FrequencyRule {
   type: FrequencyType;
   /** everyN: interval in days (1–30). */
@@ -39,6 +65,10 @@ export interface FrequencyRule {
   anchor?: Anchor;
 }
 
+/**
+ * Something the user keeps up, with its own frequency. It can only be due inside its window, from `start` to
+ * `end`, both included (no `end`: open-ended). An archived activity keeps its logs, and `dueToday` leaves it out.
+ */
 export interface Activity {
   id: string;
   name: string;
@@ -56,6 +86,11 @@ export interface Activity {
   freq: FrequencyRule;
 }
 
+/**
+ * One activity's log for one day. A day has at most one, and a day with nothing logged has none.
+ * `value` holds the minutes or the amount (see `RecordType`), `reason` why a day was skipped, as one of the
+ * sheet's reason keys (never free text), and `note` the user's own words.
+ */
 export interface Log {
   activityId: string;
   date: DateKey;
@@ -90,5 +125,6 @@ export interface Consistency {
 /** Lookup that always returns null: "no logs". */
 export const NO_LOGS: LogLookup = () => null;
 
+/** Done and minimum are hits; a skip, or a day with no log, is not. */
 export const isHit = (state: LogState | null | undefined): boolean =>
   state === 'done' || state === 'min';
