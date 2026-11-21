@@ -651,6 +651,17 @@ describe("Month's day sheet", () => {
       expect(text).toContain(label);
     });
   }
+  it('names the minimum on a minimum day, and only there (TR-140)', () => {
+    const walk = sheet({ minimal: 'Walk 10 min' });
+    appStore.setLog('stroll', day(), 'min');
+    // Under the state chips, above the note.
+    expect(render(walk, 'ios', 'en').text).toContain('Empty done minimum skipped min: Walk 10 min Note (optional)');
+    expect(render(walk, 'android', 'es').text).toContain('omitida mín: Walk 10 min Nota (opcional)');
+    appStore.setLog('stroll', day(), 'done');
+    expect(render(walk, 'ios', 'en').text).not.toContain('min: Walk 10 min');
+    appStore.setLog('stroll', day(), 'min');
+    expect(render(sheet(), 'ios', 'en').text).not.toContain('min:'); // no minimum written down: nothing to name
+  });
 });
 
 describe('A bottom sheet and the navigation bar', () => {

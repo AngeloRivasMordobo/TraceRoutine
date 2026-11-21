@@ -62,6 +62,8 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
           ))}
         </View>
       )}
+      {/* Which minimum a minimum day stands for, in the words Today shows under the name (TR-140, TR-32). */}
+      {mode === 'full' && state === 'min' && !!activity.minimal && <Help>{t('today.minPrefix', { text: activity.minimal })}</Help>}
       {mode !== 'skip' && hasValue && state !== 'skip' && (
         <View>
           <Help>{`${t('today.valueHelp')}${unit ? ` · ${unit}` : ''}`}</Help>
