@@ -3,12 +3,13 @@
  * activity, one column per day. Each row carries the activity's icon, name,
  * frequency and month percentage; a day strip labels day 1, every fifth day and
  * today; the week break is the wider gap after each Sunday. Tapping a cell cycles
- * the log state, long-press opens the full edit sheet, the row header opens the editor.
+ * the log state, long-press opens the full edit sheet. A tap on the row header opens the
+ * editor and a long-press its quick menu (Edit, Archive, View stats).
  * A day that can't be edited (to come, or off the schedule) says what it is in the toast.
  */
-import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeOut, LayoutAnimationConfig, LinearTransition } from 'react-native-reanimated';
 import { track } from '../../analytics';
 import { weekday, type Activity, type CellState, type DateKey } from '../../engine';
 import { formatShortDate, freqLabel, t, weekdayNames } from '../../i18n';
@@ -21,6 +22,7 @@ import { useTheme } from '../theme';
 import { showToast } from '../toast';
 import { accentRamp, activityColor, font, space } from '../tokens';
 import { buildMonthGrid, cellTipKey, type GridCell } from './gridModel';
+import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
 /** Cell metrics from the canvas: a 9.5 px cell, 1.5 px apart, 3.5 px after Sunday. */
 const GAP = 1.5;
@@ -35,7 +37,7 @@ const tipText = (c: GridCell) => t(cellTipKey(c), { date: t('dates.weekdayDay', 
 
 export function MonthGrid({ y, m }: { y: number; m: number }) {
   const th = useTheme();
-  const router = useRouter();
+  const act = useRowActions(y, m);
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
   useAppStore((s) => s.lang); // re-render on language change
@@ -43,6 +45,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const { width } = useWindowDimensions();
   const grid = useMemo(() => buildMonthGrid(activities, y, m, today, L), [activities, y, m, today, L]);
   const [sheet, setSheet] = useState<{ activity: Activity; date: DateKey } | null>(null);
+  const [menu, setMenu] = useState<Activity | null>(null);
 
   const onCell = useCallback((a: Activity, date: DateKey) => {
     // The store's cycle keeps a logged value through done and the minimum (TR-44).
@@ -79,43 +82,54 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
           ))}
         </View>
 
-        <View style={{ gap: space[5] }}>
-          {grid.rows.map(({ activity, consistency, cells }) => {
-            const hue = activityColor(activity.color);
-            return (
-              <View key={activity.id}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={activity.name}
-                  onPress={() => router.push({ pathname: '/editor', params: { id: activity.id } })}
-                  hitSlop={6}
-                  style={styles.rowHead}>
-                  <ActivityIcon name={activity.icon} color={hue} size={14} />
-                  <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{activity.name}</Text>
-                  <Text style={[styles.rowFreq, { color: th.subtle }]} numberOfLines={1}>{freqLabel(activity.freq)}</Text>
-                  <Text style={[styles.rowPct, { color: hue }]}>{consistency.pct === null ? '–' : `${consistency.pct}%`}</Text>
-                </Pressable>
-                <View style={styles.cells}>
-                  {cells.map((c, i) => (
-                    <View key={c.date} style={{ marginRight: gapAfter(i) }}>
-                      <Cell
-                        state={c.state}
-                        color={hue}
-                        size={size}
-                        isToday={c.isToday}
-                        hitSlop={hitSlop(i)}
-                        accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.step ? ` · ${c.step}` : ''}`}
-                        // A day that can't be edited (to come, or off the schedule) says what it is, and stays as it is.
-                        onPress={c.editable ? () => onCell(activity, c.date) : () => showToast(tipText(c))}
-                        onLongPress={c.editable ? () => setSheet({ activity, date: c.date }) : undefined}
-                      />
-                    </View>
-                  ))}
-                </View>
-              </View>
-            );
-          })}
-        </View>
+        {/* An archived row fades out and the rows under it move up (TR-54); Reduce Motion skips both. A month left
+            for another, or the last row archived, goes at once. */}
+        <LayoutAnimationConfig skipExiting>
+          <View style={{ gap: space[5] }}>
+            {grid.rows.map(({ activity, consistency, cells }) => {
+              const hue = activityColor(activity.color);
+              return (
+                <Animated.View key={activity.id} layout={LinearTransition.duration(200)} exiting={FadeOut.duration(150)}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={activity.name}
+                    accessibilityActions={[{ name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
+                    onAccessibilityAction={(e) => {
+                      if (e.nativeEvent.actionName === 'archive') act.archive(activity);
+                      if (e.nativeEvent.actionName === 'stats') act.stats(activity);
+                    }}
+                    onPress={() => act.edit(activity)}
+                    onLongPress={() => setMenu(activity)}
+                    delayLongPress={400}
+                    hitSlop={6}
+                    style={styles.rowHead}>
+                    <ActivityIcon name={activity.icon} color={hue} size={14} />
+                    <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{activity.name}</Text>
+                    <Text style={[styles.rowFreq, { color: th.subtle }]} numberOfLines={1}>{freqLabel(activity.freq)}</Text>
+                    <Text style={[styles.rowPct, { color: hue }]}>{consistency.pct === null ? '–' : `${consistency.pct}%`}</Text>
+                  </Pressable>
+                  <View style={styles.cells}>
+                    {cells.map((c, i) => (
+                      <View key={c.date} style={{ marginRight: gapAfter(i) }}>
+                        <Cell
+                          state={c.state}
+                          color={hue}
+                          size={size}
+                          isToday={c.isToday}
+                          hitSlop={hitSlop(i)}
+                          accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.step ? ` · ${c.step}` : ''}`}
+                          // A day that can't be edited (to come, or off the schedule) says what it is, and stays as it is.
+                          onPress={c.editable ? () => onCell(activity, c.date) : () => showToast(tipText(c))}
+                          onLongPress={c.editable ? () => setSheet({ activity, date: c.date }) : undefined}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                </Animated.View>
+              );
+            })}
+          </View>
+        </LayoutAnimationConfig>
 
         <View style={styles.legend}>
           {legendStates.map((s) => (
@@ -131,6 +145,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
         </View>
       </ScrollView>
       {sheet && <LogSheet activity={sheet.activity} date={sheet.date} mode="full" visible onClose={() => setSheet(null)} />}
+      {menu && <MonthRowMenu activity={menu} y={y} m={m} onClose={() => setMenu(null)} />}
     </>
   );
 }

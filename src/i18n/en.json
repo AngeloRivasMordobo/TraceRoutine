@@ -191,6 +191,7 @@
     "overall": "Overall consistency",
     "overallHelp": "over the days that were due",
     "openStats": "Opens Stats",
+    "viewStats": "View stats",
     "legend": "Legend",
     "tapHelp": "Tap a past cell to edit the past, no drama: done → minimum → skipped → empty.",
     "editCell": "{name} · {date}",

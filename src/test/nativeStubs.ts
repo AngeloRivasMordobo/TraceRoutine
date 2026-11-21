@@ -224,6 +224,19 @@ export const reactNativeStub = {
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
 };
 
+/**
+ * react-native-reanimated, for Month's rows (TR-116): an animated view is a plain view, and a layout animation is a
+ * builder that animates nothing. Only for tests:
+ * `vi.mock('react-native-reanimated', async () => (await import('../test/nativeStubs')).reanimatedStub)`.
+ */
+const layoutAnimation = { duration: () => layoutAnimation };
+export const reanimatedStub = {
+  default: { View: host('div') },
+  LinearTransition: layoutAnimation,
+  FadeOut: layoutAnimation,
+  LayoutAnimationConfig: ({ children }: Props) => children,
+};
+
 const nothing = () => null;
 /** An SVG keeps its children, so a test can read the lines of a chart. */
 const svg = ({ children }: Props) => createElement('svg', null, children);

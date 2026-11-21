@@ -7,7 +7,7 @@
  */
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { addDays, parseKey } from '../engine';
 import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
@@ -18,6 +18,7 @@ import { Sheet } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
+import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, dark, light, mix, neutral, rgba, space } from '../ui/tokens';
@@ -29,6 +30,7 @@ const route = vi.hoisted(() => ({ params: {} as Record<string, string>, navigate
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
 vi.mock('react-native-svg', async () => (await import('../test/nativeStubs')).svgStub);
+vi.mock('react-native-reanimated', async () => (await import('../test/nativeStubs')).reanimatedStub);
 // A phone with a 48-pt bar at the bottom: Android's 3-button navigation bar, or the iPhone's home indicator area.
 vi.mock('react-native-safe-area-context', async () => ({
   SafeAreaView: (await import('../test/nativeStubs')).reactNativeStub.View,
@@ -1025,11 +1027,12 @@ describe("Month's overall number (TR-118, TR-53)", () => {
     for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
   });
 
+  const says = { en: ['Overall consistency: No data yet', 'Opens Stats'], es: ['Constancia global: Sin datos todavía', 'Abre Estadísticas'] };
   for (const lang of LANGS) {
     it(`opens Stats on the month shown, also when nothing was due (${lang})`, () => {
       render(Month, 'ios', lang);
-      const label = `${t('month.overall', undefined, lang)}: ${t('stats.noData', undefined, lang)}`;
-      expect(pressables.find((p) => p.label === label)?.hint).toBe(t('month.openStats', undefined, lang));
+      const [label, hint] = says[lang];
+      expect(pressables.find((p) => p.label === label)?.hint).toBe(hint);
       press(label);
       expect(route.navigated).toEqual([toStats]);
     });
@@ -1041,6 +1044,93 @@ describe("Month's overall number (TR-118, TR-53)", () => {
     press('Overall consistency: 50%');
     expect(route.navigated).toEqual([toStats]);
   });
+});
+
+describe("A Month row's quick menu (TR-116, TR-54)", () => {
+  // A tap on a row's header opens the editor, as before; a long-press opens a menu with Edit, Archive and View stats,
+  // and a screen reader finds Archive and View stats among the header's actions.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    for (const [id, name, days] of [['walk', 'Walk', 13], ['read', 'Read', 8]] as const) {
+      appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' } });
+      for (let day = 1; day <= days; day++) appStore.setLog(id, `2026-08-${String(day).padStart(2, '0')}`, 'done');
+    }
+  });
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** The menu of the activity `id`, open, counting how often it is closed. */
+  const closed = { times: 0 };
+  const menuOf = (id: string) =>
+    function RowMenuHarness() {
+      const activity = appStore.getState().activities.find((a) => a.id === id);
+      return activity ? createElement(MonthRowMenu, { activity, y: 2026, m: 8, onClose: () => { closed.times += 1; } }) : null;
+    };
+  const isArchived = (id: string) => appStore.getState().activities.find((a) => a.id === id)?.archived;
+  const toStats = (activity: string) => ({ pathname: '/(tabs)/stats', params: { y: 2026, m: 8, activity, at: expect.any(String) } });
+  afterEach(() => {
+    closed.times = 0;
+  });
+
+  it('opens the editor with a tap on the header, and holds the menu for a long-press', () => {
+    render(Month, 'android', 'en');
+    press('Walk');
+    expect(route.pushed).toEqual([{ pathname: '/editor', params: { id: 'walk' } }]);
+    expect(pressables.find((p) => p.label === 'Walk')?.onLongPress).toBeTypeOf('function');
+  });
+  for (const lang of LANGS) {
+    it(`offers Edit, Archive and View stats under the activity's name (${lang})`, () => {
+      expect(render(menuOf('walk'), 'ios', lang).text).toBe({ en: 'Walk Edit Archive View stats', es: 'Walk Editar Archivar Ver estadísticas' }[lang]);
+    });
+  }
+  it('closes, then opens the editor', () => {
+    render(menuOf('walk'), 'ios', 'en');
+    press('Edit');
+    expect(closed.times).toBe(1);
+    expect(route.pushed).toEqual([{ pathname: '/editor', params: { id: 'walk' } }]);
+  });
+  it('closes, then archives: the row leaves the grid and the others stay', () => {
+    render(menuOf('walk'), 'android', 'es');
+    press(t('editor.archive', undefined, 'es'));
+    expect(closed.times).toBe(1);
+    expect(appStore.getState().activities.find((a) => a.id === 'walk')).toMatchObject({ archived: true, archivedOn: '2026-08-27' });
+    render(Month, 'android', 'es');
+    const labels = pressables.map((p) => p.label);
+    expect(labels).toContain('Read');
+    expect(labels).not.toContain('Walk');
+  });
+  it('closes, then opens Stats on this month and this activity alone', () => {
+    render(menuOf('walk'), 'ios', 'en');
+    press('View stats');
+    expect(closed.times).toBe(1);
+    expect(route.navigated).toEqual([toStats('walk')]);
+    // Stats as the navigation leaves it: the params come as text.
+    route.params = { y: '2026', m: '8', activity: 'walk', at: '1' };
+    const { html, text } = render(Stats, 'ios', 'en');
+    expect(text).toContain('August 2026');
+    const picked = [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>(.*?)<\/button>/g)].map((m) => visibleText(m[1]));
+    expect(picked).toEqual([expect.stringMatching(/^Walk /)]);
+  });
+  for (const lang of LANGS) {
+    it(`gives a screen reader Archive and View stats on the header (${lang})`, () => {
+      render(Month, 'ios', lang);
+      const [archive, stats] = { en: ['Archive', 'View stats'], es: ['Archivar', 'Ver estadísticas'] }[lang];
+      expect(pressables.find((p) => p.label === 'Walk')?.actions).toEqual([{ name: 'archive', label: archive }, { name: 'stats', label: stats }]);
+      accessibilityAction('Read', 'stats');
+      expect(route.navigated).toEqual([toStats('read')]);
+      accessibilityAction('Walk', 'archive');
+      expect(isArchived('walk')).toBe(true);
+      expect(isArchived('read')).toBe(false);
+    });
+  }
 });
 
 describe('Stats opened from Month (TR-118)', () => {

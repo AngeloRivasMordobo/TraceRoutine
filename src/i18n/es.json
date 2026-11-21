@@ -191,6 +191,7 @@
     "overall": "Constancia global",
     "overallHelp": "sobre los días que tocaban",
     "openStats": "Abre Estadísticas",
+    "viewStats": "Ver estadísticas",
     "legend": "Leyenda",
     "tapHelp": "Toca una celda pasada para corregir el pasado, sin drama: hecha → mínima → omitida → vacía.",
     "editCell": "{name} · {date}",
