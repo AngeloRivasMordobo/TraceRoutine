@@ -300,7 +300,6 @@ describe("a day's note (TR-121)", () => {
     appStore.setLog('run', day, 'done', { value: 5, note: 'Knee felt fine' });
     appStore.setLog('run', day, 'min');
     expect(log()).toMatchObject({ state: 'min', note: 'Knee felt fine' });
-    expect(log().value).toBeUndefined(); // only the note is kept: the value is the caller's to pass on
     appStore.setLog('run', day, 'skip', { reason: 'sick' });
     expect(log()).toMatchObject({ state: 'skip', reason: 'sick', note: 'Knee felt fine' });
     appStore.setLog('run', day, null);
@@ -326,6 +325,46 @@ describe("a day's note (TR-121)", () => {
       { date: day, state: 'min', extra: expect.objectContaining({ state: 'min', note: 'Knee felt fine' }) },
       { date: day, state: null, extra: {} },
     ]);
+  });
+});
+
+describe("a day's minutes or amount through a change of state (TR-44, TR-151)", () => {
+  // Today and Month pass the value on themselves; a reminder's Done and Minimum pass nothing, and used to erase it.
+  const day = '2026-10-05';
+  const log = () => appStore.getState().logs[`run|${day}`];
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+    appStore.setLog('run', day, null);
+    device.logWrites = [];
+  });
+
+  it('stays between done and the minimum when no value is named, down to the database', () => {
+    appStore.setLog('run', day, 'min', { value: 10, note: 'Chapter 3' });
+    appStore.setLog('run', day, 'done');
+    expect(log()).toMatchObject({ state: 'done', value: 10, note: 'Chapter 3' });
+    appStore.setLog('run', day, 'min');
+    expect(log()).toMatchObject({ state: 'min', value: 10 });
+    expect(device.logWrites.at(-1)).toEqual({ date: day, state: 'min', extra: expect.objectContaining({ value: 10, note: 'Chapter 3' }) });
+  });
+  it('is replaced by a value that is named and removed by `value: null`', () => {
+    appStore.setLog('run', day, 'done', { value: 10 });
+    appStore.setLog('run', day, 'min', { value: 4 });
+    expect(log().value).toBe(4);
+    appStore.setLog('run', day, 'done', { value: null });
+    expect(log().value).toBeNull();
+  });
+  it('goes with a skip and with the day emptied', () => {
+    appStore.setLog('run', day, 'done', { value: 10 });
+    appStore.setLog('run', day, 'skip', { reason: 'sick' });
+    expect(log().value).toBeUndefined();
+    appStore.setLog('run', day, 'done');
+    expect(log().value).toBeUndefined();
+    appStore.setLog('run', day, 'min', { value: 10 });
+    appStore.setLog('run', day, null);
+    appStore.setLog('run', day, 'done');
+    expect(log().value).toBeUndefined();
   });
 });
 

@@ -124,7 +124,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
         </View>
       )}
       <Button label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
-      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done'); onDone?.(); onClose(); }} />}
+      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>
   );

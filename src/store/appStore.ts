@@ -163,16 +163,20 @@ export const appStore = {
    * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
    * keeps its note through a change of state unless `extra` names one (`note: null` removes it): a tap in Today
    * or Month and a notification action pass no note, and each one used to drop what the user wrote (TR-121).
-   * Clearing the day drops the note with the log. The persister gets the whole log, kept note included, since
+   * Clearing the day drops the note with the log. The minutes or amount logged stay the same way through a change
+   * between done and the minimum unless `extra` names a value (`value: null` removes it), as Today and Month keep
+   * them (TR-44): a reminder's Done or Minimum passes none, and over a day logged with 10 minutes it used to erase
+   * them. A skip or an empty day has no value. The persister gets the whole log, kept note and value included, since
    * the database writes every column of the row. Resolves once the database has it: a reminder's Done with the
    * app closed waits for that before its run ends (TR-151); the screens need not wait.
    */
   setLog(activityId: string, date: DateKey, next: LogState | null, extra: Partial<Log> = {}): Promise<void> {
     const logs = { ...state.logs };
     const key = logKey(activityId, date);
-    const note = state.logs[key]?.note;
-    const keep = 'note' in extra || note == null ? {} : { note };
-    if (next) logs[key] = { activityId, date, state: next, ...keep, ...extra };
+    const prev = state.logs[key];
+    const keepNote = 'note' in extra || prev?.note == null ? {} : { note: prev.note };
+    const keepValue = 'value' in extra || prev?.value == null || !isHit(prev.state) || !isHit(next) ? {} : { value: prev.value };
+    if (next) logs[key] = { activityId, date, state: next, ...keepNote, ...keepValue, ...extra };
     else delete logs[key];
     emit({ logs });
     return persister.setLog(activityId, date, next, next ? logs[key] : {});

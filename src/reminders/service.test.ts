@@ -5,7 +5,7 @@
  * are replaced: the store, the planner and the texts are the app's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addDays, type Activity, type LogState } from '../engine';
+import { addDays, type Activity, type Log } from '../engine';
 import type { Persister } from '../data/persistence';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -38,8 +38,10 @@ const native = vi.hoisted(() => ({
 /** The database: what it holds at launch and each log written to it, which `gate` can hold back. */
 const disk = vi.hoisted(() => ({
   activities: [] as Activity[],
-  logs: [] as { activityId: string; date: string; state: LogState }[],
+  logs: [] as Log[],
   writes: [] as string[],
+  /** The whole log each write carried: the database writes every column of the row. */
+  rows: [] as Partial<Log>[],
   gate: Promise.resolve(),
 }));
 const analytics = vi.hoisted(() => ({ events: [] as string[] }));
@@ -109,9 +111,10 @@ vi.mock('../data/persistence', () => {
     load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0' } }),
     saveActivity: async () => {},
     deleteActivity: async () => {},
-    setLog: async (activityId, date, state) => {
+    setLog: async (activityId, date, state, extra) => {
       await disk.gate;
       disk.writes.push(`${activityId}|${date}|${state}`);
+      disk.rows.push(extra ?? {});
     },
     setSetting: async () => {},
     clearAll: async () => {},
@@ -143,7 +146,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
   Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
-  Object.assign(disk, { activities: [gym], logs: [], writes: [], gate: Promise.resolve() });
+  Object.assign(disk, { activities: [gym], logs: [], writes: [], rows: [], gate: Promise.resolve() });
   analytics.events = [];
 });
 afterEach(() => vi.useRealTimers());
@@ -233,6 +236,20 @@ describe('Done and Minimum on a reminder (TR-151)', () => {
     await app.handleResponse(app.fromListener(tap('done')));
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
   });
+  for (const os of ['ios', 'android'] as const) {
+    it(`keeps the minutes logged that day when Done replaces the minimum, and Minimum replaces done (${os}, TR-44)`, async () => {
+      disk.activities = [{ ...gym, id: 'read', name: 'Reading', record: 'minutes' }];
+      disk.logs = [{ activityId: 'read', date: DAY, state: 'min', value: 10, note: 'Chapter 3' }];
+      const app = await start(os);
+      const reading = (action: string) => tap(action, `act:read:${DAY}`, { activityId: 'read', date: DAY });
+      await app.handleResponse(app.fromListener(reading('done')));
+      expect(app.appStore.getState().logs[`read|${DAY}`]).toMatchObject({ state: 'done', value: 10, note: 'Chapter 3' });
+      expect(disk.rows).toEqual([expect.objectContaining({ state: 'done', value: 10, note: 'Chapter 3' })]);
+      await app.handleResponse(app.fromListener(reading('min')));
+      expect(app.appStore.getState().logs[`read|${DAY}`]).toMatchObject({ state: 'min', value: 10 });
+      expect(disk.rows.at(-1)).toMatchObject({ state: 'min', value: 10 });
+    });
+  }
 });
 
 describe('the background task (Android, TR-151)', () => {
