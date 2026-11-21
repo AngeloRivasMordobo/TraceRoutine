@@ -50,6 +50,7 @@
     "reasonSick": "Enfermo",
     "reasonTravel": "Viaje",
     "reasonOther": "Otro",
+    "reasonOtherPlaceholder": "En pocas palabras (opcional)",
     "confirmSkip": "Omitir",
     "valueTitle": "¿Cuánto?",
     "valueHelp": "Opcional. Lo importante es la marca.",

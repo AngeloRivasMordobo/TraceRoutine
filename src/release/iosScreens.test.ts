@@ -8,6 +8,7 @@
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setAnalyticsSink } from '../analytics';
 import { addDays } from '../engine';
 import { formatRelativeDay, LANGS, t, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
@@ -561,6 +562,48 @@ describe('The sheets Today opens from a row', () => {
     press(t('today.confirmSkip', undefined, 'en'));
     expect(logLookup(appStore.getState().logs)('ink', today())).toBe('skip');
     expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('The skip sheet and "Other"', () => {
+  // TR-42: "Other" takes a short free text. The words are the day's note and stay on the phone: the skip event
+  // carries the reason key only.
+  const today = () => appStore.getState().today;
+  const stored = () => appStore.getState().logs[`moss|${today()}`];
+  function SkipSheetHarness() {
+    return createElement(LogSheet, { activity: { ...newDraft('moss', today()), name: 'Moss' }, date: today(), mode: 'skip', visible: true, onClose: () => {} });
+  }
+  const events: [string, unknown][] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  afterEach(() => {
+    appStore.setLog('moss', today(), null);
+    events.length = 0;
+  });
+
+  for (const lang of LANGS) {
+    it(`asks for a few words only once "Other" is picked (${lang})`, () => {
+      const words = `data-placeholder="${t('today.reasonOtherPlaceholder', undefined, lang)}"`;
+      expect(render(SkipSheetHarness, 'ios', lang).html).not.toContain(words); // no reason picked
+      appStore.setLog('moss', today(), 'skip', { reason: 'sick' });
+      expect(render(SkipSheetHarness, 'android', lang).html).not.toContain(words);
+      appStore.setLog('moss', today(), 'skip', { reason: 'other' });
+      expect(render(SkipSheetHarness, 'ios', lang).html).toContain(words);
+    });
+  }
+  it("keeps the words as the day's note, up to 140 characters, and sends only the reason", () => {
+    appStore.setLog('moss', today(), 'skip', { reason: 'other', note: 'Flat tyre' });
+    expect(render(SkipSheetHarness, 'ios', 'en').html).toMatch(/<input aria-label="Other" data-value="Flat tyre"[^>]*data-max-length="140"/);
+    press(t('today.confirmSkip', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'skip', reason: 'other', note: 'Flat tyre' });
+    expect(events).toEqual([['skip', { reason: 'other' }]]);
+  });
+  it('leaves the note a day already had when the reason is another one', () => {
+    appStore.setLog('moss', today(), 'skip', { reason: 'travel', note: 'Lisbon' });
+    render(SkipSheetHarness, 'android', 'en');
+    press(t('today.confirmSkip', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'skip', reason: 'travel', note: 'Lisbon' });
+    expect(events).toEqual([['skip', { reason: 'travel' }]]);
   });
 });
 

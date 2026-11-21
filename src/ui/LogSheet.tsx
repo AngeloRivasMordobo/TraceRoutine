@@ -27,6 +27,10 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   const [value, setValue] = useState(() => (log?.value != null ? String(log.value) : ''));
   const [reason, setReason] = useState<string | null>(() => log?.reason ?? null);
   const [note, setNote] = useState(() => log?.note ?? '');
+  // Where the sheet asks for words: the day's note in the full edit (TR-121), and in the skip sheet once "Other"
+  // is picked (TR-42). Either way they are the log's note; the reason stays a key, and the key is all analytics sees.
+  const otherWords = mode === 'skip' && reason === 'other';
+  const dayNote = mode === 'full' && state !== null;
 
   const hasValue = activity.record !== 'check';
   // "Minutes" has no unit of its own (Activity.unit belongs to "An amount"), so the field said nothing
@@ -34,8 +38,10 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   const unit = activity.record === 'minutes' ? t('today.minutesUnit') : activity.unit;
   const confirm = () => {
     const n = value.trim() === '' ? null : Number(value.replace(',', '.'));
-    // A note left empty (or only spaces) is no note. The other modes have no field and pass the day's note on.
-    appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null, note: note.trim() || null });
+    // The words on screen become the day's note, and a blank field means no note. With no field on screen (the
+    // value sheet, a skip for another reason) the day keeps the note it had: setLog passes it on.
+    const words = otherWords || dayNote ? { note: note.trim() || null } : {};
+    appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null, ...words });
     if (state === 'done' || state === 'min') onDone?.();
     if (state === 'skip') track('skip', { reason: reason ?? 'none' });
     else if (mode === 'full') track('edit_past', { state: state ?? 'empty' });
@@ -79,10 +85,21 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
               <Chip key={r} label={t(`today.reason${r.charAt(0).toUpperCase()}${r.slice(1)}`)} on={reason === r} onPress={() => setReason(reason === r ? null : r)} />
             ))}
           </View>
+          {/* "Other" takes a short free text (TR-42). The full edit asks for it in its own note field below. */}
+          {otherWords && (
+            <Input
+              value={note}
+              onChangeText={setNote}
+              maxLength={NOTE_MAX}
+              placeholder={t('today.reasonOtherPlaceholder')}
+              style={[{ marginTop: space[3] }]}
+              accessibilityLabel={t('today.reasonOther')}
+            />
+          )}
         </View>
       )}
       {/* A few words about the day, whatever its state (TR-121). An empty day has no log to keep them in. */}
-      {mode === 'full' && state !== null && (
+      {dayNote && (
         <View>
           <Help>{t('month.note')}</Help>
           <Input

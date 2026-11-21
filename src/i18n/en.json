@@ -50,6 +50,7 @@
     "reasonSick": "Sick",
     "reasonTravel": "Traveling",
     "reasonOther": "Other",
+    "reasonOtherPlaceholder": "In a few words (optional)",
     "confirmSkip": "Skip",
     "valueTitle": "How much?",
     "valueHelp": "Optional. The check is what matters.",
