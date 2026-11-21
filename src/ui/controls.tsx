@@ -83,10 +83,10 @@ type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPres
 
 /**
  * A chip: chosen, on the accent tint; otherwise a hairline that takes the secondary tints hovered and pressed. It is 36
- * tall and takes taps 4 above and below it, over the 44 of the touch target (TR-75). Lines of chips are 5.6 apart, so
- * those 4 never reach over another chip.
+ * tall, and lines of chips are 5.6 apart: it takes taps above and below it halfway to the next line, over 41.6 points
+ * (TR-75). With 4 on each side, two lines shared 2.4 points, and the lower chip took a tap nearer the upper one.
  */
-const CHIP_SLOP = { top: 4, bottom: 4 };
+const CHIP_SLOP = { top: space[2] / 2, bottom: space[2] / 2 };
 export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...handlers }: ChipProps) {
   const th = useTheme();
   const ui = usePressState({ onPressOut });

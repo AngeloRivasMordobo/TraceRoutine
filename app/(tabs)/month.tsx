@@ -10,7 +10,17 @@ import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { focusRing, font, space } from '@/src/ui/tokens';
+import { focusRing, font, space, TOUCH } from '@/src/ui/tokens';
+
+/**
+ * The month's arrows are the canvas's 34-point round buttons, 5.6 apart: each takes taps over 44 points except toward
+ * the other, where it stops halfway. With 5 on both sides, "Next month" took the gap and the taps nearer "Previous
+ * month" (TR-148).
+ */
+const ARROW = 34;
+const ARROW_SLOP = (TOUCH - ARROW) / 2;
+const PREV_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right: space[2] / 2 };
+const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[2] / 2, right: ARROW_SLOP };
 
 export default function MonthScreen() {
   const th = useTheme();
@@ -30,7 +40,7 @@ export default function MonthScreen() {
 
   // The canvas's 34-point round button, here the month's arrows.
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
-    <Button variant="icon" icon={icon} size={34} iconSize={14} label={label} onPress={() => setYm(shiftMonth(y, m, delta))} />
+    <Button variant="icon" icon={icon} size={ARROW} iconSize={14} label={label} hitSlop={delta < 0 ? PREV_SLOP : NEXT_SLOP} onPress={() => setYm(shiftMonth(y, m, delta))} />
   );
 
   return (

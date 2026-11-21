@@ -681,9 +681,13 @@ describe('Icon buttons (TR-148)', () => {
   // line colour at rest, and taps over the 44 points of the touch target.
   const button = (label: string) => pressables.find((p) => p.label === label);
   const arrows = [t('month.prev', undefined, 'en'), t('month.next', undefined, 'en')];
-  it("draws Month's arrows at the canvas's 34 points", () => {
+  it("draws Month's arrows at the canvas's 34 points, which stop halfway to each other", () => {
     render(Month, 'ios', 'en');
-    for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 5, style: { width: 34, height: 34, borderColor: dark.line } });
+    for (const label of arrows) expect(button(label), label).toMatchObject({ style: { width: 34, height: 34, borderColor: dark.line } });
+    // 5.6 apart: 5 on each side ran "Next month" over the gap and took the taps nearer "Previous month".
+    const [prev, next] = arrows.map((label) => button(label));
+    expect(prev?.hitSlop).toEqual({ top: 5, bottom: 5, left: 5, right: 2.8 });
+    expect(next?.hitSlop).toEqual({ top: 5, bottom: 5, left: 2.8, right: 5 });
   });
   it("draws Stats' arrows at 26 points", () => {
     render(Stats, 'android', 'en', 'light');
@@ -1490,7 +1494,7 @@ describe('Touch targets, labels and text size (TR-75)', () => {
       expect(html).toContain(`<button aria-label="${tuesday}" role="checkbox" aria-checked="false"`);
     });
   }
-  it("takes taps over 44 points around the editor's small controls, short of their neighbours", () => {
+  it("takes taps over 44 points around the editor's small controls, or halfway to a neighbour that is nearer", () => {
     route.params = { preset: 'mwf' };
     render(Editor, 'android', 'en');
     expect(find('Monday')?.hitSlop).toBe(2); // 40 across, 5.6 apart
@@ -1499,7 +1503,8 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     expect(colour('sky')).toEqual({ top: 4, bottom: 4, left: 4, right: 2.8 });
     expect(colour('amber')).toEqual({ top: 4, bottom: 4, left: 2.8, right: 2.8 });
     expect(colour('accent')).toEqual({ top: 4, bottom: 4, left: 2.8, right: 4 });
-    expect(find(t('presets.daily', undefined, 'en'))?.hitSlop).toEqual({ top: 4, bottom: 4 }); // a 36-tall chip
+    // A 36-tall chip, 5.6 from the next line of chips: halfway to it. With 4, the lower line took 2.4 points of the upper.
+    expect(find(t('presets.daily', undefined, 'en'))?.hitSlop).toEqual({ top: 2.8, bottom: 2.8 });
   });
   it("takes taps over 44 points on Settings' pill options and the tab bar's +", () => {
     const { html } = render(Settings, 'ios', 'en');
