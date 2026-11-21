@@ -23,6 +23,11 @@ export interface ReminderResponse {
   /** The button's identifier ('done', 'min'), or DEFAULT_ACTION for a tap on the body. */
   actionIdentifier: string;
   data: ReminderData;
+  /**
+   * When the notification was shown, as the native side gives it: the same for every way one tap arrives, and
+   * different for the same reminder shown again later that day (its time changed).
+   */
+  deliveredAt?: number;
 }
 
 export type ResponseIntent =
@@ -34,7 +39,7 @@ export type ResponseIntent =
 /** The parts of expo-notifications' `NotificationResponse` the app reads, typed here so this file needs no expo import. */
 export interface NotificationResponseLike {
   actionIdentifier: string;
-  notification: { request: { identifier: string; content: { data?: unknown } } };
+  notification: { date?: number; request: { identifier: string; content: { data?: unknown } } };
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -65,10 +70,12 @@ function readData(data: unknown, identifier: string): ReminderData {
   return summary ? { summary: true, date: summary[1] } : {};
 }
 
+const deliveredAt = (date: unknown) => (typeof date === 'number' ? { deliveredAt: date } : {});
+
 /** A response from the listener, or the one that launched the app. */
 export function fromListener(response: NotificationResponseLike): ReminderResponse {
   const { identifier, content } = response.notification.request;
-  return { identifier, actionIdentifier: response.actionIdentifier, data: readData(content.data, identifier) };
+  return { identifier, actionIdentifier: response.actionIdentifier, data: readData(content.data, identifier), ...deliveredAt(response.notification.date) };
 }
 
 /**
@@ -82,7 +89,7 @@ export function fromTaskPayload(payload: unknown): ReminderResponse | null {
   if (!isRecord(request) || typeof request.identifier !== 'string') return null;
   const content = isRecord(request.content) ? request.content : {};
   const data = content.data !== undefined ? content.data : parseJson(content.dataString);
-  return { identifier: request.identifier, actionIdentifier: payload.actionIdentifier, data: readData(data, request.identifier) };
+  return { identifier: request.identifier, actionIdentifier: payload.actionIdentifier, data: readData(data, request.identifier), ...deliveredAt(payload.notification.date) };
 }
 
 /**

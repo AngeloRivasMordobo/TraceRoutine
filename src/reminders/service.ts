@@ -136,9 +136,10 @@ export async function configureNotifications(): Promise<void> {
 }
 
 /**
- * Responses already acted on in this run of the JavaScript. On Android, with the app alive, the background task and
- * the listener both get a button's tap; on iOS, the listener and the launch read can both get the tap that opened
- * the app. Each key is added before anything is awaited, so the second one always finds it.
+ * Responses already acted on in this run of the JavaScript, by notification, button and when it was shown. On
+ * Android, with the app alive, the background task and the listener both get a button's tap; on iOS, the listener
+ * and the launch read can both get the tap that opened the app. Each key is added before anything is awaited, so
+ * the second one always finds it; the same reminder shown again later that day is a new one.
  */
 const handledResponses = new Set<string>();
 
@@ -150,7 +151,7 @@ const handledResponses = new Set<string>();
 export async function handleResponse(r: ReminderResponse | null): Promise<void> {
   const intent = r && responseIntent(r);
   if (!r || !intent) return;
-  const key = `${r.identifier}|${r.actionIdentifier}`;
+  const key = `${r.identifier}|${r.actionIdentifier}|${r.deliveredAt ?? ''}`;
   if (handledResponses.has(key)) return;
   handledResponses.add(key);
   if (intent.kind === 'open') requestToday(intent.focus);
@@ -166,10 +167,10 @@ export async function handleResponse(r: ReminderResponse | null): Promise<void> 
  */
 async function logFromNotification({ identifier, data, actionIdentifier: action }: ReminderResponse): Promise<void> {
   if (!data.activityId || !data.date || !(action === 'done' || action === 'min')) return;
-  const activity = appStore.getState().activities.find((a) => a.id === data.activityId);
-  if (!activity) return; // deleted since the reminder was planned
   const android = Platform.OS === 'android';
   const dismiss = android ? Notifications.dismissNotificationAsync(identifier).catch(() => {}) : Promise.resolve();
+  const activity = appStore.getState().activities.find((a) => a.id === data.activityId);
+  if (!activity) return dismiss; // deleted since the reminder was planned: nothing to log
   // Already logged that way: Android handed an old tap to a new start of the JavaScript. Nothing to log or say.
   if (logLookup(appStore.getState().logs)(data.activityId, data.date) === action) return dismiss;
   await dismiss;

@@ -17,7 +17,7 @@ describe('reading a tap on a reminder', () => {
   });
   it("reads the background task's payload, with the data as a JSON string", () => {
     const payload = taskPayload('min', `act:gym:${DAY}`, { dataString: JSON.stringify({ activityId: 'gym', date: DAY }) });
-    expect(fromTaskPayload(payload)).toEqual({ identifier: `act:gym:${DAY}`, actionIdentifier: 'min', data: { activityId: 'gym', date: DAY } });
+    expect(fromTaskPayload(payload)).toEqual({ identifier: `act:gym:${DAY}`, actionIdentifier: 'min', data: { activityId: 'gym', date: DAY }, deliveredAt: 0 });
   });
   it('reads a payload whose data came as an object too', () => {
     expect(fromTaskPayload(taskPayload('done', `act:gym:${DAY}`, { data: { activityId: 'gym', date: DAY } }))?.data).toEqual({ activityId: 'gym', date: DAY });
@@ -27,6 +27,12 @@ describe('reading a tap on a reminder', () => {
     expect(fromTaskPayload(taskPayload('done', `act:a:b:${DAY}`, { dataString: '{not json' }))?.data).toEqual({ activityId: 'a:b', date: DAY });
     expect(fromListener(listener('done', `act:gym:${DAY}`, null)).data).toEqual({ activityId: 'gym', date: DAY });
     expect(fromListener(listener(DEFAULT, `sum:${DAY}`, {})).data).toEqual({ summary: true, date: DAY });
+  });
+  it('keeps when the notification was shown, the same for the listener and the task', () => {
+    const shown = { actionIdentifier: 'done', notification: { date: 1763715600000, request: { identifier: `act:gym:${DAY}`, content: { data: { activityId: 'gym', date: DAY } } } } };
+    expect(fromListener(shown).deliveredAt).toBe(1763715600000);
+    expect(fromTaskPayload(shown)?.deliveredAt).toBe(1763715600000);
+    expect('deliveredAt' in fromListener(listener('done', `act:gym:${DAY}`, {}))).toBe(false);
   });
   it('reads the morning summary as a summary, with no activity', () => {
     expect(fromListener(listener(DEFAULT, `sum:${DAY}`, { summary: true, date: DAY })).data).toEqual({ summary: true, date: DAY });

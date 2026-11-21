@@ -201,12 +201,22 @@ describe('Done and Minimum on a reminder (TR-151)', () => {
     await handling;
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
   });
-  it('does nothing for an activity deleted since the reminder was planned', async () => {
+  it('logs nothing for an activity deleted since the reminder was planned, and takes the notification away', async () => {
     const app = await start('android');
     await app.handleResponse(app.fromListener(tap('done', `act:gone:${DAY}`, { activityId: 'gone', date: DAY })));
     expect(disk.writes).toEqual([]);
     expect(app.toasts).toEqual([]);
     expect(analytics.events).toEqual([]);
+    expect(native.dismissed).toEqual([`act:gone:${DAY}`]);
+  });
+  it('takes the same reminder shown again later that day (its time changed) as a new tap', async () => {
+    const app = await start('ios');
+    const shownAt = (date: number) => ({ ...tap('done'), notification: { ...tap('done').notification, date } });
+    await app.handleResponse(app.fromListener(shownAt(1000)));
+    await app.handleResponse(app.fromListener(shownAt(1000))); // the same tap again
+    await app.appStore.setLog('gym', DAY, null); // undone in Today
+    await app.handleResponse(app.fromListener(shownAt(2000)));
+    expect(disk.writes).toEqual([`gym|${DAY}|done`, `gym|${DAY}|null`, `gym|${DAY}|done`]);
   });
   it('only dismisses a tap for a day already logged that way (Android hands old taps to a new start)', async () => {
     disk.logs = [{ activityId: 'gym', date: DAY, state: 'done' }];
