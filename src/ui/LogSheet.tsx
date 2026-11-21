@@ -46,7 +46,9 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
     // The words on screen become the day's note, and a blank field means no note. With no field on screen (the
     // value sheet, a skip for another reason) the day keeps the note it had: setLog passes it on.
     const words = otherWords || dayNote ? { note: note.trim() || null } : {};
-    appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null, ...words });
+    // A skip has no value (see setLog). Its sheet hides the field, but the field still holds the minutes or amount
+    // the day was logged with, and they used to be saved into the skip.
+    appStore.setLog(activity.id, date, state, { value: state === 'skip' || !Number.isFinite(n as number) ? null : n, reason: state === 'skip' ? reason : null, ...words });
     // Month's day sheet feels like a tap on the cell (TR-51); Today's sheets leave the feel to the row (onDone).
     if (mode === 'full') haptic.tick();
     if (state === 'done' || state === 'min') onDone?.();

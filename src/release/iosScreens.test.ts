@@ -1015,6 +1015,16 @@ describe('The skip sheet and "Other"', () => {
     expect(stored()).toMatchObject({ state: 'skip', reason: 'travel', note: 'Lisbon' });
     expect(events).toEqual([['skip', { reason: 'travel' }]]);
   });
+  it('drops the minutes the day was done with, since a skip has no value (TR-44)', () => {
+    // The sheet shows no value field, but it held the day's 30 minutes and used to save them into the skip.
+    function MinutesSkipSheetHarness() {
+      return createElement(LogSheet, { activity: { ...newDraft('moss', today()), name: 'Moss', record: 'minutes' }, date: today(), mode: 'skip', visible: true, onClose: () => {} });
+    }
+    appStore.setLog('moss', today(), 'done', { value: 30 });
+    render(MinutesSkipSheetHarness, 'ios', 'en');
+    press(t('today.confirmSkip', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'skip', value: null });
+  });
 });
 
 describe("Month's day sheet", () => {
@@ -1067,6 +1077,15 @@ describe("Month's day sheet", () => {
     press(t('today.confirm', undefined, 'en'));
     expect(stored()).toMatchObject({ state: 'min' });
     expect(haptics.played).toEqual(['selection']);
+  });
+  it('saves a skipped day with no value, though the sheet still holds the minutes (TR-44)', () => {
+    // A static render cannot pick the Skipped chip, so the day starts skipped with 30 minutes, as the skip sheet used
+    // to save it: the sheet then holds what it holds once Skipped is picked over a day done with 30.
+    appStore.setLog('stroll', day(), 'skip', { value: 30 });
+    const { html } = render(sheet({ record: 'minutes' }), 'ios', 'en');
+    expect(field(html, t('month.value', undefined, 'en'))).toBe(''); // a skipped day shows no value field
+    press(t('today.confirm', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'skip', value: null });
   });
 });
 
