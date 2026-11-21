@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
+const { accentRamp, activityColors, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -66,6 +66,15 @@ describe('dark theme, as the design draws it', () => {
     expect(dark.navActive).toBe(accentRamp[300]);
     expect(dark.navInactive).toBe(neutral[600]);
   });
+  it("keeps the canvas's greys, accent, danger, hues and meters, which the light theme's fixes leave alone (TR-147)", () => {
+    expect([dark.muted, dark.subtle, dark.faint, dark.icon]).toEqual([neutral[500], neutral[600], neutral[700], neutral[400]]);
+    expect([dark.accent, dark.danger]).toEqual(['#9184d9', '#d98a8a']);
+    expect(dark.hues).toEqual(activityColors);
+    expect(dark.meter).toBe(accentRamp[500]); // Today's bar, Stats' ring, Month's legend, the trend's area
+    expect(dark.meterGradient).toEqual([accentRamp[600], accentRamp[400]]); // Month's overall bar
+    expect(dark.onHalf).toBe(neutral[200]); // the check of a minimum day
+    expect(dark.lineMid).toBe(neutral[700]); // Nocturne's --shadow-md ring
+  });
 });
 
 describe('light theme', () => {
@@ -76,6 +85,33 @@ describe('light theme', () => {
   it('labels every tab at 4.5:1 on a bar a shade darker than the ground, as the dark bar is (TR-134)', () => {
     expect(contrast(light.navInactive, light.chrome)).toBeGreaterThanOrEqual(4.5);
     expect(luminance(light.chrome)).toBeLessThan(luminance(light.bg));
+  });
+  // TR-147: QA measured the light greys, the accent, the activity hues and the meters under AA.
+  it('reads every ink at 4.5:1 on the ground and on a card, placeholders and the footer included', () => {
+    for (const ink of ['text', 'muted', 'subtle', 'faint', 'icon', 'textSoft', 'accent', 'accentText', 'kicker', 'danger'] as const) {
+      for (const ground of [light.bg, light.surface]) expect(contrast(light[ink], ground), ink).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('reads help text and accent text at 4.5:1 on the tab bar ground too', () => {
+    for (const ink of [light.subtle, light.accentText]) expect(contrast(ink, light.chrome)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('draws each activity hue at 4.5:1 on the ground and on a card, with the light text on it at 4.5:1', () => {
+    for (const [key, hue] of Object.entries(light.hues)) {
+      for (const ground of [light.bg, light.surface]) expect(contrast(hue, ground), key).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(light.onAccent, hue), key).toBeGreaterThanOrEqual(4.5); // a done day, a done check
+    }
+    expect(contrast(light.onAccent, light.accent)).toBeGreaterThanOrEqual(4.5); // a chosen weekday
+  });
+  it("draws a meter at 3:1 on its track, and the onboarding's active dot and Month's today ring at 3:1 on the ground", () => {
+    for (const fill of [light.meter, ...light.meterGradient]) expect(contrast(fill, light.surface2)).toBeGreaterThanOrEqual(3);
+    expect(contrast(light.kicker, light.bg)).toBeGreaterThanOrEqual(3);
+  });
+  it("draws a minimum day's check at 3:1 on the top half of its circle, which is the row's own ground", () => {
+    // Today's row is the ground with 6 % of the hue once the day is logged.
+    for (const hue of Object.values(light.hues)) expect(contrast(light.onHalf, mix(light.bg, hue, 0.06))).toBeGreaterThanOrEqual(3);
+  });
+  it("keeps the toast's ring and a lifted chip's as they were, now that the faint words are darker", () => {
+    expect(light.lineMid).toBe(neutral[500]);
   });
 });
 

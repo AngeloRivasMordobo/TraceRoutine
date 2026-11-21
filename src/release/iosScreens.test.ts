@@ -530,6 +530,10 @@ describe('Settings in the light theme', () => {
     const { html } = render(Settings, 'ios', 'en', 'light');
     expect(html).toContain(`data-color="${light.kicker}">SETTINGS</span>`);
   });
+  it("draws a row's help in the light theme's subtle ink (TR-147)", () => {
+    const { html } = render(Settings, 'ios', 'en', 'light');
+    expect(html).toContain(`data-color="${light.subtle}">${t('settings.morningSummaryHelp', undefined, 'en').replace(/'/g, '&#x27;')}</span>`);
+  });
   // TR-133: the card faded down from accent-900 in both themes, so in the light one its dark ink sat on a dark top.
   for (const [mode, th] of [['light', light], ['dark', dark]] as const) {
     it(`on Android, draws the Pro card on its theme's tint, with the title and the body in the theme's inks (${mode})`, () => {
@@ -799,7 +803,7 @@ describe('Today opened from a reminder (TR-152)', () => {
   for (const mode of ['dark', 'light'] as const) {
     it(`rings the row of the reminder's activity, and no other (${mode})`, () => {
       const th = mode === 'dark' ? dark : light;
-      const ring = `data-bg="${mix(th.bg, activityColors.teal, 0.12)}"`;
+      const ring = `data-bg="${mix(th.bg, th.hues.teal, 0.12)}"`;
       expect(render(Today, 'ios', 'en', mode).html).not.toContain(ring);
       route.params = { focus: 'swim' };
       const { html } = render(Today, 'android', 'en', mode);
@@ -812,6 +816,24 @@ describe('Today opened from a reminder (TR-152)', () => {
     route.params = { focus: 'later' };
     expect(render(Today, 'ios', 'en').html).not.toContain(`data-bg="${mix(dark.bg, activityColors.teal, 0.12)}"`);
   });
+});
+
+describe("An activity's colour in each theme (TR-147)", () => {
+  // The canvas's hues read at 1.9 to 2.8:1 on the light ground. Each theme now carries its own.
+  const today = () => appStore.getState().today;
+  beforeAll(() => {
+    appStore.upsertActivity({ ...newDraft('tea', today()), name: 'Tea', color: 'amber', freq: { type: 'daily' } });
+    appStore.setLog('tea', today(), 'done');
+  });
+  afterAll(() => appStore.deleteActivity('tea'));
+  for (const [mode, th, amber] of [['dark', dark, activityColors.amber], ['light', light, light.hues.amber]] as const) {
+    it(`fills a done check and colours its tag in the ${mode} theme's amber`, () => {
+      const { html } = render(Today, 'ios', 'en', mode);
+      expect(html).toContain(`data-bg="${amber}"`);
+      expect(html).toContain(`data-color="${amber}">${t('states.done', undefined, 'en')}</span>`);
+      expect(th.hues.amber).toBe(amber);
+    });
+  }
 });
 
 describe('Today with nothing due', () => {
@@ -1369,14 +1391,15 @@ describe('Stats', () => {
     expect(text).toContain('Walk');
     expect(text).not.toContain('Gone');
   });
-  it('draws the trend over the soft accent area, its line in the kicker colour of each theme (TR-57)', () => {
+  it("draws the trend over the soft area of the theme's meter colour, its line in the kicker colour of each theme (TR-57, TR-147)", () => {
     daily('Walk', 21);
     for (let i = 0; i <= 21; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');
     for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
       const { html } = render(Stats, 'ios', 'en', mode);
       const lines = [...html.matchAll(/<polyline points="[^"]+" fill="([^"]+)" stroke="([^"]+)"/g)].map((m) => [m[1], m[2]]);
-      expect(lines, mode).toEqual([[rgba(accentRamp[500], 0.12), 'none'], ['none', th.kicker]]);
+      expect(lines, mode).toEqual([[rgba(th.meter, 0.12), 'none'], ['none', th.kicker]]);
     }
     expect(dark.kicker).toBe(accentRamp[400]); // the canvas's line, unchanged in the dark theme
+    expect(dark.meter).toBe(accentRamp[500]); // and its area
   });
 });

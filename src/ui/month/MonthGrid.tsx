@@ -21,7 +21,7 @@ import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
-import { accentRamp, activityColor, activityColors, font, space } from '../tokens';
+import { activityColor, font, space } from '../tokens';
 import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
@@ -93,7 +93,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
         <LayoutAnimationConfig skipExiting>
           <View style={{ gap: space[5] }}>
             {grid.rows.map(({ activity, consistency, cells }) => {
-              const hue = activityColor(activity.color);
+              const hue = activityColor(activity.color, th);
               return (
                 <Animated.View key={activity.id} layout={LinearTransition.duration(200)} exiting={FadeOut.duration(150)}>
                   <Pressable
@@ -140,7 +140,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
         <View style={styles.legend}>
           {legendStates.map((s) => (
             <View key={s} style={styles.legendItem}>
-              <Cell state={s} color={accentRamp[500]} size={10} />
+              <Cell state={s} color={th.meter} size={10} />
               <Text style={[styles.legendText, { color: th.muted }]}>{t(`states.${s}`)}</Text>
             </View>
           ))}
@@ -156,8 +156,8 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   );
 }
 
-/** The rows of the dimmed grid: the canvas's first three activity hues. */
-const GHOST_HUES = [activityColors.sky, activityColors.amber, activityColors.teal];
+/** The rows of the dimmed grid: the canvas's first three activity hues, in the theme's own versions. */
+const GHOST_HUES = ['sky', 'amber', 'teal'] as const;
 const NO_LOGS: LogLookup = () => null;
 
 /**
@@ -166,6 +166,7 @@ const NO_LOGS: LogLookup = () => null;
  * a screen reader skips it.
  */
 export function EmptyMonthGrid({ y, m }: { y: number; m: number }) {
+  const th = useTheme();
   const today = useAppStore((s) => s.today);
   const days = useMemo(() => buildMonthGrid([], y, m, today, NO_LOGS).days, [y, m, today]);
   const { size, gapAfter } = useCellMetrics(days);
@@ -175,7 +176,7 @@ export function EmptyMonthGrid({ y, m }: { y: number; m: number }) {
         <View key={hue} style={styles.cells}>
           {days.map((d, i) => (
             <View key={d.day} style={{ marginRight: gapAfter(i) }}>
-              <Cell state="done" color={hue} size={size} />
+              <Cell state="done" color={th.hues[hue]} size={size} />
             </View>
           ))}
         </View>

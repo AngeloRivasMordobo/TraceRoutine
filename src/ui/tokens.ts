@@ -35,7 +35,9 @@ export const accentRamp = {
 
 /**
  * One accent per activity — the design canvas's four hues, in its order, all at
- * the accent's own lightness so no row shouts louder than another.
+ * the accent's own lightness so no row shouts louder than another. They are the dark
+ * theme's; each theme carries its own in `Theme.hues`, which screens read through
+ * `activityColor(key, th)`.
  */
 export const activityColors = {
   sky: '#82a7e6',
@@ -49,9 +51,9 @@ export const ACTIVITY_COLOR_KEYS = Object.keys(activityColors) as ActivityColor[
 /** Colors stored before the palette moved to the design's four; kept so old activities still render. */
 const LEGACY_COLORS: Record<string, ActivityColor> = { coral: 'amber', mint: 'teal', rose: 'accent' };
 
-/** The hue for a stored `Activity.color`, resolving legacy names. Falls back to the accent. */
-export function activityColor(key: string): string {
-  return activityColors[(key in activityColors ? key : LEGACY_COLORS[key] ?? 'accent') as ActivityColor];
+/** The hue for a stored `Activity.color` in the theme `th`, resolving legacy names. Falls back to the accent. */
+export function activityColor(key: string, th: Theme): string {
+  return th.hues[(key in activityColors ? key : LEGACY_COLORS[key] ?? 'accent') as ActivityColor];
 }
 
 export interface Theme {
@@ -62,8 +64,9 @@ export interface Theme {
   line: string;
   text: string;
   muted: string;
-  /** One step below `muted`: the canvas's neutral-600 — sub-lines, help text, frequency labels, inactive nav. */
+  /** One step below `muted`: the canvas's neutral-600 — sub-lines, help text, frequency labels. */
   subtle: string;
+  /** The canvas's tertiary words: placeholders, the footer, the hints, the trend's axis, the carets. */
   faint: string;
   /** Icon glyph inside an outlined control: the canvas's neutral-400. */
   icon: string;
@@ -97,12 +100,26 @@ export interface Theme {
   proTint: string;
   /** Nocturne ships no danger ramp; these come from the design canvas. */
   danger: string;
+  /**
+   * The four activity hues on this ground: the canvas's on the dark one (`activityColors`). On the light ground those
+   * read at 1.9 to 2.8:1, so the light theme takes deeper versions of the same hues, at 4.5:1 or more on the ground
+   * and on a card, with the light text on them at 4.5:1 too (TR-147).
+   */
+  hues: Record<ActivityColor, string>;
+  /** The fill of a meter on its track (Today's bar, Stats' ring, Month's legend, the trend's area): accent-500 in the dark theme, as the canvas draws them. */
+  meter: string;
+  /** Month's overall bar, a gradient from left to right: the canvas's accent-600 to accent-400 in the dark theme. */
+  meterGradient: readonly [string, string];
+  /** The check of a minimum day, over a circle half filled with the hue: the canvas's neutral-200 in the dark theme. */
+  onHalf: string;
   /** The recessed ground the tab bar sits on: the ground shaded with black, as the canvas mixes its bar. */
   chrome: string;
   /** The label and icon of a tab that is not shown: the canvas's neutral-600 on the dark bar. */
   navInactive: string;
   /** The label and icon of the tab shown, and the "+" glyph: the canvas's accent-300 on the dark bar. */
   navActive: string;
+  /** The ring of the middle elevation step (the toast, a lifted chip): Nocturne's neutral-700 on the dark ground. */
+  lineMid: string;
   /** The ring of the highest elevation step. */
   lineStrong: string;
   section: string;
@@ -132,9 +149,14 @@ export const dark: Theme = {
   pressed: accentRamp[400],
   proTint: accentRamp[900],
   danger: '#d98a8a',
+  hues: activityColors,
+  meter: accentRamp[500],
+  meterGradient: [accentRamp[600], accentRamp[400]],
+  onHalf: neutral[200],
   chrome: mix('#161826', '#000000', 0.12),
   navInactive: neutral[600],
   navActive: accentRamp[300],
+  lineMid: neutral[700],
   lineStrong: neutral[500],
   section: '#262a60',
   sectionGlow: '#353b80',
@@ -147,12 +169,14 @@ export const light: Theme = {
   surface2: neutral[300],
   line: neutral[400],
   text: neutral[900],
-  muted: neutral[700],
-  subtle: neutral[600],
-  faint: neutral[500],
-  icon: neutral[600],
+  // The design only draws the dark theme. On this ground its greys and its accent read under AA (TR-147), so each ink
+  // takes a deeper step: every one is 4.5:1 or more on the ground and on a card. Faint words are the subtle ones here.
+  muted: neutral[800],
+  subtle: neutral[700],
+  faint: neutral[700],
+  icon: neutral[700],
   textSoft: neutral[800],
-  accent: accentRamp[600],
+  accent: accentRamp[700],
   onAccent: neutral[100],
   accentTint: accentRamp[200],
   onAccentTint: accentRamp[800],
@@ -164,12 +188,19 @@ export const light: Theme = {
   accentTagText: accentRamp[800],
   pressed: accentRamp[600],
   proTint: accentRamp[100],
-  danger: '#b3555a',
+  danger: '#963b42',
+  hues: { sky: '#3c5d96', amber: '#795623', teal: '#116d5d', accent: accentRamp[700] },
+  // On the neutral-300 track accent-500 read at 2:1; a meter needs 3:1.
+  meter: accentRamp[700],
+  meterGradient: [accentRamp[700], accentRamp[800]],
+  // Neutral-200 vanished on the top half, which is the light ground.
+  onHalf: neutral[900],
   // The bar is the ground shaded a little, as the dark bar is; on neutral-300 the inactive tabs fell under AA
   // (TR-134). The tabs take deeper steps than the dark theme's: neutral-700 and accent-800.
   chrome: mix(neutral[200], '#000000', 0.03),
   navInactive: neutral[700],
   navActive: accentRamp[800],
+  lineMid: neutral[500],
   lineStrong: neutral[500],
   section: accentRamp[100],
   sectionGlow: accentRamp[200],
@@ -231,7 +262,7 @@ const ambient = {
 } as const;
 
 export function elevation(level: 'sm' | 'md' | 'lg', th: Theme) {
-  const ring = { sm: th.line, md: th.faint, lg: th.lineStrong }[level];
+  const ring = { sm: th.line, md: th.lineMid, lg: th.lineStrong }[level];
   return { borderWidth: 1, borderColor: ring, ...(ambient[level] ?? {}) };
 }
 

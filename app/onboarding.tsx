@@ -10,7 +10,7 @@ import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { Logo } from '@/src/ui/Logo';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, activityColors, focusRing, font, neutral, radius, space, stateInk, stateLine, track as trackEm } from '@/src/ui/tokens';
+import { focusRing, font, radius, space, stateInk, stateLine, track as trackEm } from '@/src/ui/tokens';
 
 /**
  * Three-step onboarding, as the design canvas lays it out: a brand cover, the
@@ -42,9 +42,9 @@ export default function OnboardingScreen() {
   /** The two circles from the canvas: a full day and a minimum day. */
   const dayRow = (full: boolean, label: string, example: string) => (
     <View style={styles.dayRow}>
-      <View style={[styles.circle, full ? { backgroundColor: activityColors.sky } : { borderWidth: 1.5, borderColor: activityColors.sky }]}>
-        {!full && <View style={[styles.circleHalf, { backgroundColor: activityColors.sky }]} />}
-        <UIIcon name="check" color={full ? th.onAccent : neutral[200]} size={full ? 17 : 15} weight="bold" />
+      <View style={[styles.circle, full ? { backgroundColor: th.hues.sky } : { borderWidth: 1.5, borderColor: th.hues.sky }]}>
+        {!full && <View style={[styles.circleHalf, { backgroundColor: th.hues.sky }]} />}
+        <UIIcon name="check" color={full ? th.onAccent : th.onHalf} size={full ? 17 : 15} weight="bold" />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[styles.dayLabel, { color: th.text }]}>{label}</Text>
@@ -87,7 +87,7 @@ export default function OnboardingScreen() {
           <View style={{ gap: space[3] }}>
             {freqs.map((f) => (
               <View key={f.name} style={[styles.freqRow, { borderColor: th.line }]}>
-                <UIIcon name={f.icon} color={accentRamp[400]} size={16} />
+                <UIIcon name={f.icon} color={th.kicker} size={16} />
                 <Text style={[styles.freqName, { color: th.text }]}>{f.name}</Text>
                 <Text style={[styles.freqEx, { color: th.subtle }]}>{f.ex}</Text>
               </View>
@@ -108,7 +108,7 @@ export default function OnboardingScreen() {
 
       <View style={styles.bottom}>
         <View style={styles.dots} accessible accessibilityRole="progressbar" accessibilityLabel={t('onboarding.step', { n: step + 1 })} accessibilityValue={{ min: 1, max: 3, now: step + 1 }}>
-          {[0, 1, 2].map((i) => <View key={i} style={[styles.dot, { backgroundColor: i === step ? accentRamp[400] : th.line }]} />)}
+          {[0, 1, 2].map((i) => <View key={i} style={[styles.dot, { backgroundColor: i === step ? th.kicker : th.line }]} />)}
         </View>
         {step === 2
           ? <Button label={t('onboarding.start')} onPress={() => finish(false)} />

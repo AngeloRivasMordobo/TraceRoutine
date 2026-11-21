@@ -33,7 +33,7 @@ import { useReduceMotion } from '@/src/ui/motion';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
-import { ACTIVITY_COLOR_KEYS, accentRamp, activityColors, font, mix, radius, rgba, space, TOUCH } from '@/src/ui/tokens';
+import { ACTIVITY_COLOR_KEYS, accentRamp, font, mix, radius, rgba, space, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
@@ -286,8 +286,8 @@ export default function EditorScreen() {
           <View style={styles.rowGap}>
             {ACTIVITY_COLOR_KEYS.map((k) => (
               <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })}
-                style={[styles.swatchRing, draft.color === k && { borderColor: activityColors[k] }]}>
-                <View style={[styles.swatch, { backgroundColor: activityColors[k] }]} />
+                style={[styles.swatchRing, draft.color === k && { borderColor: th.hues[k] }]}>
+                <View style={[styles.swatch, { backgroundColor: th.hues[k] }]} />
               </Pressable>
             ))}
           </View>

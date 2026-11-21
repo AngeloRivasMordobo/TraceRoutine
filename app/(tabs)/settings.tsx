@@ -146,7 +146,7 @@ export default function SettingsScreen() {
             <Text style={[styles.groupLabel, { color: th.muted }]}>{t('settings.archivedTitle')}</Text>
             {archived.map((a) => (
               <View key={a.id} style={[styles.archivedRow, { borderBottomColor: th.surface2 }]}>
-                <ActivityIcon name={a.icon} color={activityColor(a.color)} size={16} />
+                <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
                 <Text style={[styles.archivedName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
                 <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={8} />
               </View>

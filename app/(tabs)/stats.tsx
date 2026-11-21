@@ -11,7 +11,7 @@ import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/comp
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -107,7 +107,7 @@ export default function StatsScreen() {
           <>
             <View style={styles.bars}>
               {month.rows.map(({ activity: a, consistency: c, done }) => {
-                const color = activityColor(a.color);
+                const color = activityColor(a.color, th);
                 const on = selected === a.id;
                 return (
                   <Pressable
@@ -176,7 +176,7 @@ export default function StatsScreen() {
 /**
  * The design draws the 12-week trend as a line over a soft area of the same accent. The line takes the kicker's colour:
  * accent-400 on the dark ground, as the canvas draws both, and accent-700 on the light one, where accent-400 read at
- * 1.7:1 (TR-57).
+ * 1.7:1 (TR-57). The area is the meter's colour at 12 %: the canvas's accent-500 on the dark ground (TR-147).
  */
 function TrendLine({ points }: { points: WeekPoint[] }) {
   const th = useTheme();
@@ -184,7 +184,7 @@ function TrendLine({ points }: { points: WeekPoint[] }) {
   if (!shape) return null;
   return (
     <Svg width="100%" height={TREND_BOX.height} viewBox={`0 0 ${TREND_BOX.width} ${TREND_BOX.height}`} preserveAspectRatio="none">
-      <Polyline points={shape.area} fill={rgba(accentRamp[500], 0.12)} stroke="none" />
+      <Polyline points={shape.area} fill={rgba(th.meter, 0.12)} stroke="none" />
       <Polyline points={shape.line} fill="none" stroke={th.kicker} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
     </Svg>
   );

@@ -9,7 +9,7 @@ import { useReduceMotion } from './motion';
 import { usePressState } from './states';
 import { useTheme } from './theme';
 import { useToast } from './toast';
-import { accentRamp, DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, space, stateFill, stateInk, TOUCH, track } from './tokens';
+import { DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, space, stateFill, stateInk, TOUCH, track } from './tokens';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 
@@ -104,7 +104,7 @@ export function Title({ children }: { children: string }) {
 
 /**
  * Progress bar. The month's global bar is the accent gradient the design uses;
- * `solid` gives Today's flat accent fill.
+ * `solid` gives Today's flat accent fill. Both are the theme's meter colours (TR-147).
  */
 export function Bar({ pct, height = 5, solid }: { pct: number; height?: number; solid?: boolean }) {
   const th = useTheme();
@@ -113,13 +113,13 @@ export function Bar({ pct, height = 5, solid }: { pct: number; height?: number; 
     <View style={[styles.barTrack, { backgroundColor: th.surface2, height, borderRadius: height / 2 }]}>
       <View style={{ width: `${w}%`, height: '100%', borderRadius: height / 2, overflow: 'hidden' }}>
         {solid ? (
-          <View style={{ flex: 1, backgroundColor: accentRamp[500] }} />
+          <View style={{ flex: 1, backgroundColor: th.meter }} />
         ) : (
           <Svg width="100%" height={height}>
             <Defs>
               <LinearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
-                <Stop offset="0" stopColor={accentRamp[600]} />
-                <Stop offset="1" stopColor={accentRamp[400]} />
+                <Stop offset="0" stopColor={th.meterGradient[0]} />
+                <Stop offset="1" stopColor={th.meterGradient[1]} />
               </LinearGradient>
             </Defs>
             <Rect x="0" y="0" width="100%" height={height} fill="url(#barFill)" />
@@ -146,7 +146,7 @@ export function Ring({ pct, size = 104, stroke = 7, radius: radius_, children }:
           cy={size / 2}
           r={r}
           fill="none"
-          stroke={accentRamp[500]}
+          stroke={th.meter}
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={`${on} ${c - on}`}

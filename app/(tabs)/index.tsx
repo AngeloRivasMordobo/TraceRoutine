@@ -13,7 +13,7 @@ import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, font, mix, neutral, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -143,7 +143,7 @@ export default function TodayScreen() {
               // asChild renders a Slot, which rejects an array style on its child.
               <Link key={a.id} href={{ pathname: '/editor', params: { id: a.id } }} asChild>
                 <Pressable style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line }])} accessibilityRole="button">
-                  <ActivityIcon name={a.icon} color={activityColor(a.color)} size={16} />
+                  <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
                   <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
                   <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>
                 </Pressable>
@@ -189,7 +189,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
   const L = useLogLookup();
   const log = useLog(a.id, today);
   const st = log?.state ?? null;
-  const color = activityColor(a.color);
+  const color = activityColor(a.color, th);
   const [sheet, setSheet] = useState<SheetMode>(null);
   const [tx] = useState(() => new Animated.Value(0));
   const [checkScale] = useState(() => new Animated.Value(1));
@@ -265,7 +265,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             <Animated.View style={[styles.check, check, { transform: [{ scale: checkScale }] }]}>
               {/* The minimum fills the bottom half of the circle. */}
               {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
-              {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : neutral[200]} size={19} />}
+              {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : th.onHalf} size={19} />}
             </Animated.View>
           </Pressable>
           <Pressable
