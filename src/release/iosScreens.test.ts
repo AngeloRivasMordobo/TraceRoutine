@@ -948,6 +948,25 @@ describe('Stats', () => {
   beforeAll(clear);
   afterEach(clear);
 
+  for (const lang of LANGS) {
+    it(`with no activity, invites to create the first one, as Month does (TR-55, ${lang})`, () => {
+      const { html, text } = render(Stats, 'ios', lang);
+      expect(text).toContain(t('today.emptyTitle', undefined, lang));
+      expect(pressables.map((p) => p.label)).toContain(t('editor.newTitle', undefined, lang));
+      expect(text).not.toContain(t('stats.tooEarly', undefined, lang));
+      expect(ring(html, t('stats.noData', undefined, lang), '–')).toBe(true);
+    });
+  }
+  it('invites to create one with only archived activities too, and says it is too early once one is active', () => {
+    appStore.upsertActivity({ ...newDraft('Gone', addDays(today(), -30)), name: 'Gone', reminder: null, archived: true });
+    expect(render(Stats, 'android', 'en').text).toContain(t('today.emptyTitle', undefined, 'en'));
+    daily('Walk', 3);
+    const { text } = render(Stats, 'android', 'en');
+    expect(text).toContain(t('stats.tooEarly', undefined, 'en'));
+    expect(text).not.toContain(t('today.emptyTitle', undefined, 'en'));
+    expect(pressables.map((p) => p.label)).not.toContain(t('editor.newTitle', undefined, 'en'));
+  });
+
   it('shows no number before a week of logs, and the numbers from the seventh day (TR-117)', () => {
     daily('Walk', 10);
     for (let i = 0; i < 6; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');

@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,7 +7,7 @@ import { parseKey, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
-import { Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
+import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
@@ -35,6 +36,8 @@ export default function StatsScreen() {
   const early = useMemo(() => loggedDays(Object.values(logs)) < MIN_LOGGED_DAYS, [logs]);
   const pct = early ? null : month.overall.pct;
   const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
+  // Archived activities alone are no activity to log, as on Today and Month.
+  const hasActive = activities.some((a) => !a.archived);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
     <Pressable
@@ -74,7 +77,17 @@ export default function StatsScreen() {
         </View>
 
         {!hasData ? (
-          <Card style={{ marginTop: space[8] }}><Text style={{ color: th.muted }}>{t('stats.tooEarly')}</Text></Card>
+          <Card style={{ marginTop: space[8] }}>
+            {hasActive ? (
+              <Text style={{ color: th.muted }}>{t('stats.tooEarly')}</Text>
+            ) : (
+              // Nothing to count yet: an invitation to create the first activity, as Month has (TR-55).
+              <View style={styles.empty}>
+                <Text style={[styles.emptyText, { color: th.text }]}>{t('today.emptyTitle')}</Text>
+                <Link href="/editor" asChild><Button label={t('editor.newTitle')} /></Link>
+              </View>
+            )}
+          </Card>
         ) : (
           <>
             <View style={styles.bars}>
@@ -177,6 +190,8 @@ const styles = StyleSheet.create({
   monthTitle: { fontFamily: font.medium, fontSize: font.size.sm },
   step: { width: 26, height: 26, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   help: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
+  empty: { alignItems: 'center', gap: space[5] },
+  emptyText: { fontFamily: font.medium, fontSize: font.size.md, textAlign: 'center' },
   bars: { marginTop: space[6], gap: 0 },
   barRow: { borderWidth: 1, borderColor: 'transparent', borderRadius: radius.md, padding: space[2] },
   barTop: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: space[1] },
