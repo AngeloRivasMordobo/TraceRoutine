@@ -13,14 +13,15 @@ import { formatShortDate, freqLabel, LANGS, t, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
-import { Button, Kicker, Title } from '@/src/ui/components';
+import { Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { Logo } from '@/src/ui/Logo';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
-import { accentRamp, activityColor, elevation, font, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
+import { showToast } from '@/src/ui/toast';
+import { accentRamp, activityColor, font, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
 
 
 /** Settings (TR-63 … TR-69). Every change applies instantly. */
@@ -41,11 +42,9 @@ export default function SettingsScreen() {
   const [perm, setPerm] = useState<PermissionState>('undetermined');
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [typed, setTyped] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
   const version = Constants.expoConfig?.version ?? '0.1';
 
   useEffect(() => { void getPermissionState().then(setPerm); }, []);
-  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   const enableReminders = () => { void askReminderPermission().then(setPerm); };
 
@@ -68,7 +67,7 @@ export default function SettingsScreen() {
     if (!parsed.ok) return Alert.alert(parsed.error === 'newer_version' ? t('settings.importNewer') : t('settings.importError'));
     const s = backupSummary(parsed.backup);
     const preview = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
-    const apply = async (mode: 'replace' | 'merge') => { await appStore.importSnapshot(parsed.backup, mode); track('import', { mode, logs: s.logs }); flash(t('settings.importDone')); };
+    const apply = async (mode: 'replace' | 'merge') => { await appStore.importSnapshot(parsed.backup, mode); track('import', { mode, logs: s.logs }); showToast(t('settings.importDone')); };
     Alert.alert(t('settings.backupImport'), preview, [
       { text: t('editor.cancel'), style: 'cancel' },
       { text: t('settings.importMerge'), onPress: () => void apply('merge') },
@@ -81,7 +80,7 @@ export default function SettingsScreen() {
     track('free_limit_reached', { active: activeCount });
     alertActiveLimit((to) => router.push(to));
   };
-  const deleteAll = async () => { await appStore.clearAll(); setDeleteStep(0); setTyped(''); flash(t('settings.deleted')); };
+  const deleteAll = async () => { await appStore.clearAll(); setDeleteStep(0); setTyped(''); showToast(t('settings.deleted')); };
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top']}>
@@ -204,11 +203,7 @@ export default function SettingsScreen() {
           <Text style={{ fontFamily: font.medium, color: th.danger }}>{t('settings.deleteAll')}</Text>
         </Pressable>
       </Sheet>
-      {toast && (
-        <View style={[styles.toast, { backgroundColor: th.surface2 }, elevation('md', th)]}>
-          <Text style={[styles.toastText, { color: th.text }]} numberOfLines={1} ellipsizeMode="tail">{toast}</Text>
-        </View>
-      )}
+      <ToastHost />
     </SafeAreaView>
   );
 }
@@ -286,6 +281,4 @@ const styles = StyleSheet.create({
   archivedName: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
   deleteBtn: { minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: radius.md, marginTop: space[4] },
   foot: { marginTop: space[10], fontSize: font.size.meta, fontFamily: font.family, textAlign: 'center' },
-  toastText: { fontFamily: font.family, fontSize: font.size.label, lineHeight: 17 },
-  toast: { position: 'absolute', alignSelf: 'center', bottom: space[8], maxWidth: 340, paddingHorizontal: space[5], paddingVertical: space[3], borderRadius: radius.pill },
 });

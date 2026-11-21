@@ -25,6 +25,20 @@ export const DRAFT_ERROR_TEXT: Record<DraftError, string> = {
   perWeek: 'editor.errPerWeek',
 };
 
+/**
+ * Every error in the order its field comes down the editor: the name, the unit, the parameters of the frequency type
+ * (one of every N, the weekdays, times a week or the cycle's steps is on screen), the dates, the reminder.
+ */
+export const ERROR_ORDER: readonly DraftError[] = ['name', 'unit', 'everyN', 'days', 'perWeek', 'cycle', 'start', 'endDate', 'end', 'time'];
+
+/**
+ * The error highest on the screen, where Create scrolls to (TR-132, TR-37): with the button at the foot of the form,
+ * an error under the weekdays or the cycle's steps was off screen and the tap seemed to do nothing.
+ */
+export function firstError(errors: readonly DraftError[]): DraftError | null {
+  return ERROR_ORDER.find((e) => errors.includes(e)) ?? null;
+}
+
 export function newDraft(id: string, today: DateKey): Activity {
   return {
     id, name: '', icon: 'paint', color: 'sky', record: 'check', unit: '', minimal: '',

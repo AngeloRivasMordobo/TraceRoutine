@@ -3,7 +3,7 @@ import { track } from '@/src/analytics';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   activePreset,
@@ -23,12 +23,14 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
+import { useReduceMotion } from '@/src/ui/motion';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
+import { showToast } from '@/src/ui/toast';
 import { ACTIVITY_COLOR_KEYS, accentRamp, activityColors, font, mix, radius, rgba, space, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -50,6 +52,7 @@ export default function EditorScreen() {
   const router = useRouter();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const th = useTheme();
+  const reduceMotion = useReduceMotion();
 
   const [draft, setDraft] = useState<Activity>(() => {
     if (existing) return existing;
@@ -76,6 +79,19 @@ export default function EditorScreen() {
     const e = showErrors ? of.find((x) => errors.includes(x)) : undefined;
     return e ? t(DRAFT_ERROR_TEXT[e]) : null;
   };
+  // Where each field that can be wrong sits in the form, so Create can scroll to the first error (TR-132).
+  const scrollRef = useRef<ScrollView>(null);
+  const [errorY, setErrorY] = useState<Partial<Record<DraftError, number>>>({});
+  /**
+   * onLayout for the field of these errors, one of the form's own children, so its y is the offset scrollTo takes.
+   * The state only changes when the field has moved, so a layout never sets off another render.
+   */
+  const at = (...keys: DraftError[]) => ({
+    onLayout: (e: LayoutChangeEvent) => {
+      const y = e.nativeEvent.layout.y;
+      setErrorY((was) => (keys.every((k) => was[k] === y) ? was : { ...was, ...Object.fromEntries(keys.map((k) => [k, y])) }));
+    },
+  });
   const patch = (p: Partial<Activity>) => { setDraft((d) => ({ ...d, ...p })); setTouched(true); };
   const patchFreq = (fn: (f: FrequencyRule) => FrequencyRule) => { setDraft((d) => ({ ...d, freq: fn(d.freq) })); setTouched(true); };
   const f = draft.freq;
@@ -128,7 +144,14 @@ export default function EditorScreen() {
   }, [existing, activities, draft, today, leaveTo, dismiss]);
 
   const save = async () => {
-    if (errors.length) { setShowErrors(true); return; }
+    if (errors.length) {
+      setShowErrors(true);
+      // Create sits at the foot of the form: bring the first error into view, with its label above it.
+      const first = firstError(errors);
+      const y = first ? errorY[first] : undefined;
+      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: !reduceMotion });
+      return;
+    }
     const next = { ...draft, name: draft.name.trim(), unit: draft.unit?.trim() || null, minimal: draft.minimal?.trim() || null, reminder: draft.reminder || null };
     if (passesActiveLimit(activities, next, today)) {
       // iOS v1 sells nothing: the alert states the limit and leads to the activities, with no Pro button (TR-69).
@@ -139,6 +162,8 @@ export default function EditorScreen() {
     if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1' });
     // A reminder only fires once the system allows notifications: the first time, explain and ask here (TR-58).
     if (draft.reminder) await offerReminders();
+    // The same verb from the button to the toast: "Create activity" → "Activity created" (TR-37, TR-132).
+    showToast(t(existing ? 'editor.saved' : 'editor.created'));
     if (firstParam === '1') router.replace('/(tabs)/month');
     else dismiss();
   };
@@ -191,12 +216,13 @@ export default function EditorScreen() {
       <KeyboardFrame>
         {/* iOS: dragging the form also lowers the keyboard, which otherwise stayed over half the form until return. */}
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : undefined}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
           <FieldLabel style={{ marginTop: 0 }}>{t('editor.name')}</FieldLabel>
-          <Input value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
+          <Input {...at('name')} value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
           <ErrorText>{err('name')}</ErrorText>
 
           <FieldLabel>{t('editor.icon')}</FieldLabel>
@@ -238,7 +264,7 @@ export default function EditorScreen() {
           />
           {draft.record === 'amount' && (
             <>
-              <Input value={draft.unit ?? ''} onChangeText={(v) => patch({ unit: v })} placeholder={t('editor.unitPlaceholder')} style={[{ marginTop: space[3] }]} />
+              <Input {...at('unit')} value={draft.unit ?? ''} onChangeText={(v) => patch({ unit: v })} placeholder={t('editor.unitPlaceholder')} style={[{ marginTop: space[3] }]} />
               <ErrorText>{err('unit')}</ErrorText>
             </>
           )}
@@ -281,7 +307,7 @@ export default function EditorScreen() {
           </View>
 
           {f.type === 'everyN' && (
-            <View style={[styles.rowGap, { alignItems: 'center', gap: space[4], marginTop: space[4] }]}>
+            <View {...at('everyN')} style={[styles.rowGap, { alignItems: 'center', gap: space[4], marginTop: space[4] }]}>
               <Text style={[styles.freqText, { color: th.icon }]}>{t('editor.every')}</Text>
               <Stepper value={n} min={1} max={30} onChange={(v) => patchFreq((r) => ({ ...r, n: v }))} accessibilityLabel={t('editor.days')} />
               <Text style={[styles.freqText, { color: th.icon }]}>{t('editor.days')}{n === 2 ? ` (${t('freq.everyOtherDay').toLowerCase()})` : n === 1 ? ` (${t('freq.daily').toLowerCase()})` : ''}</Text>
@@ -290,7 +316,7 @@ export default function EditorScreen() {
           {f.type === 'everyN' && <ErrorText>{err('everyN')}</ErrorText>}
           {f.type === 'weekdays' && (
             <>
-              <View style={[styles.rowGap, { marginTop: space[4] }]}>
+              <View {...at('days')} style={[styles.rowGap, { marginTop: space[4] }]}>
                 {WEEK_ORDER.map((d) => {
                   const on = (f.days ?? []).includes(d);
                   return (
@@ -306,7 +332,7 @@ export default function EditorScreen() {
           )}
           {f.type === 'perWeek' && (
             <>
-              <View style={[styles.rowGap, { alignItems: 'center', gap: space[4], marginTop: space[4] }]}>
+              <View {...at('perWeek')} style={[styles.rowGap, { alignItems: 'center', gap: space[4], marginTop: space[4] }]}>
                 <Stepper value={times} min={1} max={7} onChange={(v) => patchFreq((r) => ({ ...r, times: v }))} accessibilityLabel={t('editor.timesPerWeek')} />
                 <Text style={[styles.freqText, { color: th.icon }]}>{t('editor.timesPerWeek')}</Text>
               </View>
@@ -316,7 +342,7 @@ export default function EditorScreen() {
           )}
           {isCycle && (
             <>
-              <View style={[styles.rowGap, { marginTop: space[4] }]}>
+              <View {...at('cycle')} style={[styles.rowGap, { marginTop: space[4] }]}>
                 {(f.steps ?? []).map((s, i) => (
                   <Chip key={`${s.label}-${i}`} label={`${s.label} ×`} on={!s.rest} accessibilityLabel={t('editor.removeStep', { label: s.label })} onPress={() => patchFreq((r) => removeCycleStep(r, i))} />
                 ))}
@@ -395,7 +421,7 @@ export default function EditorScreen() {
           </View>
           {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}
 
-          <View style={styles.twoCol}>
+          <View {...at('start', 'endDate', 'end')} style={styles.twoCol}>
             <View style={{ flex: 1 }}>
               <FieldLabel>{t('editor.starts')}</FieldLabel>
               <Input value={draft.start} onChangeText={(v) => patch({ start: v })} placeholder="2026-08-27" autoCapitalize="none" {...dateKeyboard()} />
@@ -417,7 +443,7 @@ export default function EditorScreen() {
           <Help>{`${t('editor.endsHelp')} ${t('editor.dateHelp')}`}</Help>
 
           <View style={[styles.rule, { borderTopColor: th.surface2 }]} />
-          <View style={styles.reminderRow}>
+          <View {...at('time')} style={styles.reminderRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.sectionLabel, { color: th.text }]}>{t('editor.reminder')}</Text>
               <Text style={[styles.sectionHelp, { color: th.subtle }]}>{t('editor.reminderHelp')}</Text>

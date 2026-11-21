@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { aggregate, consistency, monthRange, parseKey } from '@/src/engine';
 import { formatMonthYear, t } from '@/src/i18n';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
-import { Bar, Button, Kicker, Title } from '@/src/ui/components';
+import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { UIIcon } from '@/src/ui/icons';
 import { MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
@@ -61,6 +61,7 @@ export default function MonthScreen() {
           <Link href="/editor" asChild><Button label={t('editor.newTitle')} /></Link>
         </View>
       )}
+      <ToastHost />
     </SafeAreaView>
   );
 }

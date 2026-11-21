@@ -2,10 +2,13 @@
  * Base components (Nocturne): outlined buttons, cards, tags, segmented control.
  * Every color comes from the theme; every size from the tokens.
  */
-import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useReduceMotion } from './motion';
 import { useTheme } from './theme';
-import { accentRamp, font, radius, rgba, space, TOUCH, track } from './tokens';
+import { useToast } from './toast';
+import { accentRamp, elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 
@@ -157,7 +160,45 @@ export function Seg<T extends string>({
   );
 }
 
+/**
+ * The toast of `showToast` (src/ui/toast.ts), as the canvas draws it: one line on a neutral-900 pill with a
+ * neutral-700 ring and the md shadow, neutral-200 text at 11.5, at the foot of the screen, rising in over 0.25 s
+ * (`trToast`; it simply appears under Reduce Motion). It never takes a tap. Every tab renders one, last in its
+ * SafeAreaView.
+ */
+export function ToastHost() {
+  const th = useTheme();
+  const toast = useToast();
+  const reduceMotion = useReduceMotion();
+  const [rise] = useState(() => new Animated.Value(0));
+  const shown = toast !== null;
+  useEffect(() => {
+    if (!shown) rise.setValue(0);
+    else if (reduceMotion) rise.setValue(1);
+    else Animated.timing(rise, { toValue: 1, duration: 250, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true }).start();
+  }, [rise, shown, reduceMotion]);
+  if (!toast) return null;
+  return (
+    <View style={styles.toastSlot}>
+      <Animated.View
+        style={[
+          styles.toast,
+          { backgroundColor: th.surface2 },
+          elevation('md', th),
+          { opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }), transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
+        ]}>
+        <Text style={[styles.toastText, { color: th.name === 'dark' ? neutral[200] : th.text }]} numberOfLines={1} ellipsizeMode="tail">
+          {toast.message}
+        </Text>
+      </Animated.View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  toastSlot: { position: 'absolute', left: 0, right: 0, bottom: space[8], alignItems: 'center', paddingHorizontal: space[6], pointerEvents: 'none' },
+  toast: { maxWidth: 340, paddingHorizontal: 14, paddingVertical: 9, borderRadius: radius.pill },
+  toastText: { fontFamily: font.family, fontSize: font.size.label, lineHeight: 17 },
   button: {
     minHeight: TOUCH,
     paddingHorizontal: space[3] * 1.2,

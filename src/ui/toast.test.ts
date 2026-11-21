@@ -1,0 +1,99 @@
+/**
+ * The app's one toast (TR-132): shown for the canvas's 2.6 s, replaced by the next one, said once to a screen reader.
+ */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const rn = vi.hoisted(() => ({ said: [] as string[], fails: false }));
+vi.mock('react-native', () => ({
+  AccessibilityInfo: {
+    announceForAccessibility: (message: string) => {
+      if (rn.fails) throw new Error('No screen reader here');
+      rn.said.push(message);
+    },
+  },
+}));
+
+/** A fresh copy of the module: it keeps the toast on screen between calls. */
+const load = async () => {
+  vi.resetModules();
+  return import('./toast');
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  rn.said = [];
+  rn.fails = false;
+});
+afterEach(() => vi.useRealTimers());
+
+describe('the toast', () => {
+  it('shows a message for 2.6 s, as the canvas does, and says it once to a screen reader', async () => {
+    const { currentToast, showToast, TOAST_MS } = await load();
+    expect(TOAST_MS).toBe(2600);
+    expect(currentToast()).toBeNull();
+    showToast('Changes saved');
+    expect(currentToast()).toBe('Changes saved');
+    expect(rn.said).toEqual(['Changes saved']);
+    vi.advanceTimersByTime(2599);
+    expect(currentToast()).toBe('Changes saved');
+    vi.advanceTimersByTime(1);
+    expect(currentToast()).toBeNull();
+    expect(rn.said).toEqual(['Changes saved']);
+  });
+  it('replaces the one on screen with the next, which gets its own 2.6 s', async () => {
+    const { currentToast, showToast } = await load();
+    showToast('Backup imported');
+    vi.advanceTimersByTime(2000);
+    showToast('Data deleted');
+    expect(currentToast()).toBe('Data deleted');
+    vi.advanceTimersByTime(2000); // the first one's time is up, not the second's
+    expect(currentToast()).toBe('Data deleted');
+    vi.advanceTimersByTime(600);
+    expect(currentToast()).toBeNull();
+    expect(rn.said).toEqual(['Backup imported', 'Data deleted']);
+  });
+  it('can stay for another time', async () => {
+    const { currentToast, showToast } = await load();
+    showToast('Due Thursday', 1000);
+    vi.advanceTimersByTime(1000);
+    expect(currentToast()).toBeNull();
+  });
+  it('can be taken off screen at once, and its time stops with it', async () => {
+    const { currentToast, hideToast, showToast } = await load();
+    showToast('Backup imported');
+    vi.advanceTimersByTime(1000);
+    hideToast();
+    expect(currentToast()).toBeNull();
+    showToast('Data deleted');
+    vi.advanceTimersByTime(1600); // when the first one would have gone: the second one stays
+    expect(currentToast()).toBe('Data deleted');
+    vi.advanceTimersByTime(1000);
+    expect(currentToast()).toBeNull();
+    expect(() => hideToast()).not.toThrow(); // nothing on screen
+  });
+  it('is still shown when there is no screen reader to tell', async () => {
+    const { currentToast, showToast } = await load();
+    rn.fails = true;
+    expect(() => showToast('Activity created')).not.toThrow();
+    expect(currentToast()).toBe('Activity created');
+  });
+  it('gives a screen the toast on screen, with a new id each time, even for the same words', async () => {
+    const { showToast, useToast } = await load();
+    let seen: { id: number; message: string } | null = null;
+    const Probe = () => {
+      seen = useToast();
+      return null;
+    };
+    renderToStaticMarkup(createElement(Probe));
+    expect(seen).toBeNull();
+    showToast('Changes saved');
+    renderToStaticMarkup(createElement(Probe));
+    const first = seen as { id: number; message: string } | null;
+    expect(first?.message).toBe('Changes saved');
+    showToast('Changes saved');
+    renderToStaticMarkup(createElement(Probe));
+    expect((seen as { id: number } | null)?.id).not.toBe(first?.id);
+  });
+});

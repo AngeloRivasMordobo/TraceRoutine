@@ -3,7 +3,7 @@ import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulat
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -66,6 +66,29 @@ describe('editor model', () => {
     expect(validateDraft({ ...d, end: TODAY })).toEqual([]);
     expect(t(DRAFT_ERROR_TEXT.endDate, undefined, 'en')).toBe(t('editor.errDate', undefined, 'en'));
     expect(t(DRAFT_ERROR_TEXT.end, undefined, 'en')).toBe("The end date can't be before the start.");
+  });
+  it('refuses a cycle with only rest steps, with its own message (TR-132)', () => {
+    const d = { ...newDraft('x', TODAY), name: 'Gym' };
+    expect(validateDraft({ ...d, freq: { ...d.freq, type: 'cycle', steps: [{ label: 'Rest', rest: true }] } })).toEqual(['cycle']);
+    expect(validateDraft({ ...d, freq: { ...d.freq, type: 'cycle', steps: [] } })).toEqual(['cycle']);
+    expect(validateDraft({ ...d, freq: { ...d.freq, type: 'cycle', steps: [{ label: 'Rest', rest: true }, { label: 'Legs' }] } })).toEqual([]);
+    expect(t(DRAFT_ERROR_TEXT.cycle, undefined, 'en')).toBe("The cycle needs at least one step that isn't rest.");
+  });
+  describe('the first error, where Create scrolls to (TR-132)', () => {
+    it('puts every error in the order of the form once', () => {
+      expect([...ERROR_ORDER].sort()).toEqual(Object.keys(DRAFT_ERROR_TEXT).sort());
+      expect(new Set(ERROR_ORDER).size).toBe(ERROR_ORDER.length);
+    });
+    it('picks the one highest on the screen, whatever order validation found them in', () => {
+      const d = { ...newDraft('x', TODAY), name: 'Read', record: 'amount' as const, unit: '', end: '2026-08-01', reminder: '25:99' };
+      expect(validateDraft(d)).toEqual(['unit', 'end', 'time']);
+      expect(firstError(validateDraft(d))).toBe('unit');
+      expect(firstError(['time', 'end', 'days'])).toBe('days');
+      expect(firstError(['time', 'cycle'])).toBe('cycle');
+      expect(firstError(['end', 'start'])).toBe('start');
+      expect(firstError(['name', 'unit'])).toBe('name');
+      expect(firstError([])).toBeNull();
+    });
   });
   it('has a message for every error, in both languages (an invalid start showed the key "editor.errStart")', () => {
     for (const key of Object.values(DRAFT_ERROR_TEXT)) {

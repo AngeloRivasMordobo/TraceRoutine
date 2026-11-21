@@ -6,7 +6,7 @@ import { parseKey, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, monthStats, weekdayPattern, weeklyTrend } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
-import { Card, Kicker, Ring, Tag, Title } from '@/src/ui/components';
+import { Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
@@ -138,6 +138,7 @@ export default function StatsScreen() {
         )}
         <View style={{ height: space[12] }} />
       </ScrollView>
+      <ToastHost />
     </SafeAreaView>
   );
 }

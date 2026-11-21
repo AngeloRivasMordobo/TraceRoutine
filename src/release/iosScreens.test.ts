@@ -18,6 +18,7 @@ import { Sheet } from '../ui/controls';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
+import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, dark, light, mix, neutral, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -324,6 +325,65 @@ describe('Reminders permission', () => {
     await settle();
     expect(alerts).toEqual([]);
     for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+});
+
+describe('Saving in the editor (TR-132, TR-37)', () => {
+  // The canvas confirms a new activity with a toast in the button's verb; an edit says its changes are saved.
+  const today = () => appStore.getState().today;
+  afterEach(() => {
+    hideToast();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`says the activity is created, in the verb of "Create activity" (${os}, ${lang})`, async () => {
+        notifications.granted = true;
+        route.params = { name: 'Read' };
+        render(Editor, os, lang);
+        press(t('editor.create', undefined, lang));
+        await settle();
+        expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
+        expect(currentToast()).toBe(t('editor.created', undefined, lang));
+      });
+    }
+    it(`says the changes are saved when an activity is edited (${os})`, async () => {
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('pen', today()), name: 'Pen' });
+      route.params = { id: 'pen' };
+      render(Editor, os, 'es');
+      press(t('editor.save', undefined, 'es'));
+      await settle();
+      expect(currentToast()).toBe(t('editor.saved', undefined, 'es'));
+    });
+  }
+  it('says nothing, and saves nothing, while the form has an error', async () => {
+    // Stored with no weekday, which no form lets through: Save stops at the weekdays' error.
+    notifications.granted = true;
+    appStore.upsertActivity({ ...newDraft('dim', today()), name: 'Dim', freq: { type: 'weekdays', days: [] } });
+    route.params = { id: 'dim' };
+    render(Editor, 'android', 'en');
+    press(t('editor.save', undefined, 'en'));
+    await settle();
+    expect(currentToast()).toBeNull();
+    expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
+  });
+});
+
+describe('The toast on each tab (TR-132)', () => {
+  afterEach(() => hideToast());
+
+  it('is drawn by Today and Settings while there is one, and gone after', () => {
+    showToast('Changes saved');
+    for (const screen of [Today, Settings]) expect(render(screen, 'ios', 'en').text).toContain('Changes saved');
+    hideToast();
+    for (const screen of [Today, Settings]) expect(render(screen, 'android', 'en').text).not.toContain('Changes saved');
+  });
+  it('is drawn as the canvas draws it: neutral-900, with neutral-200 text in the dark theme', () => {
+    showToast('Data deleted');
+    expect(render(Settings, 'android', 'en').html).toMatch(new RegExp(`data-bg="${neutral[900]}"[^>]*><span data-color="${neutral[200]}">Data deleted</span>`));
+    expect(render(Today, 'ios', 'en', 'light').html).toMatch(new RegExp(`data-bg="${light.surface2}"[^>]*><span data-color="${light.text}">Data deleted</span>`));
   });
 });
 

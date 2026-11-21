@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
-import { Bar, Button, Card, Eyebrow, Kicker, Title } from '@/src/ui/components';
+import { Bar, Button, Card, Eyebrow, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
@@ -132,6 +132,7 @@ export default function TodayScreen() {
           </>
         }
       />
+      <ToastHost />
     </SafeAreaView>
   );
 }

@@ -144,7 +144,7 @@
     "endsHelp": "Leave Ends empty if it's open-ended. Useful for X-day treatments.",
     "reminder": "Reminder",
     "reminderHelp": "At most one per activity, grouped into a morning summary.",
-    "created": "Activity created — it's already in your grid",
+    "created": "Activity created — it's on your grid now",
     "saved": "Changes saved",
     "errName": "Give the activity a name.",
     "errDays": "Pick at least one weekday.",
