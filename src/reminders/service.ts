@@ -1,7 +1,8 @@
 /**
- * Native side of reminders (TR-58 … TR-62, TR-110, TR-151): permissions, categories with actions, idempotent
- * scheduling from the planner, and what a tap on a reminder does. expo-notifications has no scheduled local
- * notifications on web, so every entry point here is inert there: permissions read as denied and scheduling is skipped.
+ * Native side of reminders (TR-58 … TR-62, TR-110, TR-151): permissions, categories with actions in the app's
+ * language, idempotent scheduling from the planner, and what a tap on a reminder does. expo-notifications has no
+ * scheduled local notifications on web, so every entry point here is inert there: permissions read as denied and
+ * scheduling is skipped.
  */
 import * as Notifications from 'expo-notifications';
 import { Alert, Linking, Platform, ToastAndroid } from 'react-native';
@@ -88,6 +89,22 @@ function launchResponse(): ReminderResponse | null {
   }
 }
 
+/**
+ * The buttons of an activity's reminder, and Android's channel, named in the app's language (TR-110). Registered when
+ * the app configures its notifications and again whenever the language changes: the native side keeps what it was
+ * given, so both used to stay in the language the app had started in.
+ */
+export async function registerCategories(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('reminders', { name: t('reminders.channel'), importance: Notifications.AndroidImportance.DEFAULT });
+  }
+  await Notifications.setNotificationCategoryAsync(CATEGORY, [
+    { identifier: 'done', buttonTitle: t('reminders.actionDone'), options: { opensAppToForeground: false } },
+    { identifier: 'min', buttonTitle: t('reminders.actionMin'), options: { opensAppToForeground: false } },
+  ]);
+}
+
 let configured = false;
 export async function configureNotifications(): Promise<void> {
   if (configured) return;
@@ -99,13 +116,13 @@ export async function configureNotifications(): Promise<void> {
   Notifications.addNotificationResponseReceivedListener((response) => void handleResponse(fromListener(response)));
   const launch = launchResponse();
   const handlingLaunch = launch ? handleResponse(launch) : Promise.resolve();
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('reminders', { name: t('reminders.channel'), importance: Notifications.AndroidImportance.DEFAULT });
-  }
-  await Notifications.setNotificationCategoryAsync(CATEGORY, [
-    { identifier: 'done', buttonTitle: t('reminders.actionDone'), options: { opensAppToForeground: false } },
-    { identifier: 'min', buttonTitle: t('reminders.actionMin'), options: { opensAppToForeground: false } },
-  ]);
+  let lang = appStore.getState().lang;
+  appStore.subscribe(() => {
+    if (appStore.getState().lang === lang) return;
+    lang = appStore.getState().lang;
+    void registerCategories();
+  });
+  await registerCategories();
   await handlingLaunch;
   if (Platform.OS === 'android') {
     // Native code keeps the registration, so doing it on every launch is harmless. Without it, the buttons

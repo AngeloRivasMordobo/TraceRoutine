@@ -26,6 +26,8 @@ const native = vi.hoisted(() => ({
   permissionGate: Promise.resolve(),
   dismissed: [] as string[],
   categories: [] as { id: string; titles: string[] }[],
+  /** The name Android's channel was given, each time. */
+  channels: [] as string[],
   tasks: [] as string[],
   taskFails: false,
   listeners: [] as Listener[],
@@ -62,7 +64,10 @@ vi.mock('expo-notifications', () => ({
   },
   requestPermissionsAsync: async () => ({ granted: true, canAskAgain: true }),
   setNotificationHandler: () => {},
-  setNotificationChannelAsync: async () => null,
+  setNotificationChannelAsync: async (_id: string, { name }: { name: string }) => {
+    native.channels.push(name);
+    return null;
+  },
   setNotificationCategoryAsync: async (id: string, actions: { buttonTitle: string }[]) => {
     native.categories.push({ id, titles: actions.map((a) => a.buttonTitle) });
     return null;
@@ -137,7 +142,7 @@ async function start(os: 'ios' | 'android', { loaded = true } = {}) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
-  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
+  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
   Object.assign(disk, { activities: [gym], logs: [], writes: [], gate: Promise.resolve() });
   analytics.events = [];
 });
@@ -258,6 +263,21 @@ describe('configureNotifications', () => {
     await ios.configureNotifications();
     expect(native.tasks).toEqual([]);
   });
+  for (const os of ['ios', 'android'] as const) {
+    it(`names the buttons in the language of the app, and again when it changes (${os}, TR-110)`, async () => {
+      const app = await start(os);
+      await app.configureNotifications();
+      expect(native.categories).toEqual([{ id: 'activity', titles: ['Done', 'Minimum'] }]);
+      app.appStore.setLang('es');
+      await vi.waitFor(() => expect(native.categories.at(-1)).toEqual({ id: 'activity', titles: ['Hecha', 'Mínima'] }));
+      // Android's channel, in its notification settings, follows too.
+      expect(native.channels).toEqual(os === 'android' ? ['Reminders', 'Recordatorios'] : []);
+      app.appStore.setThemeMode('light'); // any other change registers nothing
+      app.appStore.setLang('es');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(native.categories).toHaveLength(2);
+    });
+  }
   it('logs a tap from the listener', async () => {
     const app = await start('ios');
     await app.configureNotifications();
