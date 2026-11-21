@@ -27,10 +27,17 @@ import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
 /**
- * The route params of the screen rendered (`useLocalSearchParams`), where the screens navigated to, and the options the
- * tab bar was given.
+ * The route params of the screen rendered (`useLocalSearchParams`), the params a link brings it while it is open
+ * (`relinked`), where the screens navigated to, and the options the tab bar was given.
  */
-const route = vi.hoisted(() => ({ params: {} as Record<string, string>, navigated: [] as unknown[], pushed: [] as unknown[], tabs: {} as Record<string, unknown> }));
+const route = vi.hoisted(() => ({
+  params: {} as Record<string, string>,
+  relinked: null as Record<string, string> | null,
+  navigated: [] as unknown[],
+  pushed: [] as unknown[],
+  replaced: [] as unknown[],
+  tabs: {} as Record<string, unknown>,
+}));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
 vi.mock('react-native-svg', async () => (await import('../test/nativeStubs')).svgStub);
@@ -42,20 +49,36 @@ vi.mock('react-native-safe-area-context', async () => ({
 }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' }, platform: { ios: {} } } }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
-vi.mock('expo-router', () => ({
-  useLocalSearchParams: () => route.params,
-  useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: (href: unknown) => { route.pushed.push(href); }, navigate: (href: unknown) => { route.navigated.push(href); } }),
-  useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
-  Link: ({ children }: { children?: unknown }) => children,
-  // The tab bar keeps the options it is given; a tab draws only the button it brings (the "+").
-  Tabs: Object.assign(
-    ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
-      route.tabs = screenOptions ?? {};
-      return children;
+vi.mock('expo-router', async () => {
+  const { useState } = await import('react');
+  return {
+    // A link that comes while the screen is open (`route.relinked`) leaves it open and swaps its params, as expo-router
+    // does for the route on top. The hook sets its own state as the screen draws, so React draws that screen again at
+    // once, its state kept, and this time with the link's params.
+    useLocalSearchParams: () => {
+      const [relinked, setRelinked] = useState(false);
+      if (route.relinked && !relinked) setRelinked(true);
+      return relinked && route.relinked ? route.relinked : route.params;
     },
-    { Screen: ({ options }: { options?: { tabBarButton?: () => unknown } }) => options?.tabBarButton?.() ?? null },
-  ),
-}));
+    useRouter: () => ({
+      canGoBack: () => true,
+      back: () => {},
+      replace: (href: unknown) => { route.replaced.push(href); },
+      push: (href: unknown) => { route.pushed.push(href); },
+      navigate: (href: unknown) => { route.navigated.push(href); },
+    }),
+    useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
+    Link: ({ children }: { children?: unknown }) => children,
+    // The tab bar keeps the options it is given; a tab draws only the button it brings (the "+").
+    Tabs: Object.assign(
+      ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
+        route.tabs = screenOptions ?? {};
+        return children;
+      },
+      { Screen: ({ options }: { options?: { tabBarButton?: () => unknown } }) => options?.tabBarButton?.() ?? null },
+    ),
+  };
+});
 vi.mock('../ui/icons', () => ({
   ActivityIcon: () => null,
   UIIcon: () => null,
@@ -137,8 +160,10 @@ beforeAll(async () => {
 afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
+  route.relinked = null;
   route.navigated = [];
   route.pushed = [];
+  route.replaced = [];
   route.tabs = {};
   notifications.granted = false;
   notifications.asked = 0;
@@ -473,6 +498,48 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
     expect(currentToast()).toBeNull();
     expect(haptics.played).toEqual([]);
     expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
+  });
+});
+
+describe('A link that comes while the editor is open (TR-144)', () => {
+  // traceroutine://new over an open editor reaches this same screen, which expo-router keeps with the link's params:
+  // none. The editor stays the one it opened as, so an edit never becomes a create that takes the edited activity's
+  // id, and its history with it.
+  const events: string[] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event) => { events.push(event); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  afterEach(() => {
+    hideToast();
+    events.length = 0;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`keeps an edit an edit, with Save, Archive and Delete, and saves it as one (${os})`, async () => {
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('gym', appStore.getState().today), name: 'Gym' });
+      route.params = { id: 'gym' };
+      route.relinked = {}; // traceroutine://new
+      const { text } = render(Editor, os, 'en');
+      expect(text).toContain(t('editor.editTitle', undefined, 'en'));
+      expect(text).not.toContain(t('editor.newTitle', undefined, 'en'));
+      for (const key of ['editor.save', 'editor.archive', 'editor.delete']) expect(pressables.some((p) => p.label === t(key, undefined, 'en')), key).toBe(true);
+      press(t('editor.save', undefined, 'en'));
+      await settle();
+      expect(currentToast()).toBe(t('editor.saved', undefined, 'en'));
+      expect(events).not.toContain('create_activity');
+      expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Gym']);
+    });
+  }
+  it("keeps the first activity's editor leading to Month once it is created", async () => {
+    notifications.granted = true;
+    route.params = { first: '1', name: 'Read' };
+    route.relinked = {}; // traceroutine://new
+    render(Editor, 'android', 'en');
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
+    expect(route.replaced).toEqual(['/(tabs)/month']);
   });
 });
 
