@@ -4,12 +4,32 @@
  * `pressed`, `hovered` and `focused`. The control's own handlers, passed in, still run.
  */
 import { useState } from 'react';
-import type { PressableProps } from 'react-native';
+import { Platform, type PressableProps } from 'react-native';
 import type { InteractionState } from './tokens';
 
 type Handlers = Pick<PressableProps, 'onPressIn' | 'onPressOut' | 'onHoverIn' | 'onHoverOut' | 'onFocus' | 'onBlur'>;
 
+/**
+ * Nocturne rings keyboard focus only (`:focus-visible`). On a phone a touch never gives a control focus, so focus there
+ * comes from a keyboard; in a browser a click does too, so there the last input decides, as `:focus-visible` does.
+ */
+let fromKeyboard = true;
+let watching = false;
+function watchInput(): void {
+  if (watching || Platform.OS !== 'web' || typeof document === 'undefined') return;
+  watching = true;
+  document.addEventListener('keydown', () => { fromKeyboard = true; }, true);
+  for (const pointer of ['mousedown', 'pointerdown', 'touchstart']) document.addEventListener(pointer, () => { fromKeyboard = false; }, true);
+}
+
+/** Whether a control that gains focus now gains it from the keyboard, and so shows the focus ring. */
+export function focusFromKeyboard(): boolean {
+  watchInput();
+  return fromKeyboard;
+}
+
 export function usePressState(own: Handlers = {}): Required<InteractionState> & { handlers: Handlers } {
+  watchInput();
   const [state, setState] = useState({ pressed: false, hovered: false, focused: false });
   const set = (key: keyof typeof state, on: boolean) => setState((s) => (s[key] === on ? s : { ...s, [key]: on }));
   return {
@@ -19,7 +39,7 @@ export function usePressState(own: Handlers = {}): Required<InteractionState> & 
       onPressOut: (e) => { set('pressed', false); own.onPressOut?.(e); },
       onHoverIn: (e) => { set('hovered', true); own.onHoverIn?.(e); },
       onHoverOut: (e) => { set('hovered', false); own.onHoverOut?.(e); },
-      onFocus: (e) => { set('focused', true); own.onFocus?.(e); },
+      onFocus: (e) => { if (focusFromKeyboard()) set('focused', true); own.onFocus?.(e); },
       onBlur: (e) => { set('focused', false); own.onBlur?.(e); },
     },
   };
