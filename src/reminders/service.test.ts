@@ -1,8 +1,8 @@
 /**
  * Done and Minimum on a reminder (TR-151, TR-110): they log the day without opening the app, once, whichever way
  * the tap arrives (the listener, the response that launched the app, Android's background task), and the day's
- * reminder for that activity is planned no more. Only the native modules are replaced: the store, the planner and the
- * texts are the app's own.
+ * reminder for that activity is planned no more. A tap on the body asks for Today (TR-152). Only the native modules
+ * are replaced: the store, the planner and the texts are the app's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Activity, LogState } from '../engine';
@@ -126,8 +126,9 @@ async function start(os: 'ios' | 'android', { loaded = true } = {}) {
   const store = await import('../store/appStore');
   const service = await import('./service');
   const responses = await import('./responses');
+  const openRequest = await import('./openRequest');
   if (loaded) await store.bootstrapStore(false, os);
-  return { ...store, ...service, ...responses, toasts: rn.toasts };
+  return { ...store, ...service, ...responses, ...openRequest, toasts: rn.toasts };
 }
 
 beforeEach(() => {
@@ -280,10 +281,32 @@ describe('configureNotifications', () => {
     expect(app.toasts).toEqual([]);
     expect(native.cleared).toBe(1);
   });
+  for (const os of ['ios', 'android'] as const) {
+    it(`asks for Today, pointing out the activity, for the tap on the body that launched the app (${os}, TR-152)`, async () => {
+      native.launch = tap(DEFAULT);
+      const app = await start(os);
+      await app.configureNotifications();
+      expect(app.peekOpenRequest()).toEqual({ focus: 'gym' });
+      expect(disk.writes).toEqual([]);
+      expect(native.cleared).toBe(1);
+    });
+  }
+  it('asks for Today for a tap on the body while the app runs, once however often it arrives (TR-152)', async () => {
+    const app = await start('android');
+    await app.configureNotifications();
+    let asked = 0;
+    app.subscribeOpenRequest(() => (asked += app.peekOpenRequest() ? 1 : 0));
+    native.listeners.forEach((listener) => listener(tap(DEFAULT)));
+    native.listeners.forEach((listener) => listener(tap(DEFAULT)));
+    expect(app.takeOpenRequest()).toEqual({ focus: 'gym' });
+    expect(asked).toBe(1);
+    expect(disk.writes).toEqual([]);
+    expect(native.dismissed).toEqual([]);
+  });
   it('takes no launch tap when the native side has none', async () => {
-    native.launch = tap(DEFAULT);
     const app = await start('ios');
     await app.configureNotifications();
+    expect(app.peekOpenRequest()).toBeNull();
     expect(disk.writes).toEqual([]);
   });
 });

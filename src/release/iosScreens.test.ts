@@ -41,7 +41,7 @@ vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' 
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
   useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: (href: unknown) => { route.pushed.push(href); }, navigate: (href: unknown) => { route.navigated.push(href); } }),
-  useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {} }),
+  useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
   Link: ({ children }: { children?: unknown }) => children,
 }));
 vi.mock('../ui/icons', () => ({
@@ -719,6 +719,37 @@ describe("Today's check", () => {
     expect(stateOf()).toBeNull();
     expect(haptics.played).toEqual([]);
     expect(sequence).not.toHaveBeenCalled();
+  });
+});
+
+describe('Today opened from a reminder (TR-152)', () => {
+  // A tap on a reminder's body opens Today with `focus`: that row takes the canvas's chosen look in its own colour
+  // (the whole colour on the border, 12 % of it on the ground) for 2.5 s. Two rows of the same colour, one pointed out.
+  const today = () => appStore.getState().today;
+  beforeAll(() => {
+    appStore.upsertActivity({ ...newDraft('yoga', today()), name: 'Yoga', color: 'teal', freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('swim', today()), name: 'Swim', color: 'teal', freq: { type: 'daily' } });
+  });
+  afterAll(() => {
+    appStore.deleteActivity('yoga');
+    appStore.deleteActivity('swim');
+  });
+
+  for (const mode of ['dark', 'light'] as const) {
+    it(`rings the row of the reminder's activity, and no other (${mode})`, () => {
+      const th = mode === 'dark' ? dark : light;
+      const ring = `data-bg="${mix(th.bg, activityColors.teal, 0.12)}"`;
+      expect(render(Today, 'ios', 'en', mode).html).not.toContain(ring);
+      route.params = { focus: 'swim' };
+      const { html } = render(Today, 'android', 'en', mode);
+      expect(html.split(ring)).toHaveLength(2);
+      expect(html.slice(html.indexOf(ring)).match(/aria-label="(\w+): mark as done"/)?.[1]).toBe('Swim');
+      expect(html.split(`data-bg="${th.bg}"`).length).toBeGreaterThan(1); // Yoga's row keeps its ground
+    });
+  }
+  it('rings nothing for an activity that is not due today', () => {
+    route.params = { focus: 'later' };
+    expect(render(Today, 'ios', 'en').html).not.toContain(`data-bg="${mix(dark.bg, activityColors.teal, 0.12)}"`);
   });
 });
 

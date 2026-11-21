@@ -1,10 +1,13 @@
 /**
- * What a tap on a reminder asks for (TR-110, TR-151), whichever way it reaches the app: the listener and the response
+ * What a tap on a reminder asks for (TR-110, TR-151, TR-152), whichever way it reaches the app: the listener and the response
  * that launched the app (expo-notifications' `NotificationResponse`), or, on Android with the app closed or in the
  * background, the payload of the background task (src/reminders/backgroundTask.android.ts). Pure TypeScript with no
  * expo import, so Vitest can test it.
  */
 import type { DateKey } from '../engine';
+
+/** A tap on the notification itself rather than on one of its buttons (expo-notifications' DEFAULT_ACTION_IDENTIFIER). */
+export const DEFAULT_ACTION = 'expo.modules.notifications.actions.DEFAULT';
 
 /** What src/reminders/service.ts puts in a notification's data when it schedules one. */
 export interface ReminderData {
@@ -17,13 +20,16 @@ export interface ReminderData {
 export interface ReminderResponse {
   /** The planner's id: `act:<activity>:<date>` or `sum:<date>` (src/reminders/planner.ts). */
   identifier: string;
-  /** The button's identifier ('done', 'min'), or expo-notifications' default action for a tap on the body. */
+  /** The button's identifier ('done', 'min'), or DEFAULT_ACTION for a tap on the body. */
   actionIdentifier: string;
   data: ReminderData;
 }
 
-/** Done or Minimum: the day to log, without opening the app. */
-export type ResponseIntent = { kind: 'log'; activityId: string; date: DateKey; state: 'done' | 'min' };
+export type ResponseIntent =
+  /** Done or Minimum: the day to log, without opening the app. */
+  | { kind: 'log'; activityId: string; date: DateKey; state: 'done' | 'min' }
+  /** A tap on the body: Today, pointing out the activity (src/reminders/openRequest.ts). */
+  | { kind: 'open'; focus: string | null };
 
 /** The parts of expo-notifications' `NotificationResponse` the app reads, typed here so this file needs no expo import. */
 export interface NotificationResponseLike {
@@ -79,8 +85,12 @@ export function fromTaskPayload(payload: unknown): ReminderResponse | null {
   return { identifier: request.identifier, actionIdentifier: payload.actionIdentifier, data: readData(data, request.identifier) };
 }
 
-/** What the tap asks for: Done or Minimum on an activity's reminder logs that day; anything else, nothing. */
+/**
+ * What the tap asks for: Done or Minimum on an activity's reminder logs that day, and a tap on its body opens Today
+ * pointing the activity out. Anything else asks for nothing.
+ */
 export function responseIntent({ actionIdentifier: action, data }: ReminderResponse): ResponseIntent | null {
   if ((action === 'done' || action === 'min') && data.activityId && data.date) return { kind: 'log', activityId: data.activityId, date: data.date, state: action };
+  if (action === DEFAULT_ACTION && data.activityId) return { kind: 'open', focus: data.activityId };
   return null;
 }

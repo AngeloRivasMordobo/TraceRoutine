@@ -1,14 +1,15 @@
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import 'react-native-reanimated';
 import { initPostHog } from '@/src/analytics/posthog';
 import { initSentry, wrapRoot } from '@/src/analytics/sentry';
 import { watchStoreForAnalytics } from '@/src/analytics/watch';
+import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
 import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
@@ -55,9 +56,27 @@ function RootLayout() {
   );
 }
 
+/**
+ * A reminder tapped on its body opens Today, pointing its activity out (TR-152). The request waits in
+ * src/reminders/openRequest.ts until the navigator is up; it is taken then, and Today opens only if the tabs are on
+ * top. With the editor or the first activity open it is dropped, so a draft is never lost.
+ */
+function useTodayFromReminders(onboarded: boolean) {
+  const request = useSyncExternalStore(subscribeOpenRequest, peekOpenRequest, peekOpenRequest);
+  const ready = !!useRootNavigationState()?.key;
+  const [top] = useSegments();
+  const router = useRouter();
+  useEffect(() => {
+    if (!request || !ready || !top) return;
+    takeOpenRequest();
+    if (onboarded && top === '(tabs)') router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
+  }, [request, ready, onboarded, top, router]);
+}
+
 function RootStack() {
   const onboarded = useAppStore((s) => s.onboarded);
   const th = useTheme();
+  useTodayFromReminders(onboarded);
   return (
     <>
       <StatusBar style={th.name === 'dark' ? 'light' : 'dark'} />

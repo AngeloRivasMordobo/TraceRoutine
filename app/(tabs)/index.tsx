@@ -1,6 +1,6 @@
-import { Link, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { track } from '@/src/analytics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
@@ -28,6 +28,8 @@ const CHECK_TARGET = 48;
 const SKIPPED = 0.55;
 /** What a tap on the check does, as a screen reader says it in each state (TR-40). */
 const CHECK_LABEL = { done: 'today.undo', min: 'today.minToDone', skip: 'today.undoSkip', none: 'today.markDone' } as const;
+/** How long a row a tapped reminder points out stays ringed (TR-152). */
+const HIGHLIGHT_MS = 2500;
 
 /**
  * Today (TR-39 … TR-47), laid out as the design canvas's "Lista" default: a large
@@ -47,6 +49,22 @@ export default function TodayScreen() {
     () => dueToday(activities, today, L),
     [activities, today, L],
   );
+  // A reminder tapped on its body opens Today with `focus` (TR-152): its row scrolls into view and is ringed in its
+  // colour for 2.5 s, then the param goes, so the next tap points it out again. Not due today: no row, no ring.
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  // This screen's own route: the router's setParams would change whichever tab is in front by then.
+  const navigation = useNavigation<{ setParams: (params: { focus?: string }) => void }>();
+  const listRef = useRef<FlatList<Activity>>(null);
+  const reduceMotion = useReduceMotion();
+  const focusIndex = focus ? due.findIndex((a) => a.id === focus) : -1;
+  useEffect(() => {
+    if (!focus) return;
+    const timer = setTimeout(() => navigation.setParams({ focus: undefined }), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [focus, navigation]);
+  useEffect(() => {
+    if (focusIndex >= 0) listRef.current?.scrollToIndex({ index: focusIndex, viewPosition: 0.3, animated: !reduceMotion });
+  }, [focus, focusIndex, reduceMotion]);
   const doneCount = due.filter((a) => isHit(L(a.id, today))).length;
   /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
   const hasActive = activities.some((a) => !a.archived);
@@ -67,8 +85,11 @@ export default function TodayScreen() {
           decimal pad, and nothing was saved until a second tap. "handled" lets the sheet's buttons answer
           the first tap; a tap on nothing in particular still closes the keyboard. */}
       <FlatList
+        ref={listRef}
         data={due}
         keyExtractor={(a) => a.id}
+        // The rows are not measured until drawn: far down a long list, jump near the row and let the list settle.
+        onScrollToIndexFailed={({ index, averageItemLength }) => listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: !reduceMotion })}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         ListHeaderComponent={
@@ -104,7 +125,7 @@ export default function TodayScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) => <ActivityRow a={item} today={today} />}
+        renderItem={({ item }) => <ActivityRow a={item} today={today} highlighted={item.id === focus} />}
         ListFooterComponent={
           <>
             {due.length > 0 && !hintDismissed && (
@@ -162,7 +183,7 @@ function skippedSubtitle(a: Activity, today: string, L: LogLookup): string {
   return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : t('today.skippedUndo');
 }
 
-function ActivityRow({ a, today }: { a: Activity; today: string }) {
+function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; highlighted: boolean }) {
   const th = useTheme();
   const router = useRouter();
   const L = useLogLookup();
@@ -224,8 +245,11 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
             styles.row,
             // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole,
             // which let "SKIP" show through; now its ground is the faded colour, still opaque, and only
-            // its contents fade.
-            { borderColor: hit ? rgba(color, 0.4) : th.surface2, backgroundColor: hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg },
+            // its contents fade. The row a tapped reminder points out (TR-152) takes the canvas's chosen
+            // look in its own colour: the whole colour on the border, 12 % of it on the ground.
+            highlighted
+              ? { borderColor: color, backgroundColor: mix(th.bg, color, 0.12) }
+              : { borderColor: hit ? rgba(color, 0.4) : th.surface2, backgroundColor: hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg },
           ]}>
           <Pressable
             testID={`check-${a.id}`}

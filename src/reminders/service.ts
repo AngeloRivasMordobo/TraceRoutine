@@ -9,6 +9,7 @@ import { track } from '../analytics';
 import { todayKey } from '../engine';
 import { t } from '../i18n';
 import { appStore, logLookup } from '../store/appStore';
+import { requestToday } from './openRequest';
 import { fireDate, planReminders } from './planner';
 import { prePromptButtons } from './prePrompt';
 import { fromListener, responseIntent, type ReminderResponse } from './responses';
@@ -125,8 +126,9 @@ export async function configureNotifications(): Promise<void> {
 const handledResponses = new Set<string>();
 
 /**
- * What a tap on a reminder does, however it reached the app (src/reminders/responses.ts). Resolves once it is all
- * done: on Android the background task's run ends when it does.
+ * What a tap on a reminder does, however it reached the app (src/reminders/responses.ts): a button logs, a tap on the
+ * body asks for Today (TR-152), at once, so the request is waiting before the tabs first draw. Resolves once it is
+ * all done: on Android the background task's run ends when it does.
  */
 export async function handleResponse(r: ReminderResponse | null): Promise<void> {
   const intent = r && responseIntent(r);
@@ -134,7 +136,8 @@ export async function handleResponse(r: ReminderResponse | null): Promise<void> 
   const key = `${r.identifier}|${r.actionIdentifier}`;
   if (handledResponses.has(key)) return;
   handledResponses.add(key);
-  if (intent.kind === 'log') await logFromNotification(r);
+  if (intent.kind === 'open') requestToday(intent.focus);
+  else await logFromNotification(r);
 }
 
 /**

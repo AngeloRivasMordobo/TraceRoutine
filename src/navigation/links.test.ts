@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../../app/+native-intent';
+import { requestToday, takeOpenRequest } from '../reminders/openRequest';
 import { ALIASES, isTab, noteLaunch, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -78,6 +79,12 @@ describe('the tab the app reopens on (TR-146)', () => {
       noteLaunch(url);
       expect(tabToRestore('stats'), url).toBeNull();
     }
+  });
+  it('gives way to a tapped reminder that asks for Today, while it waits (TR-152)', () => {
+    requestToday('gym');
+    expect(tabToRestore('settings')).toBeNull();
+    takeOpenRequest();
+    expect(tabToRestore('settings')).toBe('settings');
   });
   it("takes no development build's own URL, and no URL at all, for a link", () => {
     for (const url of [

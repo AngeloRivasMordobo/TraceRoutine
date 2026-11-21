@@ -3,6 +3,7 @@
  * reopens on (TR-146). Pure TypeScript, no React Native: `app/+native-intent.tsx` applies it to every URL that
  * opens the app, the tabs layout restores the tab with it, and Vitest tests it.
  */
+import { peekOpenRequest } from '../reminders/openRequest';
 
 /** traceroutine://<path><query or fragment>, the scheme in any case, with two slashes or three. */
 const APP_LINK = /^traceroutine:\/\/([^?#]*)([\s\S]*)$/i;
@@ -49,7 +50,10 @@ export function noteLaunch(url: string): void {
   openedByLink = first !== '' && first !== 'expo-development-client';
 }
 
-/** The tab to reopen on: the one the app was left on, unless a launch link chose the screen; none for Today, where the tabs open. */
+/**
+ * The tab to reopen on: the one the app was left on, unless a launch link chose the screen, or a tapped reminder that
+ * asks for Today is waiting (TR-152, src/reminders/openRequest.ts); none for Today, where the tabs open.
+ */
 export function tabToRestore(saved: TabKey): Exclude<TabKey, 'index'> | null {
-  return openedByLink || saved === 'index' ? null : saved;
+  return openedByLink || peekOpenRequest() || saved === 'index' ? null : saved;
 }

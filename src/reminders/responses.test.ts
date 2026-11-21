@@ -1,9 +1,9 @@
 /**
- * What a tap on a reminder asks for (TR-110, TR-151), from the listener and from Android's background task, whose
- * payload carries the data as a JSON string.
+ * What a tap on a reminder asks for (TR-110, TR-151, TR-152), from the listener and from Android's background task,
+ * whose payload carries the data as a JSON string.
  */
 import { describe, expect, it } from 'vitest';
-import { fromListener, fromTaskPayload, responseIntent, type ReminderResponse } from './responses';
+import { DEFAULT_ACTION, fromListener, fromTaskPayload, responseIntent, type ReminderResponse } from './responses';
 
 const DAY = '2026-11-21';
 const DEFAULT = 'expo.modules.notifications.actions.DEFAULT';
@@ -48,6 +48,11 @@ describe('what a tap on a reminder asks for', () => {
   it('logs the day as done or as the minimum, from their buttons', () => {
     expect(responseIntent(tap('done', { activityId: 'gym', date: DAY }))).toEqual({ kind: 'log', activityId: 'gym', date: DAY, state: 'done' });
     expect(responseIntent(tap('min', { activityId: 'gym', date: DAY }))).toEqual({ kind: 'log', activityId: 'gym', date: DAY, state: 'min' });
+  });
+  it("opens Today pointing out the activity, from a tap on the body of its reminder (TR-152)", () => {
+    expect(DEFAULT_ACTION).toBe(DEFAULT); // expo-notifications' DEFAULT_ACTION_IDENTIFIER
+    expect(responseIntent(tap(DEFAULT, { activityId: 'gym', date: DAY }))).toEqual({ kind: 'open', focus: 'gym' });
+    expect(responseIntent(fromTaskPayload(taskPayload(DEFAULT, `act:gym:${DAY}`, {}))!)).toEqual({ kind: 'open', focus: 'gym' });
   });
   it('logs nothing without the activity and its day, or from a button the app does not have', () => {
     expect(responseIntent(tap('done', { summary: true, date: DAY }))).toBeNull();
