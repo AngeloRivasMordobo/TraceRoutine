@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, type Activity, type LogLookup, type LogState } from '../engine';
-import { bestMonth, monthStats, weekdayPattern, weeklyTrend } from './statsModel';
+import { addDays, type Activity, type Log, type LogLookup, type LogState } from '../engine';
+import { bestMonth, lastValue, monthStats, weekdayPattern, weeklyTrend } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -56,5 +56,29 @@ describe('stats model', () => {
     expect(t.last).toBe(100);
     expect(t.first).not.toBeNull();
     expect(t.bestWeek).not.toBeNull();
+  });
+});
+
+describe('the last value, suggested in the log sheet (TR-44)', () => {
+  const log = (date: string, state: LogState, value?: number | null, activityId = 'run'): Log => ({ activityId, date, state, value });
+  const history = [
+    log(T(-5), 'done', 5),
+    log(T(-3), 'min', 0),
+    log(T(-2), 'done', null), // done with "No value"
+    log(T(-1), 'skip', 9),
+    log(T(-1), 'done', 99, 'swim'),
+    log(T(0), 'done', 7),
+  ];
+  it('is the latest done or minimum value before the day, and 0 is a value', () => {
+    expect(lastValue(history, 'run', TODAY)).toBe(0);
+    expect(lastValue(history, 'run', T(-3))).toBe(5);
+    expect(lastValue(history, 'run', T(1))).toBe(7);
+  });
+  it('passes over logs without a value, skips and other activities, in any order', () => {
+    expect(lastValue([...history].reverse(), 'run', TODAY)).toBe(0);
+    expect(lastValue([log(T(-2), 'done'), log(T(-1), 'skip', 3)], 'run', TODAY)).toBeNull();
+    expect(lastValue(history, 'swim', TODAY)).toBe(99);
+    expect(lastValue(history, 'run', T(-5))).toBeNull();
+    expect(lastValue([], 'run', TODAY)).toBeNull();
   });
 });

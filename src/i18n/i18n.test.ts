@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyPreset, defaultRule } from '../engine/presets';
-import { detectLang, formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, interpolate, langFromLocales, localizedCycleSteps, missingKeys, resolveLang, t, tCount } from './index';
+import { detectLang, formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, interpolate, langFromLocales, localizedCycleSteps, missingKeys, resolveLang, t, tCount } from './index';
 
 describe('i18n dictionaries', () => {
   it('has no missing keys in either language', () => {
@@ -104,5 +104,16 @@ describe('freqLabel', () => {
     expect(freqLabel({ type: 'perWeek', times: 1 }, 'es')).toBe('1 vez por semana');
     const es = applyPreset(defaultRule(), 'pushPullLegs', { cycleSteps: localizedCycleSteps('es') });
     expect(freqLabel(es, 'es')).toBe('Ciclo: Empuje › Jalón › Pierna › descanso');
+  });
+});
+
+describe('numbers', () => {
+  it('writes a logged value with at most one decimal, with a decimal comma in Spanish (TR-44)', () => {
+    expect(formatNumber(2.5, 'es')).toBe('2,5');
+    expect(formatNumber(2.5, 'en')).toBe('2.5');
+    expect(formatNumber(23.333, 'en')).toBe('23.3');
+    expect(formatNumber(12, 'es')).toBe('12');
+    expect(formatNumber(0, 'en')).toBe('0');
+    expect(t('today.lastValue', { value: `${formatNumber(12.5, 'es')} km` }, 'es')).toBe('La última vez: 12,5 km');
   });
 });

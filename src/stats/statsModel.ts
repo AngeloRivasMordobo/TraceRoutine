@@ -2,7 +2,7 @@
  * Pure statistics (TR-55 … TR-57): month consistency, best month, weekday pattern, 12-week trend.
  * Every number comes from the engine's definition of expected/hit, so Stats and the grid always agree.
  */
-import { addDays, aggregate, consistency, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type LogLookup } from '../engine';
+import { addDays, aggregate, consistency, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
@@ -88,4 +88,17 @@ export function weeklyTrend(activities: Activity[], today: DateKey, L: LogLookup
   const enough = withData.length >= MIN_WEEKS_FOR_TREND;
   const best = withData.reduce<WeekPoint | null>((acc, p) => (!acc || (p.pct ?? 0) > (acc.pct ?? 0) ? p : acc), null);
   return { points, enough, first: withData[0]?.pct ?? null, last: withData[withData.length - 1]?.pct ?? null, bestWeek: best?.weekStart ?? null };
+}
+
+/**
+ * The value of the latest done or minimum log before `date` that has one: the log sheet's "Last time" suggestion
+ * (TR-44). A 0 is a value; a log without one (done with "No value", a skip) is passed over.
+ */
+export function lastValue(logs: Iterable<Log>, activityId: string, date: DateKey): number | null {
+  let last: Log | null = null;
+  for (const l of logs) {
+    if (l.activityId !== activityId || !isHit(l.state) || typeof l.value !== 'number' || !Number.isFinite(l.value)) continue;
+    if (isBefore(l.date, date) && (!last || isBefore(last.date, l.date))) last = l;
+  }
+  return last?.value ?? null;
 }

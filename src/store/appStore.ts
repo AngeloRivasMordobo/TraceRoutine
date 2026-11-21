@@ -3,7 +3,7 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import type { ThemeMode } from '../ui/theme';
@@ -141,6 +141,17 @@ export const appStore = {
     else delete logs[key];
     emit({ logs });
     void persister.setLog(activityId, date, next, next ? logs[key] : {});
+  },
+  /**
+   * The Month grid's tap (TR-51): the day's next state in done → minimum → skipped → empty, which it returns. A
+   * value the day had stays while it is done or the minimum (TR-44): the first tap used to erase it. A skip has no
+   * value. The note stays until the day is emptied (see `setLog`).
+   */
+  cycleLog(activityId: string, date: DateKey): LogState | null {
+    const prev = state.logs[logKey(activityId, date)];
+    const next = nextLogState(prev?.state ?? null);
+    appStore.setLog(activityId, date, next, isHit(next) && prev?.value != null ? { value: prev.value } : {});
+    return next;
   },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);

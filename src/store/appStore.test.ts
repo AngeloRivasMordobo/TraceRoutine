@@ -248,3 +248,31 @@ describe("a day's note (TR-121)", () => {
     ]);
   });
 });
+
+describe('a tap on a Month cell (TR-44, TR-51)', () => {
+  const day = '2026-10-05';
+  const log = () => appStore.getState().logs[`run|${day}`];
+  beforeEach(async () => {
+    device.saved = {};
+    await bootstrapStore(false);
+    appStore.setLog('run', day, null);
+  });
+
+  it('cycles done → minimum → skipped → empty, keeping the value while the day is done or the minimum', () => {
+    appStore.setLog('run', day, 'done', { value: 12, note: 'Hills' });
+    expect(appStore.cycleLog('run', day)).toBe('min');
+    expect(log()).toMatchObject({ state: 'min', value: 12, note: 'Hills' });
+    expect(appStore.cycleLog('run', day)).toBe('skip');
+    expect(log().value).toBeUndefined();
+    expect(log().note).toBe('Hills');
+    expect(appStore.cycleLog('run', day)).toBeNull();
+    expect(log()).toBeUndefined();
+    expect(appStore.cycleLog('run', day)).toBe('done');
+    expect(log()).toEqual({ activityId: 'run', date: day, state: 'done' });
+  });
+  it('keeps a value of 0, which is not "no value"', () => {
+    appStore.setLog('run', day, 'done', { value: 0 });
+    appStore.cycleLog('run', day);
+    expect(log()).toMatchObject({ state: 'min', value: 0 });
+  });
+});

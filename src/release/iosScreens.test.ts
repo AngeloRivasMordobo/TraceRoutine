@@ -526,6 +526,17 @@ describe('The "How much?" sheet', () => {
     expect(text).toContain(`${t('today.valueHelp', undefined, 'en')} · km`);
     expect(html).toContain('data-placeholder="km"');
   });
+  it('offers the value of the last time, written the way the language writes numbers (TR-44)', () => {
+    const today = appStore.getState().today;
+    expect(render(sheet('amount', 'km'), 'ios', 'en').text).not.toContain('Last time');
+    appStore.setLog('x', addDays(today, -3), 'done', { value: 12.5 });
+    appStore.setLog('x', addDays(today, -1), 'done'); // logged since with "No value": the suggestion stays
+    expect(render(sheet('amount', 'km'), 'ios', 'es').text).toContain('La última vez: 12,5 km');
+    expect(render(sheet('amount', 'km'), 'android', 'en').text).toContain('Last time: 12.5 km');
+    expect(render(sheet('minutes', null), 'ios', 'en').text).toContain('Last time: 12.5 min +5 +10 +15 +30');
+    appStore.setLog('x', addDays(today, -3), null);
+    appStore.setLog('x', addDays(today, -1), null);
+  });
 });
 
 describe('The sheets Today opens from a row', () => {

@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { track } from '../../analytics';
-import { nextLogState, type Activity, type CellState, type DateKey } from '../../engine';
+import type { Activity, CellState, DateKey } from '../../engine';
 import { formatShortDate, freqLabel, t } from '../../i18n';
 import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
 import { Cell } from '../Cell';
@@ -37,10 +37,10 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const [sheet, setSheet] = useState<{ activity: Activity; date: DateKey } | null>(null);
 
   const onCell = useCallback((a: Activity, date: DateKey) => {
-    const next = nextLogState(L(a.id, date));
-    appStore.setLog(a.id, date, next);
+    // The store's cycle keeps a logged value through done and the minimum (TR-44).
+    const next = appStore.cycleLog(a.id, date);
     if (date !== today) track('edit_past', { state: next ?? 'empty' });
-  }, [L, today]);
+  }, [today]);
 
   // Fit the month across the width the phone actually has, keeping the design's gaps.
   const n = grid.days.length;

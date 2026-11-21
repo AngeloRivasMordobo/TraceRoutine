@@ -56,6 +56,7 @@
     "valueHelp": "Optional. The check is what matters.",
     "minutesUnit": "min",
     "noValue": "No value",
+    "lastValue": "Last time: {value}",
     "confirm": "Done",
     "hintClose": "Close hint",
     "skippedUndo": "tap the circle to undo",

@@ -2,12 +2,13 @@
  * Bottom sheet to edit one log (TR-42 skip with reason, TR-44 value, TR-51 full edit, TR-121 note).
  * mode: 'skip' → reasons only · 'value' → number only · 'full' → state + value + reason + note.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Activity, DateKey, LogState } from '../engine';
-import { formatShortDate, t } from '../i18n';
+import { formatNumber, formatShortDate, t } from '../i18n';
 import { track } from '../analytics';
-import { appStore, useLog } from '../store/appStore';
+import { lastValue } from '../stats/statsModel';
+import { appStore, useAppStore, useLog } from '../store/appStore';
 import { Button } from './components';
 import { Chip, Help, Input, Sheet } from './controls';
 import { useTheme } from './theme';
@@ -36,6 +37,9 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   // "Minutes" has no unit of its own (Activity.unit belongs to "An amount"), so the field said nothing
   // about what the number was. It now reads "min", as an amount reads its unit.
   const unit = activity.record === 'minutes' ? t('today.minutesUnit') : activity.unit;
+  // The value of the last time before this day, offered as one tap (TR-44). Only an activity with a value reads it.
+  const logs = useAppStore((s) => s.logs);
+  const last = useMemo(() => (hasValue ? lastValue(Object.values(logs), activity.id, date) : null), [hasValue, logs, activity.id, date]);
   const confirm = () => {
     const n = value.trim() === '' ? null : Number(value.replace(',', '.'));
     // The words on screen become the day's note, and a blank field means no note. With no field on screen (the
@@ -70,9 +74,11 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
             style={[{ marginTop: space[3] }]}
             accessibilityLabel={t('month.value')}
           />
-          {activity.record === 'minutes' && (
+          {(last != null || activity.record === 'minutes') && (
             <View style={[styles.row, { marginTop: space[3] }]}>
-              {[5, 10, 15, 30].map((n) => <Chip key={n} label={`+${n}`} onPress={() => setValue(String((Number(value) || 0) + n))} />)}
+              {last != null && <Chip label={t('today.lastValue', { value: `${formatNumber(last)}${unit ? ` ${unit}` : ''}` })} onPress={() => setValue(String(last))} />}
+              {/* A Spanish keypad types "2,5": add to that number, not to nothing. */}
+              {activity.record === 'minutes' && [5, 10, 15, 30].map((n) => <Chip key={n} label={`+${n}`} onPress={() => setValue(String((Number(value.replace(',', '.')) || 0) + n))} />)}
             </View>
           )}
         </View>

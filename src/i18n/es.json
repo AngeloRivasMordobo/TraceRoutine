@@ -56,6 +56,7 @@
     "valueHelp": "Opcional. Lo importante es la marca.",
     "minutesUnit": "min",
     "noValue": "Sin valor",
+    "lastValue": "La última vez: {value}",
     "confirm": "Listo",
     "hintClose": "Cerrar pista",
     "skippedUndo": "toca el círculo para deshacer",
