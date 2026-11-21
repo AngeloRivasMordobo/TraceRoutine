@@ -148,7 +148,7 @@ export default function SettingsScreen() {
               <View key={a.id} style={[styles.archivedRow, { borderBottomColor: th.surface2 }]}>
                 <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
                 <Text style={[styles.archivedName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
-                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={8} style={styles.unarchive} />
+                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={UNARCHIVE_SLOP} style={styles.unarchive} />
               </View>
             ))}
           </>
@@ -219,6 +219,12 @@ function PillSeg<T extends string>({ options, value, onChange }: { options: { va
     </View>
   );
 }
+
+/**
+ * Unarchive takes its row's whole height (styles.unarchive), so its taps reach only sideways: a slop above or below
+ * would run over the next row's Unarchive and bring back the wrong activity (TR-75).
+ */
+const UNARCHIVE_SLOP = { left: 8, right: 8 };
 
 /** The pill's options are 30 tall; their taps reach 7 above and below, over 44, inside the row (TR-75). */
 const PILL_SLOP = { top: 7, bottom: 7 };

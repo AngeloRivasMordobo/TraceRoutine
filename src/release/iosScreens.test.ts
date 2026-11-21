@@ -613,7 +613,9 @@ describe('Unarchive in Settings with 5 active activities', () => {
   const stillArchived = () => appStore.getState().activities.find((a) => a.id === 'old')?.archived;
   it('takes taps over the 44 points of its row, and never over the next one (TR-75)', () => {
     render(Settings, 'ios', 'en');
-    expect(pressables.find((p) => p.label === t('settings.unarchive', undefined, 'en'))?.style).toMatchObject({ minHeight: 44, marginVertical: -space[3] });
+    const unarchive = pressables.find((p) => p.label === t('settings.unarchive', undefined, 'en'));
+    expect(unarchive?.style).toMatchObject({ minHeight: 44, marginVertical: -space[3] });
+    expect(unarchive?.hitSlop).toEqual({ left: 8, right: 8 }); // nothing above or below, where the other rows are
   });
 
   for (const lang of LANGS) {
