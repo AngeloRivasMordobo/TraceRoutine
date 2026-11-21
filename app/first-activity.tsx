@@ -45,14 +45,17 @@ export default function FirstActivityScreen() {
             <Text style={[styles.optText, { color: th.accent, textAlign: 'center', flex: 1 }]}>{t('firstActivity.other')}</Text>
           </Option>
         </View>
-        <View style={{ flex: 1 }} />
+        <View style={{ flex: 1, minHeight: NOT_NOW_SLOP.top }} />
         <TextLink label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} hitSlop={NOT_NOW_SLOP} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-/** "Not now" is 38 tall: its taps reach 4 above and below, over 44 (TR-75). */
+/**
+ * "Not now" is 38 tall: its taps reach 4 above and below, over 44 (TR-75). The spacer above it keeps at least those 4,
+ * so they never reach "Something else" when large text makes the page scroll and the spacer has no room left.
+ */
 const NOT_NOW_SLOP = { top: 4, bottom: 4 };
 
 /**

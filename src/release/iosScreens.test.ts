@@ -146,6 +146,7 @@ let Stats: ComponentType;
 let Month: ComponentType;
 let TabBar: ComponentType;
 let Onboarding: ComponentType;
+let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
@@ -169,6 +170,7 @@ beforeAll(async () => {
   Month = (await import('../../app/(tabs)/month')).default;
   TabBar = (await import('../../app/(tabs)/_layout')).default;
   Onboarding = (await import('../../app/onboarding')).default;
+  FirstActivity = (await import('../../app/first-activity')).default;
   NotFound = (await import('../../app/+not-found')).default;
 });
 afterEach(() => {
@@ -1576,6 +1578,17 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     expect(find(t('onboarding.language', undefined, 'en'))?.hitSlop).toBe(9); // 26 tall
     // The pager comes later and would take the 9 points under the pill first; the bar's z-index puts it above.
     expect(html).toContain(`<div data-z-index="1"><button aria-label="${t('onboarding.language', undefined, 'en')}" role="button"`);
+  });
+  it("keeps the first activity's \"Not now\" slop off \"Something else\" when large text makes the page scroll", () => {
+    // Large text runs the page past the screen, and the spacer between them shrinks to its least height. With none, the 4
+    // points over "Not now", the later control, took the bottom of "Something else" and sent the tap to Today.
+    const { html } = render(FirstActivity, 'ios', 'en');
+    const [other, notNow] = [t('firstActivity.other', undefined, 'en'), t('firstActivity.skip', undefined, 'en')];
+    const spacer = html.match(new RegExp(`${other}</span></button></div><div([^>]*)></div><button[^>]*><span[^>]*>${notNow}</span></button>`))?.[1];
+    expect(spacer, 'only the spacer lies between "Something else" and "Not now"').toBeDefined();
+    const { top } = find(notNow)?.hitSlop as { top: number };
+    expect(top).toBe(4); // 38 tall
+    expect(Number(spacer?.match(/data-min-height="([\d.]+)"/)?.[1])).toBeGreaterThanOrEqual(top);
   });
   it("closes Today's gesture hint from 16 points around its 13-point glyph", () => {
     const today = appStore.getState().today;

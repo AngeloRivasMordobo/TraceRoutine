@@ -61,12 +61,13 @@ function flatStyle(style: unknown): Record<string, unknown> {
 
 /**
  * The colours a test may check (a label against its background, a faded view, a focus ring's outline), the bottom
- * padding (a sheet that has to end above the Android navigation bar) and the z-index (a view that has to take taps
- * before a later sibling), as data attributes.
+ * padding (a sheet that has to end above the Android navigation bar), the z-index (a view that has to take taps
+ * before a later sibling) and the least height (a spacer that keeps a slop off the control above it), as data
+ * attributes.
  */
 const colours = (style: unknown) => {
   const s = flatStyle(style);
-  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor) };
+  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor), 'data-min-height': attr(s.minHeight) };
 };
 
 /** The text inside a node, as a screen reader would read a button without a label. */
