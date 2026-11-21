@@ -19,7 +19,7 @@ import {
   type FrequencyType,
   type RecordType,
 } from '@/src/engine';
-import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, weekdayLetters } from '@/src/i18n';
+import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, weekdayLetters, weekdayNames } from '@/src/i18n';
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
@@ -33,7 +33,7 @@ import { useReduceMotion } from '@/src/ui/motion';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
-import { ACTIVITY_COLOR_KEYS, accentRamp, font, mix, radius, rgba, space, TOUCH } from '@/src/ui/tokens';
+import { ACTIVITY_COLOR_KEYS, accentRamp, font, mix, radius, rgba, space, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
@@ -115,6 +115,8 @@ export default function EditorScreen() {
   const isCycle = f.type === 'cycle';
   const ex = anchorExamples(n);
   const letters = weekdayLetters(lang);
+  // A screen reader says the day a letter stands for: "M" read as "M" said nothing (TR-75).
+  const dayNames = weekdayNames(lang).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
   const anchor = f.anchor ?? 'calendar';
   const freqHelp = frequencyHelp(Platform.OS);
   const suggestions = (draft.minimal ?? '').trim() ? [] : minimalSuggestions(draft.name);
@@ -278,7 +280,7 @@ export default function EditorScreen() {
           <FieldLabel>{t('editor.color')}</FieldLabel>
           <View style={styles.rowGap}>
             {ACTIVITY_COLOR_KEYS.map((k) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })}
+              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })} hitSlop={4}
                 style={[styles.swatchRing, draft.color === k && { borderColor: th.hues[k] }]}>
                 <View style={[styles.swatch, { backgroundColor: th.hues[k] }]} />
               </Pressable>
@@ -349,7 +351,7 @@ export default function EditorScreen() {
                 {WEEK_ORDER.map((d) => {
                   const on = (f.days ?? []).includes(d);
                   return (
-                    <Pressable key={d} accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => patchFreq((r) => toggleWeekday(r, d))}
+                    <Pressable key={d} accessibilityRole="checkbox" accessibilityLabel={dayNames[d]} accessibilityState={{ checked: on }} onPress={() => patchFreq((r) => toggleWeekday(r, d))} hitSlop={2}
                       style={[styles.dow, { backgroundColor: on ? th.accent : th.surface, borderColor: on ? th.accent : th.line }]}>
                       <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letters[d]}</Text>
                     </Pressable>
@@ -415,7 +417,7 @@ export default function EditorScreen() {
               {!!previewNote && <Text style={[styles.previewNote, { color: th.subtle }]}>{previewNote}</Text>}
             </View>
             <View style={styles.mini}>
-              {WEEK_ORDER.map((d) => <Text key={`h${d}`} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
+              {WEEK_ORDER.map((d) => <Text key={`h${d}`} maxFontSizeMultiplier={TEXT_SCALE.preview} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
               {Array.from({ length: offset }).map((_, i) => <View key={`o${i}`} style={styles.miniSlot} />)}
               {Array.from({ length: daysN }).map((_, i) => {
                 const date = makeKey(pm.y, pm.m, i + 1);
@@ -436,6 +438,7 @@ export default function EditorScreen() {
                         },
                       ]}>
                       <Text
+                        maxFontSizeMultiplier={TEXT_SCALE.preview}
                         style={[
                           styles.miniText,
                           { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
@@ -535,9 +538,10 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   freqText: { fontFamily: font.family, fontSize: font.size.sm },
   iconBtn: { width: TOUCH, height: TOUCH, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  // The canvas marks the chosen colour with a ring set off from the ground by 2 px.
+  // The canvas marks the chosen colour with a ring set off from the ground by 2 px. Its taps reach 4 further, over 44.
   swatchRing: { width: 37, height: 37, borderRadius: 18.5, borderWidth: 1.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 30, height: 30, borderRadius: 15 },
+  // 40 across, 5.6 apart: their taps reach 2 further, over 44, and never over the next day (TR-75).
   dow: { width: 40, height: 40, borderRadius: radius.md, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   preview: { marginTop: space[8], borderWidth: 1, borderRadius: radius.md, paddingVertical: space[4], paddingHorizontal: space[5] },
   previewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], marginBottom: space[3] },

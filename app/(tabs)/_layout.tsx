@@ -30,6 +30,7 @@ function PlusTabButton() {
         accessibilityRole="button"
         accessibilityLabel={t('editor.newTitle')}
         onPress={() => router.push('/editor')}
+        hitSlop={2} // a 40-point circle, taking taps over 44 (TR-75)
         {...ui.handlers}
         style={[
           styles.plus,

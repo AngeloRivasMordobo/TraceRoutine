@@ -148,7 +148,7 @@ export default function SettingsScreen() {
               <View key={a.id} style={[styles.archivedRow, { borderBottomColor: th.surface2 }]}>
                 <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
                 <Text style={[styles.archivedName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
-                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={8} />
+                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={8} style={styles.unarchive} />
               </View>
             ))}
           </>
@@ -220,6 +220,9 @@ function PillSeg<T extends string>({ options, value, onChange }: { options: { va
   );
 }
 
+/** The pill's options are 30 tall; their taps reach 7 above and below, over 44, inside the row (TR-75). */
+const PILL_SLOP = { top: 7, bottom: 7 };
+
 /**
  * One option of the pill toggle. accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps
  * the label (onAccentTint, accent-800 there) readable instead of painting it on its own colour. The others take the
@@ -233,6 +236,7 @@ function PillOption({ label, on, onPress }: { label: string; on: boolean; onPres
       accessibilityRole="radio"
       accessibilityState={{ selected: on }}
       onPress={onPress}
+      hitSlop={PILL_SLOP}
       {...ui.handlers}
       style={[styles.pillOpt, { backgroundColor: on ? th.accentTint : stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)]}>
       <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{label}</Text>
@@ -292,6 +296,8 @@ const styles = StyleSheet.create({
   proBody: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
   proNote: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[3] },
   archivedRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], borderBottomWidth: 1 },
+  // Unarchive takes the row's whole height, 44, over the row's padding, so its taps never reach the next row (TR-75).
+  unarchive: { minHeight: TOUCH, justifyContent: 'center', marginVertical: -space[3] },
   archivedName: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
   foot: { marginTop: space[10], fontSize: font.size.meta, fontFamily: font.family, textAlign: 'center' },
 });

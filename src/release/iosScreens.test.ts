@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { addDays, parseKey } from '../engine';
-import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
+import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
@@ -611,6 +611,10 @@ describe('Unarchive in Settings with 5 active activities', () => {
   });
   afterAll(() => { for (const id of [...ids, 'old']) appStore.deleteActivity(id); });
   const stillArchived = () => appStore.getState().activities.find((a) => a.id === 'old')?.archived;
+  it('takes taps over the 44 points of its row, and never over the next one (TR-75)', () => {
+    render(Settings, 'ios', 'en');
+    expect(pressables.find((p) => p.label === t('settings.unarchive', undefined, 'en'))?.style).toMatchObject({ minHeight: 44, marginVertical: -space[3] });
+  });
 
   for (const lang of LANGS) {
     it(`on iOS shows the neutral limit message and keeps it archived (${lang})`, () => {
@@ -1073,8 +1077,8 @@ describe("Month's cells (TR-51, TR-155)", () => {
     vi.useRealTimers();
     appStore.refreshToday();
   });
-  /** Walk's day cells, day 1 first. */
-  const cells = () => pressables.filter((p) => p.label.startsWith('Walk, '));
+  /** Walk's day cells, day 1 first ("Walk, Aug 1: done"; the row's header has no colon). */
+  const cells = () => pressables.filter((p) => p.label.startsWith('Walk, ') && p.label.includes(': '));
 
   it('takes taps over each day and the gap after it, never over the next day', () => {
     render(Month, 'ios', 'en');
@@ -1210,15 +1214,17 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
     };
   const isArchived = (id: string) => appStore.getState().activities.find((a) => a.id === id)?.archived;
   const toStats = (activity: string) => ({ pathname: '/(tabs)/stats', params: { y: 2026, m: 8, activity, at: expect.any(String) } });
+  /** The header of the row of `name`, which a screen reader hears as "Walk, Every day, 50%" (TR-75). */
+  const headerOf = (name: string) => pressables.find((p) => p.label.startsWith(`${name}, `) && !p.label.includes(': '));
   afterEach(() => {
     closed.times = 0;
   });
 
   it('opens the editor with a tap on the header, and holds the menu for a long-press', () => {
     render(Month, 'android', 'en');
-    press('Walk');
+    press(headerOf('Walk')?.label ?? '');
     expect(route.pushed).toEqual([{ pathname: '/editor', params: { id: 'walk' } }]);
-    expect(pressables.find((p) => p.label === 'Walk')?.onLongPress).toBeTypeOf('function');
+    expect(headerOf('Walk')?.onLongPress).toBeTypeOf('function');
   });
   for (const lang of LANGS) {
     it(`offers Edit, Archive and View stats under the activity's name (${lang})`, () => {
@@ -1237,9 +1243,8 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
     expect(closed.times).toBe(1);
     expect(appStore.getState().activities.find((a) => a.id === 'walk')).toMatchObject({ archived: true, archivedOn: '2026-08-27' });
     render(Month, 'android', 'es');
-    const labels = pressables.map((p) => p.label);
-    expect(labels).toContain('Read');
-    expect(labels).not.toContain('Walk');
+    expect(headerOf('Read')).toBeDefined();
+    expect(headerOf('Walk')).toBeUndefined();
   });
   it('closes, then opens Stats on this month and this activity alone', () => {
     render(menuOf('walk'), 'ios', 'en');
@@ -1254,13 +1259,18 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
     expect(picked).toEqual([expect.stringMatching(/^Walk /)]);
   });
   for (const lang of LANGS) {
+    it(`tells a screen reader what the header shows: the name, the frequency and the month's number (TR-75, ${lang})`, () => {
+      render(Month, 'ios', lang);
+      // Walk was done on 13 of the 26 days due before today.
+      expect(headerOf('Walk')?.label).toBe(`Walk, ${freqLabel({ type: 'daily' }, lang)}, 50%`);
+    });
     it(`gives a screen reader Archive and View stats on the header (${lang})`, () => {
       render(Month, 'ios', lang);
       const [archive, stats] = { en: ['Archive', 'View stats'], es: ['Archivar', 'Ver estadísticas'] }[lang];
-      expect(pressables.find((p) => p.label === 'Walk')?.actions).toEqual([{ name: 'archive', label: archive }, { name: 'stats', label: stats }]);
-      accessibilityAction('Read', 'stats');
+      expect(headerOf('Walk')?.actions).toEqual([{ name: 'archive', label: archive }, { name: 'stats', label: stats }]);
+      accessibilityAction(headerOf('Read')?.label ?? '', 'stats');
       expect(route.navigated).toEqual([toStats('read')]);
-      accessibilityAction('Walk', 'archive');
+      accessibilityAction(headerOf('Walk')?.label ?? '', 'archive');
       expect(isArchived('walk')).toBe(true);
       expect(isArchived('read')).toBe(false);
     });
@@ -1310,7 +1320,7 @@ describe('Month with no activity (TR-73)', () => {
     const { html, text } = render(Month, 'ios', 'en');
     expect(html).not.toMatch(ghost);
     expect(text).not.toContain(t('today.emptyTitle', undefined, 'en'));
-    expect(pressables.map((p) => p.label)).toContain('Walk');
+    expect(pressables.some((p) => p.label.startsWith('Walk, '))).toBe(true);
   });
 });
 
@@ -1329,6 +1339,45 @@ describe('Stats opened from Month (TR-118)', () => {
       route.params = params;
       expect(render(Stats, 'ios', 'en').text).toContain(formatMonthYear(y, m, 'en'));
     }
+  });
+});
+
+describe('Touch targets, labels and text size (TR-75)', () => {
+  const AnySheet = Sheet as ComponentType<{ visible: boolean; onClose: () => void; title?: string; children?: ReactNode }>;
+  const find = (label: string) => pressables.find((p) => p.label === label);
+  for (const lang of LANGS) {
+    it(`names a sheet's backdrop as a button that closes it, in the app's language (${lang})`, () => {
+      const { html } = render(() => createElement(AnySheet, { visible: true, onClose: () => {}, title: 'Title' }, 'Body'), 'android', lang);
+      expect(html).toContain(`<button aria-label="${t('app.close', undefined, lang)}" role="button"`);
+      expect(html).not.toContain('aria-label="close"');
+    });
+    it(`names each weekday of a weekly activity in full, not by its letter (${lang})`, () => {
+      route.params = { preset: 'mwf' };
+      const { html } = render(Editor, 'ios', lang);
+      const [monday, tuesday] = { en: ['Monday', 'Tuesday'], es: ['Lunes', 'Martes'] }[lang];
+      expect(html).toContain(`<button aria-label="${monday}" role="checkbox" aria-checked="true"`);
+      expect(html).toContain(`<button aria-label="${tuesday}" role="checkbox" aria-checked="false"`);
+    });
+  }
+  it("takes taps over 44 points around the editor's small controls, short of their neighbours", () => {
+    route.params = { preset: 'mwf' };
+    render(Editor, 'android', 'en');
+    expect(find('Monday')?.hitSlop).toBe(2); // 40 across, 5.6 apart
+    expect(find(t('editor.chooseColor', { name: t('colors.sky', undefined, 'en') }, 'en'))?.hitSlop).toBe(4); // 37 across
+    expect(find(t('presets.daily', undefined, 'en'))?.hitSlop).toEqual({ top: 4, bottom: 4 }); // a 36-tall chip
+  });
+  it("takes taps over 44 points on Settings' pill options and the tab bar's +", () => {
+    render(Settings, 'ios', 'en');
+    expect(find('EN')?.hitSlop).toEqual({ top: 7, bottom: 7 }); // 30 tall, side by side
+    render(TabBar, 'ios', 'en');
+    expect(find(t('editor.newTitle', undefined, 'en'))?.hitSlop).toBe(2); // a 40 circle
+  });
+  it("closes Today's gesture hint from 16 points around its 13-point glyph", () => {
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('hint', today), name: 'Hint', freq: { type: 'daily' } });
+    render(Today, 'ios', 'en');
+    expect(find(t('today.hintClose', undefined, 'en'))?.hitSlop).toBe(16);
+    appStore.deleteActivity('hint');
   });
 });
 

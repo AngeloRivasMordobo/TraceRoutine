@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, Text, View, type Insets } from 'react-native';
 import type { CellState } from '../engine';
 import { useReduceMotion } from './motion';
 import { useTheme } from './theme';
-import { font, neutral, PRESS_SCALE, pressScale, radius, rgba } from './tokens';
+import { font, neutral, PRESS_SCALE, pressScale, radius, rgba, TEXT_SCALE } from './tokens';
 
 interface Props {
   state: CellState;
@@ -81,7 +81,7 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
     <View style={[box, styles.center, isToday && { outlineWidth: 1.5, outlineColor: th.kicker, outlineStyle: 'solid' }]}>
       {half && <View style={[styles.half, { backgroundColor: color, borderBottomLeftRadius: r - 1, borderBottomRightRadius: r - 1 }]} />}
       {!!letter && state !== 'none' && (
-        <Text style={[styles.letter, { color: textColor, fontSize: Math.max(8, size * 0.38) }]}>{letter}</Text>
+        <Text maxFontSizeMultiplier={TEXT_SCALE.cell} style={[styles.letter, { color: textColor, fontSize: Math.max(8, size * 0.38) }]}>{letter}</Text>
       )}
     </View>
   );

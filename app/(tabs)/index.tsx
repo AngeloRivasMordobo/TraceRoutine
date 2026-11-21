@@ -132,7 +132,8 @@ export default function TodayScreen() {
               <View style={styles.hint}>
                 <UIIcon name="info" color={th.faint} size={13} />
                 <Text style={[styles.hintText, { color: th.faint }]}>{t('today.hint')}</Text>
-                <Pressable onPress={appStore.dismissHint} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('today.hintClose')}>
+                {/* A 13-point glyph: its taps reach 16 around it, over 44, inside the hint's margins (TR-75). */}
+                <Pressable onPress={appStore.dismissHint} hitSlop={16} accessibilityRole="button" accessibilityLabel={t('today.hintClose')}>
                   <UIIcon name="close" color={th.faint} size={13} />
                 </Pressable>
               </View>
@@ -196,19 +197,19 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
   const reduceMotion = useReduceMotion();
   const hit = st === 'done' || st === 'min';
 
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-        onPanResponderMove: (_, g) => tx.setValue(Math.max(-110, Math.min(0, g.dx))),
-        onPanResponderRelease: (_, g) => {
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start();
-          if (g.dx < -70) setSheet('skip');
-        },
-        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
-      }),
-    [tx, setSheet],
-  );
+  const pan = useMemo(() => {
+    // The row springs back once let go; under Reduce Motion it is put back at once (TR-75).
+    const back = () => (reduceMotion ? tx.setValue(0) : Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start());
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderMove: (_, g) => tx.setValue(Math.max(-110, Math.min(0, g.dx))),
+      onPanResponderRelease: (_, g) => {
+        back();
+        if (g.dx < -70) setSheet('skip');
+      },
+      onPanResponderTerminate: back,
+    });
+  }, [tx, setSheet, reduceMotion]);
 
   /**
    * Done or the minimum, from the check, the menu or the value sheet: the canvas's pop and a light tap

@@ -21,7 +21,7 @@ import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
-import { activityColor, font, space } from '../tokens';
+import { activityColor, font, space, TEXT_SCALE } from '../tokens';
 import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
@@ -81,6 +81,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
             <View key={d.day} style={{ width: size, marginRight: gapAfter(i) }}>
               <Text
                 numberOfLines={1}
+                maxFontSizeMultiplier={TEXT_SCALE.cell}
                 style={[styles.dayLabel, { color: d.isToday ? th.accentText : th.subtle, fontSize: Math.min(8.5, size * 0.8) }]}>
                 {d.label}
               </Text>
@@ -98,7 +99,8 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                 <Animated.View key={activity.id} layout={LinearTransition.duration(200)} exiting={FadeOut.duration(150)}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={activity.name}
+                    // What the header shows: the name, the frequency and the month's number when there is one (TR-75).
+                    accessibilityLabel={[activity.name, freqLabel(activity.freq), consistency.pct === null ? null : `${consistency.pct}%`].filter(Boolean).join(', ')}
                     accessibilityActions={[{ name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
                     onAccessibilityAction={(e) => {
                       if (e.nativeEvent.actionName === 'archive') act.archive(activity);

@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { t } from '../i18n';
 import { useReduceMotion } from './motion';
 import { usePressState } from './states';
 import { useTheme } from './theme';
@@ -12,13 +13,16 @@ import { accentRamp, DISABLED_OPACITY, elevation, focusRing, font, neutral, radi
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
+  // Under Reduce Motion the sheet fades in instead of sliding up (TR-75).
+  const reduceMotion = useReduceMotion();
   // Android modals are edge to edge: while the app is, React Native draws every modal under the system bars too.
   // A sheet anchored to the bottom ran on behind the navigation bar, so its last button had no room on screen
   // ("Delete anyway", the row menu's "Edit": TR-112, TR-114). Its padding now clears the bar. iOS is unchanged.
   const navBar = useSafeAreaInsets().bottom;
   const content = (
     <>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="close" />
+      {/* A screen reader finds the backdrop as a button that closes, in the app's language (TR-75). */}
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('app.close')} />
       <View style={[styles.sheet, { backgroundColor: th.surface, paddingBottom: space[12] + (Platform.OS === 'android' ? navBar : 0) }, elevation('lg', th)]}>
         <View style={[styles.grab, { backgroundColor: th.line }]} />
         {!!title && <Text style={[styles.sheetTitle, { color: th.text }]}>{title}</Text>}
@@ -27,7 +31,7 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
     </>
   );
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
       {/* iOS lays the keyboard over the modal, so a field in a sheet (the value, the typed DELETE) and the
           button under it ended up hidden. The sheet now rides up on top of the keyboard and the backdrop
           shrinks. The modal fills the screen, so the view measures the keyboard in screen coordinates.
@@ -77,7 +81,12 @@ type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPres
   style?: StyleProp<ViewStyle>;
 };
 
-/** A chip: chosen, on the accent tint; otherwise a hairline that takes the secondary tints hovered and pressed. */
+/**
+ * A chip: chosen, on the accent tint; otherwise a hairline that takes the secondary tints hovered and pressed. It is 36
+ * tall and takes taps 4 above and below it, over the 44 of the touch target (TR-75). Lines of chips are 5.6 apart, so
+ * those 4 never reach over another chip.
+ */
+const CHIP_SLOP = { top: 4, bottom: 4 };
 export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...handlers }: ChipProps) {
   const th = useTheme();
   const ui = usePressState({ onPressOut });
@@ -86,6 +95,7 @@ export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...hand
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: !!on }}
+      hitSlop={CHIP_SLOP}
       {...handlers}
       {...ui.handlers}
       style={[

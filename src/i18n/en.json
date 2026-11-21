@@ -2,7 +2,8 @@
   "app": {
     "name": "TraceRoutine",
     "tagline": "Your routine, at your pace.",
-    "promise": "Any activity. Your real frequency. No guilt."
+    "promise": "Any activity. Your real frequency. No guilt.",
+    "close": "Close"
   },
   "tabs": {
     "today": "Today",

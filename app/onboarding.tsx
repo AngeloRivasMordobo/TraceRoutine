@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { track } from '@/src/analytics';
@@ -8,6 +8,7 @@ import { appStore, useAppStore } from '@/src/store/appStore';
 import { Button, TextLink } from '@/src/ui/components';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { Logo } from '@/src/ui/Logo';
+import { useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
 import { focusRing, font, radius, space, stateInk, stateLine, track as trackEm } from '@/src/ui/tokens';
@@ -25,7 +26,9 @@ export default function OnboardingScreen() {
   const scroll = useRef<ScrollView>(null);
   // The language pill, as the canvas hovers it: an accent-600 line and accent-300 words; pressed, the shared pressed line.
   const langUi = usePressState();
-  const goTo = (i: number) => { setStep(i); scroll.current?.scrollTo({ x: i * width, animated: true }); };
+  // Next slides to the next page; under Reduce Motion it is there at once (TR-75).
+  const reduceMotion = useReduceMotion();
+  const goTo = (i: number) => { setStep(i); scroll.current?.scrollTo({ x: i * width, animated: !reduceMotion }); };
   const finish = (skipped: boolean) => {
     track(skipped ? 'onboarding_skipped' : 'onboarding_completed');
     appStore.completeOnboarding();
@@ -60,6 +63,7 @@ export default function OnboardingScreen() {
           onPress={() => appStore.setLang(lang === 'es' ? 'en' : 'es')}
           accessibilityRole="button"
           accessibilityLabel={t('onboarding.language')}
+          hitSlop={9} // 26 tall: taps over 44 (TR-75)
           {...langUi.handlers}
           style={[styles.lang, { borderColor: stateLine(th, langUi) }, langUi.focused && focusRing(th)]}>
           <UIIcon name="globe" color={stateInk(th, th.icon, langUi)} size={13} />
@@ -74,14 +78,14 @@ export default function OnboardingScreen() {
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => setStep(Math.round(e.nativeEvent.contentOffset.x / width))}
         style={{ flex: 1 }}>
-        <View style={[styles.page, styles.cover, { width }]}>
+        <Page width={width} cover>
           <Logo size={16} gap={5} />
           <Text style={[styles.brand, { color: th.text }]}>{t('app.name')}</Text>
           <Text style={[styles.tagline, { color: th.accentText }]}>{t('app.tagline')}</Text>
           <Text style={[styles.promise, { color: th.muted }]}>{t('app.promise')}</Text>
-        </View>
+        </Page>
 
-        <View style={[styles.page, { width }]}>
+        <Page width={width}>
           <Text style={[styles.h, { color: th.text }]}>{t('onboarding.freqTitle')}</Text>
           <Text style={[styles.body, { color: th.muted }]}>{t('onboarding.step1Body')}</Text>
           <View style={{ gap: space[3] }}>
@@ -93,9 +97,9 @@ export default function OnboardingScreen() {
               </View>
             ))}
           </View>
-        </View>
+        </Page>
 
-        <View style={[styles.page, { width }]}>
+        <Page width={width}>
           <Text style={[styles.h, { color: th.text }]}>{t('onboarding.step2Title')}</Text>
           <Text style={[styles.body, { color: th.muted }]}>{t('onboarding.step2Body')}</Text>
           <View style={[styles.dayCard, { borderColor: th.line }]}>
@@ -103,7 +107,7 @@ export default function OnboardingScreen() {
             {dayRow(false, t('onboarding.badDay'), t('onboarding.badExample'))}
           </View>
           <Text style={[styles.note, { color: th.accentText }]}>{t('onboarding.step2Note')}</Text>
-        </View>
+        </Page>
       </ScrollView>
 
       <View style={styles.bottom}>
@@ -113,10 +117,21 @@ export default function OnboardingScreen() {
         {step === 2
           ? <Button label={t('onboarding.start')} onPress={() => finish(false)} />
           : <Button label={t('onboarding.next')} onPress={() => goTo(step + 1)} />}
-        <TextLink label={t('onboarding.skip')} color={th.subtle} onPress={() => finish(true)} style={styles.skip} />
+        <TextLink label={t('onboarding.skip')} color={th.subtle} onPress={() => finish(true)} style={styles.skip} hitSlop={SKIP_SLOP} />
       </View>
     </SafeAreaView>
   );
+}
+
+/** Skip is 32 tall: its taps reach 7 above and below, over 44, short of Next above it (TR-75). */
+const SKIP_SLOP = { top: 7, bottom: 7 };
+
+/**
+ * One page of the three, as wide as the screen. It scrolls on its own, so text the system makes larger scrolls instead
+ * of being cut off (TR-75); with the usual text size it sits centred, as the canvas lays it out.
+ */
+function Page({ width, cover, children }: { width: number; cover?: boolean; children: ReactNode }) {
+  return <ScrollView style={{ width }} contentContainerStyle={[styles.page, cover && styles.cover]}>{children}</ScrollView>;
 }
 
 const styles = StyleSheet.create({

@@ -269,6 +269,13 @@ export function elevation(level: 'sm' | 'md' | 'lg', th: Theme) {
 /** Minimum touch target (accessibility, TR-75). */
 export const TOUCH = 44;
 
+/**
+ * How far the system's text size may scale words drawn in a box of fixed size (TR-75): not at all in a cell or in
+ * Month's day strip, whose columns are 9.5 points wide; up to the 130 % TR-75 asks for in the editor preview's day
+ * boxes, which hold it on a 320-point-wide phone. Everywhere else text scales freely.
+ */
+export const TEXT_SCALE = { cell: 1, preview: 1.3 } as const;
+
 /*
  * Interaction states, defined once (the Nocturne readme's "Interaction states", TR-150). Every control takes its
  * hovered, pressed, focused and disabled look from here; `usePressState` (states.ts) says which it is in.

@@ -46,11 +46,14 @@ export default function FirstActivityScreen() {
           </Option>
         </View>
         <View style={{ flex: 1 }} />
-        <TextLink label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} />
+        <TextLink label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} hitSlop={NOT_NOW_SLOP} />
       </ScrollView>
     </SafeAreaView>
   );
 }
+
+/** "Not now" is 38 tall: its taps reach 4 above and below, over 44 (TR-75). */
+const NOT_NOW_SLOP = { top: 4, bottom: 4 };
 
 /**
  * A suggestion on its surface, or "Something else" in the accent's outline: hovered and pressed they take the tints of a
