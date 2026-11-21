@@ -156,14 +156,16 @@ export default function SettingsScreen() {
         )}
 
         {/* The Pro card: accent hairline over a fading tint, with the brand mark. Not on iOS v1, which sells
-            nothing yet (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready". */}
+            nothing yet (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready".
+            The tint is the theme's (TR-133): the canvas's accent-900 on the dark ground, a light one on the light
+            ground, so the title and the body keep the theme's inks, the body in neutral-500 as the canvas has it. */}
         {showsPro(Platform.OS) && (
           <View style={[styles.pro, { borderColor: accentRamp[800] }]}>
             <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
               <Defs>
                 <LinearGradient id="proGround" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={accentRamp[900]} stopOpacity={0.55} />
-                  <Stop offset="1" stopColor={accentRamp[900]} stopOpacity={0} />
+                  <Stop offset="0" stopColor={th.proTint} stopOpacity={0.55} />
+                  <Stop offset="1" stopColor={th.proTint} stopOpacity={0} />
                 </LinearGradient>
               </Defs>
               <Rect x="0" y="0" width="100%" height="100%" fill="url(#proGround)" />
@@ -172,7 +174,7 @@ export default function SettingsScreen() {
               <Logo size={8} gap={2.5} variant="compact" />
               <Text style={[styles.proName, { color: th.text }]}>{`${t('app.name')} Pro`}</Text>
             </View>
-            <Text style={[styles.proBody, { color: th.subtle }]}>{t('settings.proBody')}</Text>
+            <Text style={[styles.proBody, { color: th.muted }]}>{t('settings.proBody')}</Text>
             <Text style={[styles.proNote, { color: th.accentText }]}>
               {t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: Math.max(0, FREE_ACTIVE_LIMIT - activeCount) })}
             </Text>

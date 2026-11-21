@@ -515,6 +515,15 @@ describe('Settings in the light theme', () => {
     const { html } = render(Settings, 'ios', 'en', 'light');
     expect(html).toContain(`data-color="${light.kicker}">SETTINGS</span>`);
   });
+  // TR-133: the card faded down from accent-900 in both themes, so in the light one its dark ink sat on a dark top.
+  for (const [mode, th] of [['light', light], ['dark', dark]] as const) {
+    it(`on Android, draws the Pro card on its theme's tint, with the title and the body in the theme's inks (${mode})`, () => {
+      const { html } = render(Settings, 'android', 'en', mode);
+      expect(html).toContain(`<stop offset="0" stop-color="${th.proTint}" stop-opacity="0.55">`);
+      expect(html).toContain(`data-color="${th.text}">TraceRoutine Pro</span>`);
+      expect(html).toContain(`data-color="${th.muted}">${t('settings.proBody', undefined, 'en')}</span>`);
+    });
+  }
 });
 
 describe('Unarchive in Settings with 5 active activities', () => {

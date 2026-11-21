@@ -84,6 +84,12 @@ export interface Theme {
   /** Text on an accent-toned tag, which sits on `accentTint`. */
   accentTagText: string;
   pressed: string;
+  /**
+   * The tint the Pro card (Android only) fades down from, at 55 %: accent-900 on the dark ground, as the canvas
+   * draws it. On the light ground accent-900 turned the card's top dark under dark ink (3.9:1, TR-133), so the light
+   * theme fades from accent-100 and the card keeps the theme's inks.
+   */
+  proTint: string;
   /** Nocturne ships no danger ramp; these come from the design canvas. */
   danger: string;
   /** The recessed ground the tab bar sits on. */
@@ -115,6 +121,7 @@ export const dark: Theme = {
   kicker: accentRamp[400],
   accentTagText: accentRamp[100],
   pressed: accentRamp[400],
+  proTint: accentRamp[900],
   danger: '#d98a8a',
   chrome: mix('#161826', '#000000', 0.12),
   lineStrong: neutral[500],
@@ -145,6 +152,7 @@ export const light: Theme = {
   kicker: accentRamp[700],
   accentTagText: accentRamp[800],
   pressed: accentRamp[700],
+  proTint: accentRamp[100],
   danger: '#b3555a',
   chrome: neutral[300],
   lineStrong: neutral[500],

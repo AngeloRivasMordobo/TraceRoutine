@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, dark, light } = await import('./tokens');
+const { accentRamp, dark, light, mix } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour. */
 function luminance(hex: string): number {
@@ -45,6 +45,12 @@ describe.each([['dark', dark], ['light', light]] as const)('%s theme text contra
   it("keeps Stats' trend line (the kicker colour) visible on the ground: 3:1, what WCAG asks of a graphic (TR-57)", () => {
     expect(contrast(th.kicker, th.bg)).toBeGreaterThanOrEqual(3);
   });
+  it("keeps the Pro card's title, body and note readable at the top of its tint and where it fades out (TR-133)", () => {
+    // Settings fades the card down from proTint at 55 % to nothing, over the ground.
+    for (const ground of [mix(th.bg, th.proTint, 0.55), th.bg]) {
+      for (const ink of [th.text, th.muted, th.accentText]) expect(contrast(ink, ground)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });
 
 describe('dark theme, as the design draws it', () => {
@@ -53,6 +59,7 @@ describe('dark theme, as the design draws it', () => {
     expect(dark.accentText).toBe(accentRamp[300]); // active tab, "+", percentages
     expect(dark.kicker).toBe(accentRamp[400]); // the kicker and the trend line in Stats
     expect(dark.accentTagText).toBe(accentRamp[100]);
+    expect(dark.proTint).toBe(accentRamp[900]); // the Pro card's gradient (Android)
   });
 });
 
