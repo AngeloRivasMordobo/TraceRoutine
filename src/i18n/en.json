@@ -185,6 +185,8 @@
     "empty": "Empty",
     "value": "Value",
     "reason": "Reason",
+    "note": "Note (optional)",
+    "notePlaceholder": "A few words about this day",
     "prev": "Previous month",
     "next": "Next month",
     "cellLabel": "{name}, {date}: {state}",

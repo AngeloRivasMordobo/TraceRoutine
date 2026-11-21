@@ -1,6 +1,6 @@
 /**
- * Bottom sheet to edit one log (TR-42 skip with reason, TR-44 value, TR-51 full edit).
- * mode: 'skip' → reasons only · 'value' → number only · 'full' → state + value + reason.
+ * Bottom sheet to edit one log (TR-42 skip with reason, TR-44 value, TR-51 full edit, TR-121 note).
+ * mode: 'skip' → reasons only · 'value' → number only · 'full' → state + value + reason + note.
  */
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -15,6 +15,8 @@ import { space } from './tokens';
 
 type Mode = 'skip' | 'value' | 'full';
 const REASONS = ['noTime', 'sick', 'travel', 'other'] as const;
+/** A day's note is a few words (TR-121): it is capped at the length of a short message. */
+const NOTE_MAX = 140;
 
 /** `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. */
 export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void }) {
@@ -24,6 +26,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   const [state, setState] = useState<LogState | null>(() => (mode === 'skip' ? 'skip' : mode === 'value' ? 'done' : (log?.state ?? null)));
   const [value, setValue] = useState(() => (log?.value != null ? String(log.value) : ''));
   const [reason, setReason] = useState<string | null>(() => log?.reason ?? null);
+  const [note, setNote] = useState(() => log?.note ?? '');
 
   const hasValue = activity.record !== 'check';
   // "Minutes" has no unit of its own (Activity.unit belongs to "An amount"), so the field said nothing
@@ -31,7 +34,8 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   const unit = activity.record === 'minutes' ? t('today.minutesUnit') : activity.unit;
   const confirm = () => {
     const n = value.trim() === '' ? null : Number(value.replace(',', '.'));
-    appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null });
+    // A note left empty (or only spaces) is no note. The other modes have no field and pass the day's note on.
+    appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null, note: note.trim() || null });
     if (state === 'done' || state === 'min') onDone?.();
     if (state === 'skip') track('skip', { reason: reason ?? 'none' });
     else if (mode === 'full') track('edit_past', { state: state ?? 'empty' });
@@ -75,6 +79,20 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
               <Chip key={r} label={t(`today.reason${r.charAt(0).toUpperCase()}${r.slice(1)}`)} on={reason === r} onPress={() => setReason(reason === r ? null : r)} />
             ))}
           </View>
+        </View>
+      )}
+      {/* A few words about the day, whatever its state (TR-121). An empty day has no log to keep them in. */}
+      {mode === 'full' && state !== null && (
+        <View>
+          <Help>{t('month.note')}</Help>
+          <Input
+            value={note}
+            onChangeText={setNote}
+            maxLength={NOTE_MAX}
+            placeholder={t('month.notePlaceholder')}
+            style={[{ marginTop: space[3] }]}
+            accessibilityLabel={t('month.note')}
+          />
         </View>
       )}
       <Button label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />

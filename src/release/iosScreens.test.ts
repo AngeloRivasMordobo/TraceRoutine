@@ -564,6 +564,41 @@ describe('The sheets Today opens from a row', () => {
   });
 });
 
+describe("Month's day sheet", () => {
+  // Long-press on a Month cell (TR-51) edits one day: its state, its value, its reason and a note (TR-121).
+  const day = () => addDays(appStore.getState().today, -1);
+  const stored = () => appStore.getState().logs[`stroll|${day()}`];
+  const sheet = (activity: Partial<ReturnType<typeof newDraft>> = {}) =>
+    function DaySheetHarness() {
+      return createElement(LogSheet, { activity: { ...newDraft('stroll', '2026-01-01'), name: 'Stroll', ...activity }, date: day(), mode: 'full', visible: true, onClose: () => {} });
+    };
+  /** The opening tag of the text field labelled `label`, or '' when the sheet has none. */
+  const field = (html: string, label: string) => html.match(new RegExp(`<input aria-label="${label.replace(/[()]/g, '\\$&')}"[^>]*>`))?.[0] ?? '';
+  afterEach(() => appStore.setLog('stroll', day(), null));
+
+  it('shows the note of the day, up to 140 characters, and Done keeps it (TR-121)', () => {
+    appStore.setLog('stroll', day(), 'done', { note: 'Knee felt fine' });
+    const note = field(render(sheet(), 'android', 'en').html, t('month.note', undefined, 'en'));
+    expect(note).toContain('data-value="Knee felt fine"');
+    expect(note).toContain(`data-placeholder="${t('month.notePlaceholder', undefined, 'en')}"`);
+    expect(note).toContain('data-max-length="140"');
+    press(t('today.confirm', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'done', note: 'Knee felt fine' });
+  });
+  for (const lang of LANGS) {
+    it(`offers the note on a logged day, with or without a value, and not on an empty one (${lang})`, () => {
+      const label = t('month.note', undefined, lang);
+      expect(field(render(sheet(), 'ios', lang).html, label)).toBe('');
+      appStore.setLog('stroll', day(), 'skip');
+      expect(field(render(sheet(), 'ios', lang).html, label)).toContain('data-value=""');
+      appStore.setLog('stroll', day(), 'min');
+      const { html, text } = render(sheet({ record: 'minutes' }), 'android', lang);
+      expect(field(html, label)).not.toBe('');
+      expect(text).toContain(label);
+    });
+  }
+});
+
 describe('A bottom sheet and the navigation bar', () => {
   // Android draws modals edge to edge, so every sheet (Delete all data, Today's row menu, the log sheets) ran on
   // behind the navigation bar and its last button had no room on screen (TR-112, TR-114).

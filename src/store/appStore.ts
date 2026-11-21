@@ -125,13 +125,22 @@ export const appStore = {
     emit({ hintDismissed: true });
     void persister.setSetting('hintDismissed', '1');
   },
+  /**
+   * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
+   * keeps its note through a change of state unless `extra` names one (`note: null` removes it): a tap in Today
+   * or Month and a notification action pass no note, and each one used to drop what the user wrote (TR-121).
+   * Clearing the day drops the note with the log. The persister gets the whole log, kept note included, since
+   * the database writes every column of the row.
+   */
   setLog(activityId: string, date: DateKey, next: LogState | null, extra: Partial<Log> = {}) {
     const logs = { ...state.logs };
     const key = logKey(activityId, date);
-    if (next) logs[key] = { activityId, date, state: next, ...extra };
+    const note = state.logs[key]?.note;
+    const keep = 'note' in extra || note == null ? {} : { note };
+    if (next) logs[key] = { activityId, date, state: next, ...keep, ...extra };
     else delete logs[key];
     emit({ logs });
-    void persister.setLog(activityId, date, next, extra);
+    void persister.setLog(activityId, date, next, next ? logs[key] : {});
   },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);

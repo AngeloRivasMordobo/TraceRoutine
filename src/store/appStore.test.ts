@@ -12,7 +12,12 @@ import { appStore, bootstrapStore, logLookup } from './appStore';
 /** Let the store's write-through (fire-and-forget) finish. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const device = vi.hoisted(() => ({ tags: ['en-US'] as string[], saved: {} as Record<string, string> }));
+const device = vi.hoisted(() => ({
+  tags: ['en-US'] as string[],
+  saved: {} as Record<string, string>,
+  /** Each log write that reached the persister, as the database would get it. */
+  logWrites: [] as { date: string; state: string | null; extra?: Record<string, unknown> }[],
+}));
 
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
 // The real persister opens SQLite. This one keeps the settings in `device.saved`, which outlives a
@@ -22,7 +27,7 @@ vi.mock('../data/persistence', () => {
     load: async () => ({ activities: [], logs: [], settings: { ...device.saved } }),
     saveActivity: async () => {},
     deleteActivity: async () => {},
-    setLog: async () => {},
+    setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
     setSetting: async (key, value) => { device.saved[key] = value; },
     clearAll: async () => { device.saved = {}; },
   });
@@ -197,5 +202,49 @@ describe('the log lookup the screens share (TR-78)', () => {
     // What the engine kept for the old lookup still matches the logs that lookup was made from.
     expect(before('plants', addDays(today, -1))).toBeNull();
     expect(isDue(plants, today, before)).toBe(true);
+  });
+});
+
+describe("a day's note (TR-121)", () => {
+  const day = '2026-10-05';
+  const log = () => appStore.getState().logs[`run|${day}`];
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+    appStore.setLog('run', day, null);
+    device.logWrites = [];
+  });
+
+  it('stays through done, the minimum and a skip, and goes when the day is emptied', () => {
+    appStore.setLog('run', day, 'done', { value: 5, note: 'Knee felt fine' });
+    appStore.setLog('run', day, 'min');
+    expect(log()).toMatchObject({ state: 'min', note: 'Knee felt fine' });
+    expect(log().value).toBeUndefined(); // only the note is kept: the value is the caller's to pass on
+    appStore.setLog('run', day, 'skip', { reason: 'sick' });
+    expect(log()).toMatchObject({ state: 'skip', reason: 'sick', note: 'Knee felt fine' });
+    appStore.setLog('run', day, null);
+    expect(log()).toBeUndefined();
+    appStore.setLog('run', day, 'done');
+    expect(log().note).toBeUndefined();
+  });
+  it('is replaced by a new note and removed by `note: null`', () => {
+    appStore.setLog('run', day, 'done', { note: 'Easy' });
+    appStore.setLog('run', day, 'done', { note: 'Hard after all' });
+    expect(log().note).toBe('Hard after all');
+    appStore.setLog('run', day, 'done', { note: null });
+    expect(log().note).toBeNull();
+    appStore.setLog('run', day, 'min');
+    expect(log().note ?? null).toBeNull();
+  });
+  it('reaches the database with each change of state, since a row is written whole', () => {
+    appStore.setLog('run', day, 'done', { note: 'Knee felt fine' });
+    appStore.setLog('run', day, 'min');
+    appStore.setLog('run', day, null);
+    expect(device.logWrites).toEqual([
+      { date: day, state: 'done', extra: expect.objectContaining({ note: 'Knee felt fine' }) },
+      { date: day, state: 'min', extra: expect.objectContaining({ state: 'min', note: 'Knee felt fine' }) },
+      { date: day, state: null, extra: {} },
+    ]);
   });
 });

@@ -20,6 +20,8 @@ type Props = {
   keyboardType?: string;
   autoCorrect?: boolean;
   placeholder?: string;
+  /** How many characters a text field takes. */
+  maxLength?: number;
   style?: unknown;
 };
 
@@ -52,7 +54,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, style }: Props) {
     return createElement(
       tag,
       {
@@ -63,6 +65,7 @@ const host = (tag: string) =>
         'data-keyboard-type': attr(keyboardType),
         'data-auto-correct': attr(autoCorrect),
         'data-placeholder': attr(placeholder),
+        'data-max-length': attr(maxLength),
         ...colours(style),
       },
       children,

@@ -185,6 +185,8 @@
     "empty": "Vacía",
     "value": "Valor",
     "reason": "Motivo",
+    "note": "Nota (opcional)",
+    "notePlaceholder": "Unas palabras sobre este día",
     "prev": "Mes anterior",
     "next": "Mes siguiente",
     "cellLabel": "{name}, {date}: {state}",
