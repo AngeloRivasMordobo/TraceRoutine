@@ -11,6 +11,10 @@ import { describe, expect, it, vi } from 'vitest';
 import appJson from '../../app.json';
 import easJson from '../../eas.json';
 
+// The tokens pick the monospace face per platform; the colours are all this file needs.
+vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
+const { dark } = await import('../ui/tokens');
+
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(import.meta.url);
 const ios = appJson.expo.ios as Record<string, unknown> & { config?: Record<string, unknown>; infoPlist?: Record<string, unknown> };
@@ -66,6 +70,15 @@ describe('iOS app config', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('Colours in app.json', () => {
+  it('are the dark theme tokens: the launch grounds are its ground and the notification tint its accent', () => {
+    // JSON cannot import src/ui/tokens.ts and the colour lint (TR-149) only reads code, so this keeps them in step.
+    expect(appJson.expo.android.adaptiveIcon.backgroundColor).toBe(dark.bg);
+    expect(pluginProps('expo-splash-screen')?.backgroundColor).toBe(dark.bg);
+    expect(pluginProps('expo-notifications')?.color).toBe(dark.accent);
   });
 });
 

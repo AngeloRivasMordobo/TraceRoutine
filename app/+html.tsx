@@ -1,5 +1,6 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { ReactNode } from 'react';
+import { dark, light } from '@/src/ui/tokens';
 
 // This file is web-only and used to configure the root HTML for every
 // web page during static rendering.
@@ -28,14 +29,14 @@ export default function Root({ children }: { children: ReactNode }) {
   );
 }
 
-// The Nocturne grounds, so the page never flashes a colour the app does not use.
+// The Nocturne grounds, read from the tokens so the page never flashes a colour the app does not use.
 // Light is neutral-200, as the light theme's ground: the system forbids pure white.
 const responsiveBackground = `
 body {
-  background-color: #e4e7f5;
+  background-color: ${light.bg};
 }
 @media (prefers-color-scheme: dark) {
   body {
-    background-color: #161826;
+    background-color: ${dark.bg};
   }
 }`;
