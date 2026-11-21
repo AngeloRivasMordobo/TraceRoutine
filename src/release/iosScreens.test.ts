@@ -9,8 +9,8 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
-import { addDays } from '../engine';
-import { formatRelativeDay, LANGS, localizedCycleSteps, t, tCount, type Lang } from '../i18n';
+import { addDays, parseKey } from '../engine';
+import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
@@ -24,8 +24,8 @@ import { accentRamp, dark, light, mix, neutral, rgba, space } from '../ui/tokens
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
-/** The editor's route params (`useLocalSearchParams`). */
-const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+/** The route params of the screen rendered (`useLocalSearchParams`), and where the screens navigated to. */
+const route = vi.hoisted(() => ({ params: {} as Record<string, string>, navigated: [] as unknown[], pushed: [] as unknown[] }));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
 vi.mock('react-native-svg', async () => (await import('../test/nativeStubs')).svgStub);
@@ -38,7 +38,7 @@ vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' }, 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
-  useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: () => {}, navigate: () => {} }),
+  useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: (href: unknown) => { route.pushed.push(href); }, navigate: (href: unknown) => { route.navigated.push(href); } }),
   useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {} }),
   Link: ({ children }: { children?: unknown }) => children,
 }));
@@ -115,6 +115,8 @@ beforeAll(async () => {
 afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
+  route.navigated = [];
+  route.pushed = [];
   notifications.granted = false;
   notifications.asked = 0;
   haptics.played = [];
@@ -1004,6 +1006,58 @@ describe("A day Month can't edit (TR-120, TR-52)", () => {
     expect(logLookup(appStore.getState().logs)('gym', '2026-08-28')).toBeNull();
     expect(haptics.played).toEqual([]);
     expect(() => longPress('Gym, Aug 28: due · Legs')).toThrow('Nothing to long-press');
+  });
+});
+
+describe("Month's overall number (TR-118, TR-53)", () => {
+  // The month's percentage, with its bar and its label, opens Stats on the month Month shows, "–" included.
+  const toStats = { pathname: '/(tabs)/stats', params: { y: 2026, m: 8, at: expect.any(String) } };
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const lang of LANGS) {
+    it(`opens Stats on the month shown, also when nothing was due (${lang})`, () => {
+      render(Month, 'ios', lang);
+      const label = `${t('month.overall', undefined, lang)}: ${t('stats.noData', undefined, lang)}`;
+      expect(pressables.find((p) => p.label === label)?.hint).toBe(t('month.openStats', undefined, lang));
+      press(label);
+      expect(route.navigated).toEqual([toStats]);
+    });
+  }
+  it('tells a screen reader the number the screen shows', () => {
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    for (let day = 1; day <= 13; day++) appStore.setLog('walk', `2026-08-${String(day).padStart(2, '0')}`, 'done');
+    expect(render(Month, 'android', 'en').text).toContain('50%'); // 13 of the 26 days before today
+    press('Overall consistency: 50%');
+    expect(route.navigated).toEqual([toStats]);
+  });
+});
+
+describe('Stats opened from Month (TR-118)', () => {
+  for (const lang of LANGS) {
+    it(`shows the month it is sent (${lang})`, () => {
+      route.params = { y: '2025', m: '12', at: '1' };
+      const { text } = render(Stats, 'android', lang);
+      expect(text).toContain(formatMonthYear(2025, 12, lang));
+      expect(text).toContain(t('stats.month', { month: monthNames(lang)[11] }, lang));
+    });
+  }
+  it('shows the current month when the params are not a month', () => {
+    const { y, m } = parseKey(appStore.getState().today);
+    for (const params of [{ y: '2026', m: '13', at: '1' }, { y: 'soon', m: '5', at: '2' }, {}] as Record<string, string>[]) {
+      route.params = params;
+      expect(render(Stats, 'ios', 'en').text).toContain(formatMonthYear(y, m, 'en'));
+    }
   });
 });
 

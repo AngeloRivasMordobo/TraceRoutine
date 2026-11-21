@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type Activity, type LogLookup } from '../../engine';
-import { buildMonthGrid, cellTipKey, shiftMonth } from './gridModel';
+import { buildMonthGrid, cellTipKey, monthParam, shiftMonth } from './gridModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -60,6 +60,11 @@ describe('month grid model', () => {
     expect(shiftMonth(2026, 12, 1)).toEqual({ y: 2027, m: 1 });
     expect(shiftMonth(2026, 1, -1)).toEqual({ y: 2025, m: 12 });
     expect(shiftMonth(2026, 8, -8)).toEqual({ y: 2025, m: 12 });
+  });
+  it('reads a month from route params, and nothing that is not one (TR-118)', () => {
+    expect(monthParam('2026', '8')).toEqual({ y: 2026, m: 8 });
+    expect(monthParam(2025, 12)).toEqual({ y: 2025, m: 12 });
+    for (const [y, m] of [['2026', '13'], ['2026', '0'], ['2026', '8.5'], ['soon', '8'], ['26', '8'], [undefined, undefined], ['', '']]) expect(monthParam(y, m), `${y}-${m}`).toBeNull();
   });
 });
 

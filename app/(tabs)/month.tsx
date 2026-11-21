@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { font, radius, space } from '@/src/ui/tokens';
 
 export default function MonthScreen() {
   const th = useTheme();
+  const router = useRouter();
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
   useAppStore((s) => s.lang);
@@ -47,11 +48,18 @@ export default function MonthScreen() {
           {step(-1, t('month.prev'), 'back')}
           {step(1, t('month.next'), 'forward')}
         </View>
-        <View style={styles.barRow}>
-          <View style={{ flex: 1 }}><Bar pct={overall.pct ?? 0} height={5} /></View>
-          <Text style={[styles.pct, { color: th.accentText }]}>{overall.pct === null ? '–' : `${overall.pct}%`}</Text>
-        </View>
-        <Text style={[styles.overall, { color: th.subtle }]}>{`${t('month.overall')} · ${t('month.overallHelp')}`}</Text>
+        {/* The month's number opens Stats on this month (TR-118, TR-53), "–" included. It looks as the canvas draws it. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t('month.overall')}: ${overall.pct === null ? t('stats.noData') : `${overall.pct}%`}`}
+          accessibilityHint={t('month.openStats')}
+          onPress={() => router.navigate({ pathname: '/(tabs)/stats', params: { y, m, at: String(Date.now()) } })}>
+          <View style={styles.barRow}>
+            <View style={{ flex: 1 }}><Bar pct={overall.pct ?? 0} height={5} /></View>
+            <Text style={[styles.pct, { color: th.accentText }]}>{overall.pct === null ? '–' : `${overall.pct}%`}</Text>
+          </View>
+          <Text style={[styles.overall, { color: th.subtle }]}>{`${t('month.overall')} · ${t('month.overallHelp')}`}</Text>
+        </Pressable>
       </View>
       {active.length ? (
         <MonthGrid key={`${y}-${m}`} y={y} m={m} />

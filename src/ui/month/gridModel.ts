@@ -72,4 +72,10 @@ export function shiftMonth(y: number, m: number, delta: number): { y: number; m:
   return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
 }
 
+/** A month passed in a route's params ("2026", "8"), as Month opens Stats on it (TR-118); null when it is not one. */
+export function monthParam(y: unknown, m: unknown): { y: number; m: number } | null {
+  const [year, month] = [Number(y), Number(m)];
+  return Number.isInteger(year) && Number.isInteger(month) && year >= 1000 && year <= 9999 && month >= 1 && month <= 12 ? { y: year, m: month } : null;
+}
+
 export { addDays };

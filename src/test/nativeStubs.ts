@@ -10,7 +10,9 @@ import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
 type Props = {
   children?: ReactNode;
   accessibilityLabel?: string;
-  /** What a control is to a screen reader ("button", "switch"…) and its state, written out as role and aria-checked. */
+  /** What a screen reader adds after a control's label: what it does ("Opens Stats"). */
+  accessibilityHint?: string;
+  /** What a control is to a screen reader ("button", "switch"…) and its state, written out as role, aria-checked and aria-selected. */
   accessibilityRole?: string;
   accessibilityState?: { checked?: boolean | 'mixed'; selected?: boolean; disabled?: boolean };
   value?: unknown;
@@ -120,11 +122,12 @@ class AnimatedValue {
 export const platform = { OS: 'ios' as string, select: <T,>(o: Record<string, T>): T | undefined => o[platform.OS] ?? o.default };
 
 /**
- * Every Pressable of the last renders, by its label (or its text), with its handlers, its style (unpressed,
+ * Every Pressable of the last renders, by its label (or its text), with its hint, its handlers, its style (unpressed,
  * flattened), its hit slop and the screen reader's actions on it.
  */
 export const pressables: {
   label: string;
+  hint?: string;
   onPress?: () => unknown;
   onLongPress?: () => unknown;
   disabled: boolean;
@@ -174,9 +177,13 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
-    return createElement('button', { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), ...colours(style) }, children);
+  Pressable: function Pressable({ children, accessibilityLabel, accessibilityHint, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, style }: Props) {
+    pressables.push({ label: accessibilityLabel ?? textOf(children), hint: accessibilityHint, onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
+    return createElement(
+      'button',
+      { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), 'aria-selected': attr(accessibilityState?.selected), ...colours(style) },
+      children,
+    );
   },
   ScrollView: host('div'),
   FlatList,

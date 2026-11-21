@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPol
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
-import { shiftMonth } from '@/src/ui/month/gridModel';
+import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
 import { accentRamp, activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
@@ -21,8 +21,20 @@ export default function StatsScreen() {
   const lang = useAppStore((s) => s.lang);
   const logs = useAppStore((s) => s.logs);
   const L = useLogLookup();
-  const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
-  const [selected, setSelected] = useState<string | null>(null);
+  // Month opens Stats on the month it shows (TR-118), or on one activity of it. The tab stays mounted once opened,
+  // so a later request arrives as new params, `at` telling it apart from the one before; the screen takes it up as
+  // it renders, the way React adjusts state to new props.
+  const asked = useLocalSearchParams<{ y?: string; m?: string; activity?: string; at?: string }>();
+  const request = [asked.at, asked.y, asked.m, asked.activity].join('|');
+  const [{ y, m }, setYm] = useState(() => monthParam(asked.y, asked.m) ?? { y: parseKey(today).y, m: parseKey(today).m });
+  const [selected, setSelected] = useState<string | null>(() => asked.activity ?? null);
+  const [takenUp, setTakenUp] = useState(request);
+  if (takenUp !== request) {
+    setTakenUp(request);
+    const month = monthParam(asked.y, asked.m);
+    if (month) setYm(month);
+    setSelected(asked.activity ?? null);
+  }
 
   const logList = useMemo(() => Object.values(logs), [logs]);
   // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115).
