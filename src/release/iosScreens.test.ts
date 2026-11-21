@@ -14,14 +14,15 @@ import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, monthNa
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
-import { Sheet } from '../ui/controls';
+import { Button } from '../ui/components';
+import { Sheet, Stepper } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, activityColors, dark, light, mix, neutral, rgba, space } from '../ui/tokens';
+import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -550,6 +551,31 @@ describe('The tab bar (TR-134)', () => {
       expect(pressables.find((p) => p.label === t('editor.newTitle', undefined, 'en'))?.style).toMatchObject({ backgroundColor: th.bg, borderColor: accentRamp[500] });
     });
   }
+});
+
+describe('Disabled controls (TR-150)', () => {
+  // Every disabled control drops to Nocturne's 45 %, from the one definition in tokens.ts: a stepper at the end of its
+  // range (it showed nothing) and a disabled button (Delete all data before the word is typed used its own 0.4).
+  it('dims the − of a stepper at its minimum, and leaves the + as it is', () => {
+    render(() => createElement(Stepper, { value: 1, min: 1, max: 30, onChange: () => {}, accessibilityLabel: 'Days' }), 'ios', 'en');
+    const [minus, plus] = ['Days −', 'Days +'].map((label) => pressables.find((p) => p.label === label));
+    expect(minus).toMatchObject({ disabled: true, style: { opacity: DISABLED_OPACITY } });
+    expect(plus?.disabled).toBe(false);
+    expect(plus?.style.opacity).toBeUndefined();
+  });
+  it('dims a disabled button, a danger one included', () => {
+    render(() => createElement(Button, { label: 'Delete all data', tone: 'danger', disabled: true, onPress: () => {} }), 'android', 'en');
+    expect(pressables.find((p) => p.label === 'Delete all data')).toMatchObject({ disabled: true, style: { opacity: DISABLED_OPACITY, borderColor: dark.danger } });
+  });
+  it("draws the editor's Delete as a danger ghost button, which asks before deleting", () => {
+    appStore.upsertActivity({ ...newDraft('ink', appStore.getState().today), name: 'Ink' });
+    route.params = { id: 'ink' };
+    const { html } = render(Editor, 'ios', 'en');
+    expect(html).toContain(`data-color="${dark.danger}">${t('editor.delete', undefined, 'en')}</span></button>`);
+    press(t('editor.delete', undefined, 'en'));
+    expect(alerts.at(-1)?.buttons).toEqual([t('editor.cancel', undefined, 'en'), t('editor.delete', undefined, 'en')]);
+    appStore.deleteActivity('ink');
+  });
 });
 
 describe('Unarchive in Settings with 5 active activities', () => {

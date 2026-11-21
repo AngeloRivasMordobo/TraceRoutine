@@ -13,15 +13,16 @@ import { formatShortDate, freqLabel, LANGS, t, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
-import { Button, Kicker, Title, ToastHost } from '@/src/ui/components';
+import { Button, Kicker, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { Logo } from '@/src/ui/Logo';
 import { TimeField } from '@/src/ui/TimeField';
+import { usePressState } from '@/src/ui/states';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
-import { accentRamp, activityColor, font, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
+import { accentRamp, activityColor, focusRing, font, radius, space, stateFill, stateInk, TOUCH, track as trackEm } from '@/src/ui/tokens';
 
 
 /** Settings (TR-63 … TR-69). Every change applies instantly. */
@@ -147,9 +148,7 @@ export default function SettingsScreen() {
               <View key={a.id} style={[styles.archivedRow, { borderBottomColor: th.surface2 }]}>
                 <ActivityIcon name={a.icon} color={activityColor(a.color)} size={16} />
                 <Text style={[styles.archivedName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
-                <Pressable onPress={() => unarchive(a.id)} accessibilityRole="button" hitSlop={8}>
-                  <Text style={{ color: th.accent, fontFamily: font.family, fontSize: font.size.sm }}>{t('settings.unarchive')}</Text>
-                </Pressable>
+                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={8} />
               </View>
             ))}
           </>
@@ -201,9 +200,8 @@ export default function SettingsScreen() {
       </Sheet>
       <Sheet visible={deleteStep === 2} onClose={() => { setDeleteStep(0); setTyped(''); }} title={t('settings.deleteType')}>
         <Input value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder={t('settings.deleteWord')}  />
-        <Pressable disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} accessibilityRole="button" style={[styles.deleteBtn, { borderColor: th.danger, opacity: typed.trim().toUpperCase() === t('settings.deleteWord') ? 1 : 0.4 }]}>
-          <Text style={{ fontFamily: font.medium, color: th.danger }}>{t('settings.deleteAll')}</Text>
-        </Pressable>
+        {/* Until the word is typed the button is disabled, and dimmed as every disabled control is (TR-150). */}
+        <Button label={t('settings.deleteAll')} tone="danger" disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} style={{ marginTop: space[4] }} />
       </Sheet>
       <ToastHost />
     </SafeAreaView>
@@ -215,40 +213,54 @@ function PillSeg<T extends string>({ options, value, onChange }: { options: { va
   const th = useTheme();
   return (
     <View style={[styles.pill, { borderColor: th.line }]} accessibilityRole="radiogroup">
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            key={o.value}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            onPress={() => onChange(o.value)}
-            // accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps the
-            // label (onAccentTint, accent-800 there) readable instead of painting it on its own colour.
-            style={[styles.pillOpt, on && { backgroundColor: th.accentTint }]}>
-            <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
+      {options.map((o) => (
+        <PillOption key={o.value} label={o.label} on={o.value === value} onPress={() => onChange(o.value)} />
+      ))}
     </View>
   );
 }
 
-/** A settings row that performs an action, with the design's trailing caret. */
+/**
+ * One option of the pill toggle. accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps
+ * the label (onAccentTint, accent-800 there) readable instead of painting it on its own colour. The others take the
+ * secondary tints hovered and pressed, and the focus ring inside the pill, which clips (TR-150).
+ */
+function PillOption({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      {...ui.handlers}
+      style={[styles.pillOpt, { backgroundColor: on ? th.accentTint : stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)]}>
+      <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * A settings row that performs an action, with the design's trailing caret. Hovered or pressed, its words turn the
+ * accent text, as the canvas hovers these rows (TR-150). The danger row keeps its colour and takes a ghost button's
+ * tint of it instead, as the other danger controls do.
+ */
 function ActionRow({ icon, label, onPress, danger }: { icon: UIIconKey; label: string; onPress: () => void; danger?: boolean }) {
   const th = useTheme();
-  const tint = danger ? th.danger : th.text;
+  const ui = usePressState();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderBottomColor: th.surface2, opacity: pressed ? 0.6 : 1 }]}>
+      {...ui.handlers}
+      style={[styles.row, { borderBottomColor: th.surface2 }, danger && { backgroundColor: stateFill(th, 'ghost', ui, { ink: th.danger }) }, ui.focused && focusRing(th)]}>
       <UIIcon name={icon} color={danger ? th.danger : th.icon} size={16} />
-      <Text style={[styles.rowLabel, { color: tint, flex: 1 }]}>{label}</Text>
+      <Text style={[styles.rowLabel, { color: danger ? th.danger : stateInk(th, th.text, ui), flex: 1 }]}>{label}</Text>
       {!danger && <UIIcon name="forward" color={th.faint} size={13} />}
     </Pressable>
   );
 }
+
 
 function Row({ icon, label, help, children }: { icon: UIIconKey; label: string; help?: string; children: React.ReactNode }) {
   const th = useTheme();
@@ -281,6 +293,5 @@ const styles = StyleSheet.create({
   proNote: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[3] },
   archivedRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], borderBottomWidth: 1 },
   archivedName: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
-  deleteBtn: { minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: radius.md, marginTop: space[4] },
   foot: { marginTop: space[10], fontSize: font.size.meta, fontFamily: font.family, textAlign: 'center' },
 });

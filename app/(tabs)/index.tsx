@@ -13,7 +13,7 @@ import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, font, mix, neutral, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, font, mix, neutral, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -260,7 +260,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             onPress={tap}
             onLongPress={minimum}
             delayLongPress={450}
-            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressed && { transform: [{ scale: 0.92 }] }]}>
+            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressScale(PRESS_SCALE.check, pressed, reduceMotion)]}>
             {/* The circle itself, so it can pop without moving the touch target. */}
             <Animated.View style={[styles.check, check, { transform: [{ scale: checkScale }] }]}>
               {/* The minimum fills the bottom half of the circle. */}

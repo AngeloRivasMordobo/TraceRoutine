@@ -83,6 +83,11 @@ export interface Theme {
   kicker: string;
   /** Text on an accent-toned tag, which sits on `accentTint`. */
   accentTagText: string;
+  /**
+   * The line of an outlined control while it is pressed: Nocturne's pressed step, one past the base accent —
+   * accent-400 on the dark ground, accent-600 on the light one (readme, "Interaction states"). As a line it keeps
+   * 3:1 on the grounds those controls sit on (TR-150). See `stateLine`.
+   */
   pressed: string;
   /**
    * The tint the Pro card (Android only) fades down from, at 55 %: accent-900 on the dark ground, as the canvas
@@ -157,7 +162,7 @@ export const light: Theme = {
   // (accent-100…400) all but vanish, so text takes the deep steps instead.
   kicker: accentRamp[700],
   accentTagText: accentRamp[800],
-  pressed: accentRamp[700],
+  pressed: accentRamp[600],
   proTint: accentRamp[100],
   danger: '#b3555a',
   // The bar is the ground shaded a little, as the dark bar is; on neutral-300 the inactive tabs fell under AA
@@ -232,6 +237,66 @@ export function elevation(level: 'sm' | 'md' | 'lg', th: Theme) {
 
 /** Minimum touch target (accessibility, TR-75). */
 export const TOUCH = 44;
+
+/*
+ * Interaction states, defined once (the Nocturne readme's "Interaction states", TR-150). Every control takes its
+ * hovered, pressed, focused and disabled look from here; `usePressState` (states.ts) says which it is in.
+ * - A filled, outlined or ghost control (a button, a chip, a segment) takes a tint of its ink as its ground:
+ *   Nocturne's `.btn-*:hover` and `:active`.
+ * - An outlined control drawn round a glyph (the month arrows, a stepper) changes its line: the canvas's hover
+ *   line (accent-600) when hovered, Nocturne's pressed step (`th.pressed`) when pressed.
+ * - A control that is only words (a Settings row, a text link) turns its words the accent text, as the canvas
+ *   hovers Settings' rows and the tab bar (accent-300).
+ * - Keyboard focus is Nocturne's 2 px accent ring, 2 off the control.
+ * - A disabled control drops to 45 % opacity.
+ * Today's check and a Month cell shrink a little while pressed instead (PRESS_SCALE).
+ */
+
+/** Where a control is: pressed, under a mouse or trackpad, or holding keyboard focus. */
+export type InteractionState = { pressed?: boolean; hovered?: boolean; focused?: boolean };
+
+/** Nocturne's disabled controls drop to 45 % opacity. */
+export const DISABLED_OPACITY = 0.45;
+
+/** Nocturne's tints by kind of control: the accent on a primary and a ghost, the text on a secondary. */
+export const STATE_TINT = {
+  primary: { hovered: 0.12, pressed: 0.22 },
+  secondary: { hovered: 0.07, pressed: 0.14 },
+  ghost: { hovered: 0.1, pressed: 0.18 },
+} as const;
+export type StateKind = keyof typeof STATE_TINT;
+
+/**
+ * The ground of a `kind` control hovered or pressed, or undefined at rest. Its ink is the accent (the text on a
+ * secondary) unless the control has its own, as a danger one does. Over an opaque `ground` the tint is mixed in, so
+ * the control stays opaque.
+ */
+export function stateFill(th: Theme, kind: StateKind, state: InteractionState, own: { ink?: string; ground?: string } = {}): string | undefined {
+  const amount = state.pressed ? STATE_TINT[kind].pressed : state.hovered ? STATE_TINT[kind].hovered : 0;
+  if (!amount) return undefined;
+  const ink = own.ink ?? (kind === 'secondary' ? th.text : th.accent);
+  return own.ground ? mix(own.ground, ink, amount) : rgba(ink, amount);
+}
+
+/**
+ * The line of an outlined control drawn round a glyph: the theme's line at rest, accent-600 hovered (`accentLine`,
+ * the canvas's hover line) and `th.pressed` pressed.
+ */
+export const stateLine = (th: Theme, state: InteractionState): string => (state.pressed ? th.pressed : state.hovered ? th.accentLine : th.line);
+
+/** The words of a control that is only words: `rest` at rest, the accent text hovered or pressed. */
+export const stateInk = (th: Theme, rest: string, state: InteractionState): string => (state.pressed || state.hovered ? th.accentText : rest);
+
+/** Keyboard focus: the accent ring, 2 wide and 2 off the control, or 2 inside it where the control clips (a segment). */
+export function focusRing(th: Theme, inset = false) {
+  return { outlineWidth: 2, outlineStyle: 'solid', outlineColor: th.accent, outlineOffset: inset ? -2 : 2 } as const;
+}
+
+/** How far Today's check and a Month cell shrink while pressed. */
+export const PRESS_SCALE = { check: 0.92, cell: 0.9 } as const;
+
+/** The shrink of a pressed control, or nothing: at rest, and under Reduce Motion (TR-75). */
+export const pressScale = (scale: number, pressed: boolean, reduceMotion: boolean) => (pressed && !reduceMotion ? { transform: [{ scale }] } : null);
 
 /**
  * An opaque blend of `top` over `bottom`, the equivalent of the design's

@@ -8,6 +8,7 @@ import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { t } from '../i18n';
 import { inputStyle } from './controls';
 import { dateToTime, timeToDate } from './editor/editorModel';
+import { usePressState } from './states';
 import { useTheme } from './theme';
 import { font } from './tokens';
 
@@ -20,6 +21,7 @@ export interface TimeFieldProps {
 
 export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: TimeFieldProps) {
   const th = useTheme();
+  const ui = usePressState();
   if (Platform.OS === 'ios') {
     return (
       <DateTimePicker
@@ -48,7 +50,9 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
       onPress={open}
       accessibilityRole="button"
       accessibilityLabel={`${accessibilityLabel}, ${value}`}
-      style={({ pressed }) => [inputStyle(th), styles.field, { width }, pressed && { borderColor: th.accent }]}>
+      {...ui.handlers}
+      // Pressed or holding keyboard focus, the accent border of a focused input (TR-150).
+      style={[inputStyle(th), styles.field, { width }, (ui.pressed || ui.focused) && { borderColor: th.accent }]}>
       <Text style={[styles.text, { color: th.text }]}>{value}</Text>
     </Pressable>
   );

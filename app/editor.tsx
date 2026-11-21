@@ -502,7 +502,7 @@ export default function EditorScreen() {
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />
-              <Pressable onPress={remove} accessibilityRole="button" style={styles.danger}><Text style={{ fontFamily: font.medium, color: th.danger }}>{t('editor.delete')}</Text></Pressable>
+              <Button label={t('editor.delete')} variant="ghost" tone="danger" onPress={remove} />
             </View>
           )}
           <View style={{ height: space[12] }} />
@@ -560,5 +560,4 @@ const styles = StyleSheet.create({
   miniText: { fontSize: font.size.cell },
   summary: { fontFamily: font.family, fontSize: font.size.sm, marginTop: space[3] },
   twoCol: { flexDirection: 'row', gap: space[3] },
-  danger: { minHeight: TOUCH, alignItems: 'center', justifyContent: 'center' },
 });

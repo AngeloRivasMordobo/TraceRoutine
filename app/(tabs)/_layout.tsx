@@ -5,8 +5,9 @@ import { t } from '@/src/i18n';
 import { isTab, tabHref, tabToRestore } from '@/src/navigation/links';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, font, rgba } from '@/src/ui/tokens';
+import { accentRamp, focusRing, font, stateFill } from '@/src/ui/tokens';
 
 const icon = (name: UIIconKey) =>
   function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
@@ -21,15 +22,19 @@ const icon = (name: UIIconKey) =>
 function PlusTabButton() {
   const th = useTheme();
   const router = useRouter();
+  // An accent ring, as a primary button is: hovered and pressed it takes a primary's tint, mixed into its ground (TR-150).
+  const ui = usePressState();
   return (
     <View style={styles.plusSlot}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('editor.newTitle')}
         onPress={() => router.push('/editor')}
-        style={({ pressed }) => [
+        {...ui.handlers}
+        style={[
           styles.plus,
-          { backgroundColor: pressed ? rgba(th.accent, 0.14) : th.bg, borderColor: accentRamp[500], shadowColor: accentRamp[500] },
+          { backgroundColor: stateFill(th, 'primary', ui, { ground: th.bg }) ?? th.bg, borderColor: accentRamp[500], shadowColor: accentRamp[500] },
+          ui.focused && focusRing(th),
         ]}>
         <UIIcon name="plus" color={th.navActive} size={18} />
       </Pressable>

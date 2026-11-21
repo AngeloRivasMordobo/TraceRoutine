@@ -6,35 +6,64 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useReduceMotion } from './motion';
+import { usePressState } from './states';
 import { useTheme } from './theme';
 import { useToast } from './toast';
-import { accentRamp, elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
+import { accentRamp, DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, space, stateFill, stateInk, TOUCH, track } from './tokens';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 
+/**
+ * Nocturne's button, outlined and never filled: primary (an accent outline), secondary (a hairline, in the text
+ * colour) or ghost (no line). `tone="danger"` draws a primary or a ghost in the danger colour (Delete all data,
+ * Delete). Hovered, pressed, focused and disabled, it looks as every control does (tokens.ts, TR-150).
+ */
 export function Button({
   label,
   variant = 'primary',
+  tone = 'accent',
   disabled,
   style,
+  onPressIn,
+  onPressOut,
+  onHoverIn,
+  onHoverOut,
+  onFocus,
+  onBlur,
   ...rest
-}: PressableProps & { label: string; variant?: ButtonVariant; style?: StyleProp<ViewStyle> }) {
+}: PressableProps & { label: string; variant?: ButtonVariant; tone?: 'accent' | 'danger'; style?: StyleProp<ViewStyle> }) {
   const th = useTheme();
-  const border = variant === 'primary' ? th.accent : variant === 'secondary' ? th.line : 'transparent';
-  const color = variant === 'secondary' ? th.text : th.accent;
-  const press = variant === 'primary' ? rgba(th.accent, 0.22) : variant === 'secondary' ? rgba(th.text, 0.14) : rgba(th.accent, 0.18);
+  const ui = usePressState({ onPressIn, onPressOut, onHoverIn, onHoverOut, onFocus, onBlur });
+  const ink = variant === 'secondary' ? th.text : tone === 'danger' ? th.danger : th.accent;
+  const border = variant === 'primary' ? ink : variant === 'secondary' ? th.line : 'transparent';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      style={({ pressed }) => [
+      {...ui.handlers}
+      style={[
         styles.button,
-        { borderColor: border, backgroundColor: pressed ? press : 'transparent', opacity: disabled ? 0.45 : 1 },
+        { borderColor: border, backgroundColor: (!disabled && stateFill(th, variant, ui, { ink })) || 'transparent', opacity: disabled ? DISABLED_OPACITY : 1 },
+        ui.focused && focusRing(th),
         style,
       ]}
       {...rest}>
-      <Text style={[styles.buttonLabel, { color }]}>{label}</Text>
+      <Text style={[styles.buttonLabel, { color: ink }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * A control that is only words (Unarchive, Skip, Not now): in `color` at rest, the accent text hovered or pressed, as
+ * the canvas hovers Settings' rows (TR-150).
+ */
+export function TextLink({ label, color, onPress, style, hitSlop }: { label: string; color: string; onPress: () => void; style?: StyleProp<ViewStyle>; hitSlop?: PressableProps['hitSlop'] }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={hitSlop} {...ui.handlers} style={[style, ui.focused && focusRing(th)]}>
+      <Text style={[styles.link, { color: stateInk(th, color, ui) }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -143,20 +172,31 @@ export function Seg<T extends string>({
   const th = useTheme();
   return (
     <View style={[styles.seg, { borderColor: th.line }]} accessibilityRole="radiogroup">
-      {options.map((o, i) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            key={o.value}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            onPress={() => onChange(o.value)}
-            style={[styles.segItem, i > 0 && [styles.segDivider, { borderLeftColor: th.line }], on && { backgroundColor: th.accentTint }]}>
-            <Text style={[styles.segLabel, { color: on ? th.onAccentTint : th.muted }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
+      {options.map((o, i) => (
+        <SegOption key={o.value} label={o.label} on={o.value === value} first={i === 0} onPress={() => onChange(o.value)} />
+      ))}
     </View>
+  );
+}
+
+/** One option of a Seg: the chosen one on the accent tint; the others take the secondary tints, and the focus ring inside. */
+function SegOption({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      {...ui.handlers}
+      style={[
+        styles.segItem,
+        !first && [styles.segDivider, { borderLeftColor: th.line }],
+        { backgroundColor: on ? th.accentTint : stateFill(th, 'secondary', ui) },
+        ui.focused && focusRing(th, true),
+      ]}>
+      <Text style={[styles.segLabel, { color: on ? th.onAccentTint : th.muted }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -209,6 +249,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonLabel: { fontFamily: font.medium, fontSize: font.size.control },
+  link: { fontFamily: font.family, fontSize: font.size.sm },
   card: { borderRadius: radius.lg, borderWidth: 1, padding: space[6] },
   tag: { alignSelf: 'flex-start', borderRadius: radius.tag, borderWidth: 1, paddingHorizontal: space[3], paddingVertical: space[1] },
   tagLabel: { fontFamily: font.medium, fontSize: font.size.xs, letterSpacing: 0.22 },

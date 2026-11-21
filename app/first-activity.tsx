@@ -1,12 +1,14 @@
 import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@/src/i18n';
 import { useAppStore } from '@/src/store/appStore';
-import { Eyebrow } from '@/src/ui/components';
+import { Eyebrow, TextLink } from '@/src/ui/components';
 import { ActivityIcon } from '@/src/ui/icons';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { font, radius, rgba, space, TOUCH, track, type ActivityColor } from '@/src/ui/tokens';
+import { focusRing, font, radius, rgba, space, stateFill, TOUCH, track, type ActivityColor } from '@/src/ui/tokens';
 
 /** `color` is what the editor is prefilled with; the list itself draws every tile in the accent. */
 type Suggestion = { key: string; icon: string; color: ActivityColor; preset: string };
@@ -34,21 +36,39 @@ export default function FirstActivityScreen() {
         <Text style={[styles.lead, { color: th.muted }]}>{t('firstActivity.body')}</Text>
         <View style={{ marginTop: space[8], gap: space[3] }}>
           {SUGGESTIONS.map((s) => (
-            <Pressable key={s.key} onPress={() => open(s)} accessibilityRole="button" style={({ pressed }) => [styles.opt, { borderColor: th.line, backgroundColor: pressed ? th.surface2 : th.surface }]}>
+            <Option key={s.key} kind="secondary" onPress={() => open(s)}>
               <View style={[styles.icon, { backgroundColor: rgba(th.accent, 0.14) }]}><ActivityIcon name={s.icon} color={th.accent} /></View>
               <Text style={[styles.optText, { color: th.text }]}>{t(`firstActivity.${s.key}`)}</Text>
-            </Pressable>
+            </Option>
           ))}
-          <Pressable onPress={() => open()} accessibilityRole="button" style={({ pressed }) => [styles.opt, { borderColor: th.accent, backgroundColor: pressed ? th.surface2 : 'transparent' }]}>
+          <Option kind="primary" onPress={() => open()}>
             <Text style={[styles.optText, { color: th.accent, textAlign: 'center', flex: 1 }]}>{t('firstActivity.other')}</Text>
-          </Pressable>
+          </Option>
         </View>
         <View style={{ flex: 1 }} />
-        <Pressable onPress={() => router.replace('/(tabs)')} accessibilityRole="button" style={styles.skip}>
-          {({ pressed }) => <Text style={{ color: pressed ? th.text : th.subtle, fontFamily: font.family, fontSize: font.size.sm }}>{t('firstActivity.skip')}</Text>}
-        </Pressable>
+        <TextLink label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} />
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * A suggestion on its surface, or "Something else" in the accent's outline: hovered and pressed they take the tints of a
+ * secondary and a primary button, the suggestion's mixed into its surface so it stays opaque (TR-150).
+ */
+function Option({ kind, onPress, children }: { kind: 'secondary' | 'primary'; onPress: () => void; children: ReactNode }) {
+  const th = useTheme();
+  const ui = usePressState();
+  const primary = kind === 'primary';
+  const rest = primary ? 'transparent' : th.surface;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      {...ui.handlers}
+      style={[styles.opt, { borderColor: primary ? th.accent : th.line, backgroundColor: stateFill(th, kind, ui, primary ? {} : { ground: th.surface }) ?? rest }, ui.focused && focusRing(th)]}>
+      {children}
+    </Pressable>
   );
 }
 

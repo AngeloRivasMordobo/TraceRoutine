@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, dark, light, mix, neutral } = await import('./tokens');
+const { accentRamp, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -76,5 +76,49 @@ describe('light theme', () => {
   it('labels every tab at 4.5:1 on a bar a shade darker than the ground, as the dark bar is (TR-134)', () => {
     expect(contrast(light.navInactive, light.chrome)).toBeGreaterThanOrEqual(4.5);
     expect(luminance(light.chrome)).toBeLessThan(luminance(light.bg));
+  });
+});
+
+describe('interaction states, defined once (TR-150)', () => {
+  it("takes Nocturne's values: 45 % disabled, its hover and active tints, a 2-point accent ring 2 off the control", () => {
+    expect(DISABLED_OPACITY).toBe(0.45);
+    expect(STATE_TINT).toEqual({ primary: { hovered: 0.12, pressed: 0.22 }, secondary: { hovered: 0.07, pressed: 0.14 }, ghost: { hovered: 0.1, pressed: 0.18 } });
+    expect(focusRing(dark)).toEqual({ outlineWidth: 2, outlineStyle: 'solid', outlineColor: dark.accent, outlineOffset: 2 });
+    expect(focusRing(light, true).outlineOffset).toBe(-2); // inside a segment, which clips
+  });
+  it("keeps the pressed step of the readme: accent-400 on the dark ground, accent-600 on the light one", () => {
+    expect(dark.pressed).toBe(accentRamp[400]);
+    expect(light.pressed).toBe(accentRamp[600]);
+  });
+  it('draws the pressed line at 3:1 on the grounds the outlined controls sit on, which is what WCAG asks of a line', () => {
+    for (const th of [dark, light]) for (const ground of [th.bg, th.surface, th.chrome]) expect(contrast(th.pressed, ground)).toBeGreaterThanOrEqual(3);
+  });
+  it("tints a control's ground with its ink, and nothing at rest", () => {
+    for (const th of [dark, light]) {
+      expect(stateFill(th, 'primary', {})).toBeUndefined();
+      expect(stateFill(th, 'primary', { pressed: true })).toBe(rgba(th.accent, 0.22));
+      expect(stateFill(th, 'secondary', { hovered: true })).toBe(rgba(th.text, 0.07));
+      expect(stateFill(th, 'ghost', { pressed: true, hovered: true }, { ink: th.danger })).toBe(rgba(th.danger, 0.18));
+      // Over an opaque ground the tint is mixed in, so the control stays opaque.
+      expect(stateFill(th, 'secondary', { pressed: true }, { ground: th.surface })).toBe(mix(th.surface, th.text, 0.14));
+    }
+  });
+  it("changes an outlined glyph control's line: the canvas's hover line hovered, the pressed step pressed", () => {
+    for (const th of [dark, light]) {
+      expect(stateLine(th, {})).toBe(th.line);
+      expect(stateLine(th, { hovered: true })).toBe(accentRamp[600]);
+      expect(stateLine(th, { pressed: true, hovered: true })).toBe(th.pressed);
+    }
+  });
+  it('turns the words of a control that is only words the accent text, hovered or pressed', () => {
+    expect(stateInk(dark, dark.text, {})).toBe(dark.text);
+    expect(stateInk(dark, dark.text, { pressed: true })).toBe(accentRamp[300]); // the canvas's hover on Settings' rows
+    expect(stateInk(light, light.subtle, { hovered: true })).toBe(light.accentText);
+  });
+  it("shrinks Today's check and a Month cell while pressed, and neither under Reduce Motion", () => {
+    expect(PRESS_SCALE).toEqual({ check: 0.92, cell: 0.9 });
+    expect(pressScale(PRESS_SCALE.cell, true, false)).toEqual({ transform: [{ scale: 0.9 }] });
+    expect(pressScale(PRESS_SCALE.cell, true, true)).toBeNull();
+    expect(pressScale(PRESS_SCALE.check, false, false)).toBeNull();
   });
 });

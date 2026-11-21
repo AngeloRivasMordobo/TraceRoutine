@@ -6,8 +6,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReduceMotion } from './motion';
+import { usePressState } from './states';
 import { useTheme } from './theme';
-import { accentRamp, elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
+import { accentRamp, DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, rgba, space, stateFill, stateLine, TOUCH, track } from './tokens';
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
@@ -39,23 +40,32 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
 
 export function Stepper({ value, min, max, onChange, accessibilityLabel }: { value: number; min: number; max: number; onChange: (v: number) => void; accessibilityLabel: string }) {
   const th = useTheme();
-  const btn = (delta: number, label: string) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${accessibilityLabel} ${label}`}
-      disabled={delta < 0 ? value <= min : value >= max}
-      onPress={() => onChange(Math.min(max, Math.max(min, value + delta)))}
-      hitSlop={9}
-      style={({ pressed }) => [styles.stepBtn, { borderColor: th.line }, pressed && { backgroundColor: rgba(th.accent, 0.14) }]}>
-      <Text style={[styles.stepGlyph, { color: th.textSoft }]}>{label}</Text>
-    </Pressable>
-  );
+  const step = (delta: number) => () => onChange(Math.min(max, Math.max(min, value + delta)));
   return (
     <View style={styles.stepper}>
-      {btn(-1, '−')}
+      <StepButton glyph="−" label={`${accessibilityLabel} −`} disabled={value <= min} onPress={step(-1)} />
       <Text style={[styles.stepValue, { color: th.accentText }]} accessibilityLabel={`${accessibilityLabel}: ${value}`}>{value}</Text>
-      {btn(1, '+')}
+      <StepButton glyph="+" label={`${accessibilityLabel} +`} disabled={value >= max} onPress={step(1)} />
     </View>
+  );
+}
+
+/** A stepper's − or +: the canvas's 26-point outlined circle, its line the shared pressed one, dimmed at the end of the range. */
+function StepButton({ glyph, label, disabled, onPress }: { glyph: string; label: string; disabled: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={9}
+      {...ui.handlers}
+      style={[styles.stepBtn, { borderColor: stateLine(th, disabled ? {} : ui) }, disabled && { opacity: DISABLED_OPACITY }, ui.focused && focusRing(th)]}>
+      <Text style={[styles.stepGlyph, { color: th.textSoft }]}>{glyph}</Text>
+    </Pressable>
   );
 }
 
@@ -67,17 +77,21 @@ type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPres
   style?: StyleProp<ViewStyle>;
 };
 
-export function Chip({ label, on, accessibilityLabel, style, ...handlers }: ChipProps) {
+/** A chip: chosen, on the accent tint; otherwise a hairline that takes the secondary tints hovered and pressed. */
+export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...handlers }: ChipProps) {
   const th = useTheme();
+  const ui = usePressState({ onPressOut });
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: !!on }}
       {...handlers}
-      style={({ pressed }) => [
+      {...ui.handlers}
+      style={[
         styles.chip,
-        { borderColor: on ? th.accentLine : th.line, backgroundColor: on ? th.accentTint : pressed ? rgba(th.accent, 0.1) : 'transparent' },
+        { borderColor: on ? th.accentLine : th.line, backgroundColor: on ? th.accentTint : (stateFill(th, 'secondary', ui) ?? 'transparent') },
+        ui.focused && focusRing(th),
         style,
       ]}>
       <Text style={[styles.chipLabel, { color: on ? th.onAccentTint : th.icon }]}>{label}</Text>
@@ -119,6 +133,7 @@ function CanvasToggle({ value, onValueChange, accessibilityLabel }: ToggleProps)
     if (reduceMotion) on.setValue(value ? 1 : 0);
     else Animated.timing(on, { toValue: value ? 1 : 0, duration: 200, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: false }).start();
   }, [on, value, reduceMotion]);
+  const ui = usePressState();
   const backgroundColor = on.interpolate({ inputRange: [0, 1], outputRange: [th.line, accentRamp[600]] });
   const translateX = on.interpolate({ inputRange: [0, 1], outputRange: [0, TOGGLE.width - 2 * TOGGLE.padding - TOGGLE.knob] });
   return (
@@ -127,7 +142,9 @@ function CanvasToggle({ value, onValueChange, accessibilityLabel }: ToggleProps)
       accessibilityRole="switch"
       accessibilityState={{ checked: value }}
       accessibilityLabel={accessibilityLabel}
-      hitSlop={TOGGLE_SLOP}>
+      hitSlop={TOGGLE_SLOP}
+      {...ui.handlers}
+      style={ui.focused ? [styles.toggleFrame, focusRing(th)] : undefined}>
       <Animated.View style={[styles.toggle, { backgroundColor }]}>
         <Animated.View style={[styles.knob, { backgroundColor: knobColor(th), transform: [{ translateX }] }]} />
       </Animated.View>
@@ -164,7 +181,7 @@ export const inputStyle = (th: ReturnType<typeof useTheme>) => ({
   fontFamily: font.family,
 });
 
-/** The canvas's `.input`: an accent caret and an accent border while focused. */
+/** The canvas's `.input`: an accent caret and an accent border while focused; one that can't be edited is dimmed, as a disabled control is. */
 export function Input({ style, onFocus, onBlur, placeholderTextColor, ...props }: TextInputProps) {
   const th = useTheme();
   const [focused, setFocused] = useState(false);
@@ -176,7 +193,7 @@ export function Input({ style, onFocus, onBlur, placeholderTextColor, ...props }
       placeholderTextColor={placeholderTextColor ?? th.faint}
       onFocus={(e) => { setFocused(true); onFocus?.(e); }}
       onBlur={(e) => { setFocused(false); onBlur?.(e); }}
-      style={[inputStyle(th), focused && { borderColor: th.accent }, style]}
+      style={[inputStyle(th), focused && { borderColor: th.accent }, props.editable === false && { opacity: DISABLED_OPACITY }, style]}
     />
   );
 }
@@ -193,6 +210,7 @@ const styles = StyleSheet.create({
   stepValue: { fontFamily: font.mono, fontWeight: '500', minWidth: space[8], textAlign: 'center', fontSize: font.size.md },
   chip: { minHeight: 36, paddingHorizontal: space[4], paddingVertical: space[2], borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center' },
   chipLabel: { fontFamily: font.medium, fontSize: font.size.meta },
+  toggleFrame: { borderRadius: radius.pill },
   toggle: { width: TOGGLE.width, height: TOGGLE.height, borderRadius: radius.pill, padding: TOGGLE.padding, justifyContent: 'center' },
   knob: { width: TOGGLE.knob, height: TOGGLE.knob, borderRadius: radius.pill },
   label: { fontFamily: font.medium, fontSize: font.size.meta, letterSpacing: track('label', font.size.meta), marginTop: space[5], marginBottom: space[3] },

@@ -8,8 +8,9 @@
  */
 import { Pressable, StyleSheet, Text, View, type Insets } from 'react-native';
 import type { CellState } from '../engine';
+import { useReduceMotion } from './motion';
 import { useTheme } from './theme';
-import { accentRamp, font, neutral, radius, rgba } from './tokens';
+import { accentRamp, font, neutral, PRESS_SCALE, pressScale, radius, rgba } from './tokens';
 
 interface Props {
   state: CellState;
@@ -32,6 +33,7 @@ const FLEX = 0.08;
 
 export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress, hitSlop = 6 }: Props) {
   const th = useTheme();
+  const reduceMotion = useReduceMotion();
   const r = Math.max(2, Math.round(size * 0.3));
   const base = {
     width: size,
@@ -94,7 +96,7 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}
-      style={({ pressed }) => [pressed && !disabled && { transform: [{ scale: 0.9 }] }]}>
+      style={({ pressed }) => [pressScale(PRESS_SCALE.cell, pressed && !disabled, reduceMotion)]}>
       {content}
     </Pressable>
   );

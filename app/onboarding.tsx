@@ -5,11 +5,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { track } from '@/src/analytics';
 import { t } from '@/src/i18n';
 import { appStore, useAppStore } from '@/src/store/appStore';
-import { Button } from '@/src/ui/components';
+import { Button, TextLink } from '@/src/ui/components';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { Logo } from '@/src/ui/Logo';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, activityColors, font, neutral, radius, space, track as trackEm } from '@/src/ui/tokens';
+import { accentRamp, activityColors, focusRing, font, neutral, radius, space, stateInk, stateLine, track as trackEm } from '@/src/ui/tokens';
 
 /**
  * Three-step onboarding, as the design canvas lays it out: a brand cover, the
@@ -22,6 +23,8 @@ export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const [step, setStep] = useState(0);
   const scroll = useRef<ScrollView>(null);
+  // The language pill, as the canvas hovers it: an accent-600 line and accent-300 words; pressed, the shared pressed line.
+  const langUi = usePressState();
   const goTo = (i: number) => { setStep(i); scroll.current?.scrollTo({ x: i * width, animated: true }); };
   const finish = (skipped: boolean) => {
     track(skipped ? 'onboarding_skipped' : 'onboarding_completed');
@@ -57,9 +60,10 @@ export default function OnboardingScreen() {
           onPress={() => appStore.setLang(lang === 'es' ? 'en' : 'es')}
           accessibilityRole="button"
           accessibilityLabel={t('onboarding.language')}
-          style={({ pressed }) => [styles.lang, { borderColor: pressed ? accentRamp[600] : th.line }]}>
-          <UIIcon name="globe" color={th.icon} size={13} />
-          <Text style={[styles.langLabel, { color: th.icon }]}>{lang.toUpperCase()}</Text>
+          {...langUi.handlers}
+          style={[styles.lang, { borderColor: stateLine(th, langUi) }, langUi.focused && focusRing(th)]}>
+          <UIIcon name="globe" color={stateInk(th, th.icon, langUi)} size={13} />
+          <Text style={[styles.langLabel, { color: stateInk(th, th.icon, langUi) }]}>{lang.toUpperCase()}</Text>
         </Pressable>
       </View>
 
@@ -109,9 +113,7 @@ export default function OnboardingScreen() {
         {step === 2
           ? <Button label={t('onboarding.start')} onPress={() => finish(false)} />
           : <Button label={t('onboarding.next')} onPress={() => goTo(step + 1)} />}
-        <Pressable onPress={() => finish(true)} accessibilityRole="button" style={styles.skip}>
-          {({ pressed }) => <Text style={{ color: pressed ? th.text : th.subtle, fontFamily: font.family, fontSize: font.size.sm }}>{t('onboarding.skip')}</Text>}
-        </Pressable>
+        <TextLink label={t('onboarding.skip')} color={th.subtle} onPress={() => finish(true)} style={styles.skip} />
       </View>
     </SafeAreaView>
   );
