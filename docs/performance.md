@@ -1,0 +1,97 @@
+# Performance and size (TR-78)
+
+What TR-78 asks for, what the code does about it, what has been measured and what is still to measure on devices. Device rows are filled in during QA on a release build (EAS `preview` or `production` profile). A development client loads its JavaScript from Metro, so it is not representative.
+
+## Targets
+
+| Area | Target (TR-78) |
+| --- | --- |
+| Cold start | Under 2 s on a mid-range Android (reference: a two-year-old Samsung Galaxy A) and under 1.5 s on a three-year-old iPhone |
+| Month grid | No dropped frames while scrolling and tapping cells with 10 activities × 31 days |
+| Download size | Under 40 MB on both stores |
+| Battery | No background work beyond rescheduling the daily reminders |
+| Build | Hermes on; optimised images and fonts; no charting library |
+
+## What the code does
+
+- **Hermes.** Expo SDK 57 uses Hermes by default and `app.json` does not change `jsEngine`. `expo export` writes Hermes bytecode (`.hbc`) for both platforms.
+- **No charting library.** Stats draws its trend line with `react-native-svg` (`Polyline`), and `package.json` has no chart dependency.
+- **Icons one file at a time.** `src/ui/icons.tsx` imports each of its 45 Phosphor icons from `phosphor-react-native/src/icons/<Name>`. The package root re-exports about 1,500 icons, each with six weights. Types still come from the root, through `import type`.
+- **Fonts one weight at a time.** `app/_layout.tsx` loads Inter 400 and 500 from `@expo-google-fonts/inter/400Regular` and `/500Medium`. The package root requires all 18 font files (6.2 MB). These are the same two font files as before, so text looks exactly the same.
+- **The engine reads each history once per log lookup** (TR-78 and TR-48, commit 0b083ed). The store hands out one lookup per logs object. The rules that count from the last time keep what they work out per lookup and activity, instead of walking the history again for every cell.
+
+## Measured: JavaScript and assets per platform
+
+Measured with `EXPO_NO_TELEMETRY=1 npx expo export --platform android --platform ios`. 1 MB is 1,000,000 bytes, as `expo export` prints it. Measured on 2026-11-21 with Expo SDK 57.0.17, React Native 0.86.3, hermes-compiler 250829098.0.17, phosphor-react-native 3.0.6 and @expo-google-fonts/inter 0.4.2. "Before" is commit 0b083ed, "after" is the commit that added this file (same code, new imports).
+
+| Platform | | Before (0b083ed) | After | Budget (CI) |
+| --- | --- | --- | --- | --- |
+| Android | Bundle | 13.01 MB (13,005,010 B) | 6.90 MB (6,896,739 B) | 8 MB |
+| Android | Assets | 7.20 MB, 45 files | 1.67 MB, 29 files | 2 MB |
+| Android | Total | 20.21 MB | 8.57 MB | |
+| iOS | Bundle | 12.79 MB (12,792,337 B) | 6.68 MB (6,681,634 B) | 8 MB |
+| iOS | Assets | 6.24 MB, 41 files | 0.71 MB, 25 files | 2 MB |
+| iOS | Total | 19.03 MB | 7.39 MB | |
+
+The source maps of the new export show what ships. On each platform that is the 45 icon files with their weight definitions and Phosphor's shared base, nothing from the package root, and Inter 400 and 500 (685 KB).
+
+Each Phosphor icon file still imports its types from the package root (`import { type Icon, … }`), and Babel drops that import today. If a toolchain change ever kept it, the whole package would come back, and the budget would fail.
+
+What is left in the assets:
+
+- **Android: Material Symbols 400 (964 KB).** expo-router's native-tabs code requires `expo-symbols`, which loads this font on Android. The app never draws with it. Removing it means changing expo-router or stubbing the module in Metro. That has not been done. Because of this font, Android sits 0.33 MB under the asset budget.
+- **Both platforms: about 23 KB of PNGs** from expo-router and React Navigation.
+
+These are the JavaScript and assets that a build embeds. The store download also carries the native code (Hermes, React Native, the Expo modules), so download size is measured in the stores (see the device table).
+
+## Measured: the engine, in Node (not on a device)
+
+Setup: Node 22.23 on an Apple M5 Max. 10 activities with a year of history (2,103 logs), covering every kind of frequency: daily, every N days (following the calendar and counting from the last time), set weekdays, times per week, and cycles (following the calendar and counting from the last time). Month: November 2026. Each number is the median of 21 runs (11 for Stats), and three separate runs agreed to within 0.8 ms.
+
+| What | 738c76f (before 0b083ed) | 0b083ed |
+| --- | --- | --- |
+| Month grid, with a new lookup (what a tap triggers) | 21 ms | 2.0 ms |
+| Month grid, same lookup (a re-render with no new log) | 21 ms | 1.5 ms |
+| All of Stats (month, best month, weekday pattern, 12-week trend), new lookup | 87 ms | 8.4 ms |
+
+A phone running Hermes is several times slower than this. For TR-48's 50 ms and TR-78's frames, only the device rows count.
+
+## What CI checks
+
+The "Lint · typecheck · tests" job in `.github/workflows/ci.yml` runs two more steps after the tests:
+
+1. `EXPO_NO_TELEMETRY=1 npx expo export --platform android --platform ios --output-dir dist` bundles both platforms the way a release does. So every pull request also proves that native bundling still works.
+2. `node scripts/bundle-budget.mjs dist` fails when a platform has more than 8 MB of bundle or 2 MB of assets, or when the export is missing a platform.
+
+`npm test` also runs `src/release/bundleSize.test.ts`. It checks four things:
+
+- No import takes a value from the root of `phosphor-react-native` or `@expo-google-fonts/inter`.
+- Every icon comes from a file that the installed package publishes.
+- Inter loads only 400 and 500.
+- The budget script itself works, and CI and this file quote the same limits.
+
+To check locally, run the same two commands (`dist/` is gitignored).
+
+## Changing icons, fonts or the budget
+
+- **Adding an icon.** Import it in `src/ui/icons.tsx` from `phosphor-react-native/src/icons/<Name>` (the file name, without "Icon"). Never import it from the package root. `tsconfig.json` maps these paths to the package's `.d.ts` files. Without that mapping, a checkout with no `expo-env.d.ts` (it is not in git, so CI never has one) type-checks Phosphor's own source and fails on its `className` prop (`icon-base.tsx:48`).
+- **Adding a font weight.** Nocturne uses Inter 400 and 500 only. Each extra weight adds about 0.34 MB of assets, and on Android one more is enough to go over the 2 MB budget.
+- **Raising a limit.** Only do it on purpose. Change `BUDGET` in `scripts/bundle-budget.mjs`, update the numbers in "What CI checks" above (the test reads them), and add a line under "Changes" saying what grew and why.
+
+## Device measurements (to fill in during QA)
+
+| Measure | How | Target | Device | OS | Build | Result | Date |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Cold start, Android | `adb shell am force-stop app.traceroutine`, then `adb shell am start -W -n app.traceroutine/.MainActivity`. Take `TotalTime`, median of 5 runs | < 2,000 ms | | | | | |
+| Cold start, iPhone | Xcode › Instruments › App Launch, on the device, median of 5 runs | < 1,500 ms | | | | | |
+| Month grid, 5 activities, Android | `adb shell dumpsys gfxinfo app.traceroutine reset`. Then scroll the grid, change months and tap cells for 10 s. Then `adb shell dumpsys gfxinfo app.traceroutine` and read "Janky frames" | 0 janky frames | | | | | |
+| Month grid, 10 activities, Android | The same, after importing a JSON backup that has 10 activities ("Import backup" › "Replace everything") | 0 janky frames | | | | | |
+| Month grid, 10 activities, iPhone | Instruments › Animation Hitches, same gestures | No hitches | | | | | |
+| Download size, Google Play | Play Console › App bundle explorer › download size of the release | < 40 MB | | | | | |
+| Download size, App Store | App Store Connect › TestFlight › the build › App Store file sizes | < 40 MB | | | | | |
+| Background work | Android: `adb shell dumpsys alarm` and `adb shell dumpsys jobscheduler` list only the reminders. iPhone: Settings › Battery after a day with reminders on | Reminders only | | | | | |
+
+## Changes
+
+- 2026-11-21: per-icon and per-weight imports, plus the CI budget (8 MB of bundle and 2 MB of assets per platform). Android went from 20.21 to 8.57 MB, iOS from 19.03 to 7.39 MB.
+- 2026-11-21 (0b083ed): the engine reads each history once per log lookup. Month grid 21 → 2.0 ms and Stats 87 → 8.4 ms in Node.

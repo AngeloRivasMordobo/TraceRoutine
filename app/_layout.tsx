@@ -1,4 +1,5 @@
-import { Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -21,7 +22,8 @@ function RootLayout() {
   const ready = useAppStore((s) => s.ready);
   // Nocturne is set in Inter at 400 and 500 — the readme forbids heavier headings.
   // React Native picks a face by family name, so each weight registers under the
-  // name src/ui/tokens.ts asks for.
+  // name src/ui/tokens.ts asks for. Each weight comes from its own entry point: the
+  // package root would ship all 18 font files (TR-78, src/release/bundleSize.test.ts).
   const [fontsLoaded] = useFonts({
     Inter: Inter_400Regular,
     'Inter-Medium': Inter_500Medium,
