@@ -449,5 +449,9 @@
     "practice": "Practice Monday, Wednesday and Friday",
     "other": "Something else",
     "skip": "Not now"
+  },
+  "notFound": {
+    "body": "This screen does not exist.",
+    "goToday": "Go to Today"
   }
 }

@@ -449,5 +449,9 @@
     "practice": "Practicar lunes, miércoles y viernes",
     "other": "Otra cosa",
     "skip": "Ahora no"
+  },
+  "notFound": {
+    "body": "Esta pantalla no existe.",
+    "goToday": "Ir a Hoy"
   }
 }
