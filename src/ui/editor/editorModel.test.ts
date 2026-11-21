@@ -44,7 +44,7 @@ describe('editor model', () => {
     expect(dateToTime(timeToDate('08:00g'))).toBe('08:00');
     expect(dateToTime(timeToDate(''))).toBe('08:00');
   });
-  it('opens on a time typed in build 1.0.0 as the time it says, not on 08:00 (TR-107)', () => {
+  it('opens on the time a reminder not written "HH:MM" says ("7:30", from a hand-edited backup), not on 08:00 (TR-107)', () => {
     expect(dateToTime(timeToDate('7:30'))).toBe('07:30');
     expect(dateToTime(timeToDate('19.45'))).toBe('19:45');
     expect(dateToTime(timeToDate('8 pm'))).toBe('20:00');

@@ -138,7 +138,7 @@ describe('the morning summary (TR-60)', () => {
   });
 });
 
-describe('reminder times kept as typed in build 1.0.0 (TR-107)', () => {
+describe('reminder times not written "HH:MM", as a hand-edited backup may carry them (TR-107)', () => {
   it('reads each as the time it says, and text that says no time as none', () => {
     const cases: [string | null | undefined, string | null][] = [
       ['08:00', '08:00'], ['23:59', '23:59'], ['00:00', '00:00'], ['7:30', '07:30'], [' 7:30 ', '07:30'], ['19.30', '19:30'], ['8h30', '08:30'],

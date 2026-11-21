@@ -23,7 +23,7 @@ export interface TimeFieldProps {
 export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: TimeFieldProps) {
   const th = useTheme();
   const ui = usePressState();
-  // A time typed in build 1.0.0 shows as the time it says ("7:30" as 07:30), and as typed when it says none.
+  // A time not written "HH:MM", as a hand-edited backup may bring, shows as the time it says ("7:30" as 07:30), and as it is when it says none.
   const shown = readTime(value) ?? value;
   if (Platform.OS === 'ios') {
     return (

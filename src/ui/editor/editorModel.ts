@@ -69,7 +69,7 @@ export function cycleLegend(steps: CycleStep[]): string {
 }
 
 export function timeToDate(time: string): Date {
-  // A time typed in build 1.0.0 ("7:30", "8 pm") opens on the time it says, not on 08:00 (readTime).
+  // A time not written "HH:MM" ("7:30", "8 pm"), as a hand-edited backup may bring, opens on the time it says, not on 08:00 (readTime).
   const [h, m] = (readTime(time) ?? '08:00').split(':').map(Number);
   return new Date(Date.UTC(2000, 0, 1, h, m));
 }

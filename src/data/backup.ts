@@ -48,8 +48,8 @@ const STATES: readonly unknown[] = ['done', 'min', 'skip'];
 
 /**
  * An activity as the app writes one (TR-66): each field the database requires, and each one the screens read, of
- * the type it holds. The reminder may be any text, as the database keeps it: build 1.0.0 took the time as typed, and
- * the reminder plan reads it (`readTime`).
+ * the type it holds. The reminder may be any text: every build writes "HH:MM" (build 1.0.0's text field refused
+ * anything else on save), but a file edited by hand may carry "7:30", and the reminder plan reads it (`readTime`).
  */
 function isActivity(v: unknown): v is Activity {
   if (!isObject(v) || !isObject(v.freq)) return false;

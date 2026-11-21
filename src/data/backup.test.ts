@@ -56,9 +56,12 @@ describe('what a backup may hold (TR-66)', () => {
     const parsed = parseBackup(toBackup([{ ...newDraft('walk', today), name: 'Walk' }, gym], [{ activityId: 'gym', date: '2026-08-02', state: 'done', value: 30, note: 'easy', reason: null }], {}));
     expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length]).toEqual([2, 1]);
   });
-  it("takes build 1.0.0's: no archive day, and a reminder time kept as it was typed", () => {
+  it("takes build 1.0.0's: no archive day", () => {
     const { archivedOn: _archivedOn, ...old } = gym;
-    expect(parseBackup(file([{ ...old, reminder: '7:30 pm' }])).ok).toBe(true);
+    expect(parseBackup(file([old])).ok).toBe(true);
+  });
+  it('takes a reminder time a hand-edited file carries ("7:30 pm"), which readTime reads', () => {
+    expect(parseBackup(file([{ ...gym, reminder: '7:30 pm' }])).ok).toBe(true);
   });
   it('takes no file with an activity the app could not keep, rather than leave that one and its history out', () => {
     const broken: Record<string, unknown>[] = [

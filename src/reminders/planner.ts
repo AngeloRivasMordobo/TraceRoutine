@@ -32,10 +32,10 @@ export interface PlanOptions {
 const timeLE = (a: string, b: string) => a <= b;
 
 /**
- * A reminder's time as "HH:MM", or null when it does not say one. The editor picks times (TR-107), but build 1.0.0
- * kept them as typed, so its database, or a backup from it, can hold "7:30", "19.30" or "8 pm": each is read as the
- * time it says. The plan compares "HH:MM" as text, so "7:30" would come after "08:00", and schedules nothing for
- * text that says no time.
+ * A reminder's time as "HH:MM", or null when it does not say one. The editor picks times (TR-107), and every build
+ * saved only "HH:MM" (1.0.0's text field refused anything else), but a backup edited by hand can hold "7:30", "19.30"
+ * or "8 pm": each is read as the time it says. The plan compares "HH:MM" as text, so "7:30" would come after "08:00",
+ * and schedules nothing for text that says no time.
  */
 export function readTime(raw: string | null | undefined): string | null {
   const m = /^\s*(\d{1,2})(?:\s*[:.h]\s*(\d{2}))?\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(raw ?? '');

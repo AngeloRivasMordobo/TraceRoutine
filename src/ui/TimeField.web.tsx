@@ -14,7 +14,7 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
   return createElement('input', {
     type: 'time',
     required: true,
-    // A time typed in build 1.0.0 ("7:30") as the "HH:MM" the input takes (readTime).
+    // A time not written "HH:MM" ("7:30", from a hand-edited backup) as the "HH:MM" the input takes (readTime).
     value: readTime(value) ?? value,
     'aria-label': accessibilityLabel,
     onChange: (e: { target: { value: string } }) => {
