@@ -46,6 +46,19 @@ const STEP_DRAG_GRACE_MS = 2000;
  * predictions ("I", "The" over a date). Android keeps the keyboard that is live on Google Play.
  */
 const dateKeyboard = () => (Platform.OS === 'ios' ? ({ keyboardType: 'numbers-and-punctuation', autoCorrect: false, spellCheck: false } as const) : {});
+/**
+ * A colour ring is 37 across and 5.6 from the next one: its taps reach 4 past it, but toward a neighbour only halfway
+ * across the gap, so no two rings share a point. Where two slops overlapped, the later ring took the tap (TR-75).
+ */
+const swatchSlop = (i: number, count: number) => ({ top: 4, bottom: 4, left: i === 0 ? 4 : space[2] / 2, right: i === count - 1 ? 4 : space[2] / 2 });
+/**
+ * The preview's arrows are 26 across and 8.4 apart: each takes taps over 44 points except toward the other, where it
+ * stops halfway. With 9 on both sides, "Next month" took the whole gap and the edge of "Previous month" (TR-148).
+ */
+const PREVIEW_ARROW = 26;
+const ARROW_SLOP = (TOUCH - PREVIEW_ARROW) / 2;
+const PREV_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right: space[3] / 2 };
+const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[3] / 2, right: ARROW_SLOP };
 
 /** Activity editor (TR-31 … TR-38). Everything the preview shows comes from the engine. */
 export default function EditorScreen() {
@@ -279,8 +292,8 @@ export default function EditorScreen() {
 
           <FieldLabel>{t('editor.color')}</FieldLabel>
           <View style={styles.rowGap}>
-            {ACTIVITY_COLOR_KEYS.map((k) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })} hitSlop={4}
+            {ACTIVITY_COLOR_KEYS.map((k, i) => (
+              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })} hitSlop={swatchSlop(i, ACTIVITY_COLOR_KEYS.length)}
                 style={[styles.swatchRing, draft.color === k && { borderColor: th.hues[k] }]}>
                 <View style={[styles.swatch, { backgroundColor: th.hues[k] }]} />
               </Pressable>
@@ -452,8 +465,8 @@ export default function EditorScreen() {
             </View>
             <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
             <View style={styles.previewNav}>
-              <Button variant="icon" icon="back" size={26} iconSize={13} label={t('month.prev')} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
-              <Button variant="icon" icon="forward" size={26} iconSize={13} label={t('month.next')} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
+              <Button variant="icon" icon="back" size={PREVIEW_ARROW} iconSize={13} label={t('month.prev')} hitSlop={PREV_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
+              <Button variant="icon" icon="forward" size={PREVIEW_ARROW} iconSize={13} label={t('month.next')} hitSlop={NEXT_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
             </View>
           </View>
           {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}

@@ -597,10 +597,13 @@ describe('Icon buttons (TR-148)', () => {
     render(Stats, 'android', 'en', 'light');
     for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 9, style: { width: 26, height: 26, borderColor: light.line } });
   });
-  it("draws the editor's back at 32 points and its preview's arrows at 26", () => {
+  it("draws the editor's back at 32 points and its preview's arrows at 26, which stop halfway to each other", () => {
     render(Editor, 'ios', 'en');
     expect(button(t('editor.cancel', undefined, 'en'))).toMatchObject({ hitSlop: 6, style: { width: 32, height: 32, borderColor: dark.line } });
-    for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 9, style: { width: 26, height: 26 } });
+    // 8.4 apart: 9 on each side ran "Next month" over the gap and the edge of "Previous month".
+    const [prev, next] = arrows.map((label) => button(label));
+    expect(prev).toMatchObject({ hitSlop: { top: 9, bottom: 9, left: 9, right: 4.2 }, style: { width: 26, height: 26 } });
+    expect(next).toMatchObject({ hitSlop: { top: 9, bottom: 9, left: 4.2, right: 9 }, style: { width: 26, height: 26 } });
   });
 });
 
@@ -1367,7 +1370,11 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     route.params = { preset: 'mwf' };
     render(Editor, 'android', 'en');
     expect(find('Monday')?.hitSlop).toBe(2); // 40 across, 5.6 apart
-    expect(find(t('editor.chooseColor', { name: t('colors.sky', undefined, 'en') }, 'en'))?.hitSlop).toBe(4); // 37 across
+    // 37 across, 5.6 apart: 4 past each ring, but only halfway toward the next one
+    const colour = (k: string) => find(t('editor.chooseColor', { name: t(`colors.${k}`, undefined, 'en') }, 'en'))?.hitSlop;
+    expect(colour('sky')).toEqual({ top: 4, bottom: 4, left: 4, right: 2.8 });
+    expect(colour('amber')).toEqual({ top: 4, bottom: 4, left: 2.8, right: 2.8 });
+    expect(colour('accent')).toEqual({ top: 4, bottom: 4, left: 2.8, right: 4 });
     expect(find(t('presets.daily', undefined, 'en'))?.hitSlop).toEqual({ top: 4, bottom: 4 }); // a 36-tall chip
   });
   it("takes taps over 44 points on Settings' pill options and the tab bar's +", () => {
