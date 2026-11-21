@@ -3,7 +3,7 @@ import { track } from '@/src/analytics';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   activePreset,
@@ -30,10 +30,11 @@ import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { useReduceMotion } from '@/src/ui/motion';
+import { usePressState } from '@/src/ui/states';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
-import { ACTIVITY_COLOR_KEYS, accentRamp, font, mix, radius, rgba, space, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
+import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, rgba, space, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
@@ -271,32 +272,19 @@ export default function EditorScreen() {
 
           <FieldLabel>{t('editor.icon')}</FieldLabel>
           <View style={[styles.rowGap, { gap: space[3] }]}>
-            {shownIcons.map((k) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseIcon', { name: t(`icons.${k}`) })} accessibilityState={{ selected: draft.icon === k }} onPress={() => patch({ icon: k })}
-                style={[styles.iconBtn, { borderColor: draft.icon === k ? th.accent : th.line, borderWidth: draft.icon === k ? 1.5 : 1, backgroundColor: draft.icon === k ? rgba(th.accent, 0.12) : 'transparent' }]}>
-                <ActivityIcon name={k} color={draft.icon === k ? th.accentText : th.icon} />
-              </Pressable>
-            ))}
+            {shownIcons.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} onPress={() => patch({ icon: k })} />)}
             <Chip label={t('editor.moreIcons')} on={!(inlineIcons as readonly string[]).includes(draft.icon)} onPress={() => setIconSheet(true)} />
           </View>
           <Sheet visible={iconSheet} onClose={() => setIconSheet(false)} title={t('editor.icon')}>
             <View style={[styles.rowGap, { gap: space[3] }]}>
-              {ICON_KEYS.map((k) => (
-                <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseIcon', { name: t(`icons.${k}`) })} accessibilityState={{ selected: draft.icon === k }} onPress={() => { patch({ icon: k }); setIconSheet(false); }}
-                  style={[styles.iconBtn, { borderColor: draft.icon === k ? th.accent : th.line, borderWidth: draft.icon === k ? 1.5 : 1, backgroundColor: draft.icon === k ? rgba(th.accent, 0.12) : 'transparent' }]}>
-                  <ActivityIcon name={k} color={draft.icon === k ? th.accentText : th.icon} />
-                </Pressable>
-              ))}
+              {ICON_KEYS.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} onPress={() => { patch({ icon: k }); setIconSheet(false); }} />)}
             </View>
           </Sheet>
 
           <FieldLabel>{t('editor.color')}</FieldLabel>
           <View style={styles.rowGap}>
             {ACTIVITY_COLOR_KEYS.map((k, i) => (
-              <Pressable key={k} accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name: t(`colors.${k}`) })} accessibilityState={{ selected: draft.color === k }} onPress={() => patch({ color: k })} hitSlop={swatchSlop(i, ACTIVITY_COLOR_KEYS.length)}
-                style={[styles.swatchRing, draft.color === k && { borderColor: th.hues[k] }]}>
-                <View style={[styles.swatch, { backgroundColor: th.hues[k] }]} />
-              </Pressable>
+              <Swatch key={k} hue={th.hues[k]} name={t(`colors.${k}`)} on={draft.color === k} hitSlop={swatchSlop(i, ACTIVITY_COLOR_KEYS.length)} onPress={() => patch({ color: k })} />
             ))}
           </View>
 
@@ -361,15 +349,9 @@ export default function EditorScreen() {
           {f.type === 'weekdays' && (
             <>
               <View {...at('days')} style={[styles.rowGap, { marginTop: space[4] }]}>
-                {WEEK_ORDER.map((d) => {
-                  const on = (f.days ?? []).includes(d);
-                  return (
-                    <Pressable key={d} accessibilityRole="checkbox" accessibilityLabel={dayNames[d]} accessibilityState={{ checked: on }} onPress={() => patchFreq((r) => toggleWeekday(r, d))} hitSlop={2}
-                      style={[styles.dow, { backgroundColor: on ? th.accent : th.surface, borderColor: on ? th.accent : th.line }]}>
-                      <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letters[d]}</Text>
-                    </Pressable>
-                  );
-                })}
+                {WEEK_ORDER.map((d) => (
+                  <WeekdayButton key={d} name={dayNames[d]} letter={letters[d]} on={(f.days ?? []).includes(d)} onPress={() => patchFreq((r) => toggleWeekday(r, d))} />
+                ))}
               </View>
               <ErrorText>{err('days')}</ErrorText>
             </>
@@ -518,6 +500,47 @@ export default function EditorScreen() {
         </ScrollView>
       </KeyboardFrame>
     </SafeAreaView>
+  );
+}
+
+/*
+ * The editor's own small controls. Each one tracks its state, so keyboard focus draws Nocturne's ring round it, as
+ * every control does (TR-150); they are components of their own because a hook cannot run inside the lists' map.
+ */
+
+/** An icon to pick: the chosen one in the accent, outlined and tinted. */
+function IconTile({ icon, on, onPress }: { icon: string; on: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('editor.chooseIcon', { name: t(`icons.${icon}`) })} accessibilityState={{ selected: on }} onPress={onPress} {...ui.handlers}
+      style={[styles.iconBtn, { borderColor: on ? th.accent : th.line, borderWidth: on ? 1.5 : 1, backgroundColor: on ? rgba(th.accent, 0.12) : 'transparent' }, ui.focused && focusRing(th)]}>
+      <ActivityIcon name={icon} color={on ? th.accentText : th.icon} />
+    </Pressable>
+  );
+}
+
+/** A colour to pick: a disc of the hue, ringed in it when chosen. */
+function Swatch({ hue, name, on, hitSlop, onPress }: { hue: string; name: string; on: boolean; hitSlop: Insets; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name })} accessibilityState={{ selected: on }} onPress={onPress} hitSlop={hitSlop} {...ui.handlers}
+      style={[styles.swatchRing, on && { borderColor: hue }, ui.focused && focusRing(th)]}>
+      <View style={[styles.swatch, { backgroundColor: hue }]} />
+    </Pressable>
+  );
+}
+
+/** A weekday of a weekly activity, by its letter; a screen reader hears the day in full (TR-75). */
+function WeekdayButton({ name, letter, on, onPress }: { name: string; letter: string; on: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={name} accessibilityState={{ checked: on }} onPress={onPress} hitSlop={2} {...ui.handlers}
+      style={[styles.dow, { backgroundColor: on ? th.accent : th.surface, borderColor: on ? th.accent : th.line }, ui.focused && focusRing(th)]}>
+      <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letter}</Text>
+    </Pressable>
   );
 }
 

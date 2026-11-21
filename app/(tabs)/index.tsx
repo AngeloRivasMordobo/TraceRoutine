@@ -12,8 +12,9 @@ import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -44,6 +45,8 @@ export default function TodayScreen() {
   const hintDismissed = useAppStore((s) => s.hintDismissed);
   useAppStore((s) => s.lang);
   const L = useLogLookup();
+  // Keyboard focus draws Nocturne's ring on every control here, as tokens.ts defines it (TR-150).
+  const hintUi = usePressState();
 
   const due = useMemo(
     () => dueToday(activities, today, L),
@@ -133,29 +136,36 @@ export default function TodayScreen() {
                 <UIIcon name="info" color={th.faint} size={13} />
                 <Text style={[styles.hintText, { color: th.faint }]}>{t('today.hint')}</Text>
                 {/* A 13-point glyph: its taps reach 16 around it, over 44, inside the hint's margins (TR-75). */}
-                <Pressable onPress={appStore.dismissHint} hitSlop={16} accessibilityRole="button" accessibilityLabel={t('today.hintClose')}>
+                <Pressable onPress={appStore.dismissHint} hitSlop={16} accessibilityRole="button" accessibilityLabel={t('today.hintClose')} {...hintUi.handlers} style={hintUi.focused && focusRing(th)}>
                   <UIIcon name="close" color={th.faint} size={13} />
                 </Pressable>
               </View>
             )}
             <View style={{ marginTop: space[8] }}>
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
-            {upcoming.map(({ a, d }) => (
-              // asChild renders a Slot, which rejects an array style on its child.
-              <Link key={a.id} href={{ pathname: '/editor', params: { id: a.id } }} asChild>
-                <Pressable style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line }])} accessibilityRole="button">
-                  <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
-                  <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
-                  <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>
-                </Pressable>
-              </Link>
-            ))}
+            {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
             </View>
           </>
         }
       />
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/** A row of "Coming up": a tap opens the activity's editor. Keyboard focus rings it inside, as a row it is (TR-150). */
+function UpcomingRow({ a, d, today }: { a: Activity; d: string; today: string }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    // asChild renders a Slot, which rejects an array style on its child.
+    <Link href={{ pathname: '/editor', params: { id: a.id } }} asChild>
+      <Pressable style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line }, ui.focused && focusRing(th, true)])} accessibilityRole="button" {...ui.handlers}>
+        <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
+        <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
+        <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>
+      </Pressable>
+    </Link>
   );
 }
 
@@ -195,6 +205,9 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
   const [tx] = useState(() => new Animated.Value(0));
   const [checkScale] = useState(() => new Animated.Value(1));
   const reduceMotion = useReduceMotion();
+  // Keyboard focus rings the check and the name inside, since the row clips (TR-150).
+  const checkUi = usePressState();
+  const menuUi = usePressState();
   const hit = st === 'done' || st === 'min';
 
   const pan = useMemo(() => {
@@ -261,7 +274,8 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             onPress={tap}
             onLongPress={minimum}
             delayLongPress={450}
-            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressScale(PRESS_SCALE.check, pressed, reduceMotion)]}>
+            {...checkUi.handlers}
+            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressScale(PRESS_SCALE.check, pressed, reduceMotion), checkUi.focused && [styles.checkRing, focusRing(th, true)]]}>
             {/* The circle itself, so it can pop without moving the touch target. */}
             <Animated.View style={[styles.check, check, { transform: [{ scale: checkScale }] }]}>
               {/* The minimum fills the bottom half of the circle. */}
@@ -273,7 +287,8 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
             accessibilityLabel={t('today.menu', { name: a.name })}
-            style={[{ flex: 1 }, st === 'skip' && styles.skipped]}>
+            {...menuUi.handlers}
+            style={[{ flex: 1 }, st === 'skip' && styles.skipped, menuUi.focused && focusRing(th, true)]}>
             <View style={styles.nameRow}>
               <ActivityIcon name={a.icon} color={color} size={15} />
               <Text style={[styles.name, { color: st === 'skip' ? th.subtle : th.text }]} numberOfLines={1}>{a.name}</Text>
@@ -314,6 +329,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12 },
   skipped: { opacity: SKIPPED },
   checkHit: { width: CHECK_TARGET, height: CHECK_TARGET, margin: -(CHECK_TARGET - CHECK) / 2, alignItems: 'center', justifyContent: 'center' },
+  /** The focus ring round the 48-point target, 2 points out from the 40-point circle. */
+  checkRing: { borderRadius: CHECK_TARGET / 2 },
   check: { width: CHECK, height: CHECK, borderRadius: CHECK / 2, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   checkHalf: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

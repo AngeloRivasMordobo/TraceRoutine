@@ -9,8 +9,9 @@
 import { Pressable, StyleSheet, Text, View, type Insets } from 'react-native';
 import type { CellState } from '../engine';
 import { useReduceMotion } from './motion';
+import { usePressState } from './states';
 import { useTheme } from './theme';
-import { font, neutral, PRESS_SCALE, pressScale, radius, rgba, TEXT_SCALE } from './tokens';
+import { focusRing, font, neutral, PRESS_SCALE, pressScale, radius, rgba, TEXT_SCALE } from './tokens';
 
 interface Props {
   state: CellState;
@@ -34,6 +35,7 @@ const FLEX = 0.08;
 export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress, hitSlop = 6 }: Props) {
   const th = useTheme();
   const reduceMotion = useReduceMotion();
+  const ui = usePressState();
   const r = Math.max(2, Math.round(size * 0.3));
   const base = {
     width: size,
@@ -83,6 +85,9 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
       {!!letter && state !== 'none' && (
         <Text maxFontSizeMultiplier={TEXT_SCALE.cell} style={[styles.letter, { color: textColor, fontSize: Math.max(8, size * 0.38) }]}>{letter}</Text>
       )}
+      {/* Keyboard focus (TR-150): the ring inside the cell, on a layer over the minimum's half, since the next
+          day, a point and a half away, would cover a ring drawn outside it. */}
+      {ui.focused && <View style={[StyleSheet.absoluteFill, { borderRadius: r - 1 }, focusRing(th, true)]} />}
     </View>
   );
   if (!onPress && !onLongPress) return content;
@@ -96,6 +101,7 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}
+      {...ui.handlers}
       style={({ pressed }) => [pressScale(PRESS_SCALE.cell, pressed && !disabled, reduceMotion)]}>
       {content}
     </Pressable>

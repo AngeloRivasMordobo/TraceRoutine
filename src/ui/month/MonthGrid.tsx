@@ -19,9 +19,10 @@ import { Cell } from '../Cell';
 import { haptic } from '../haptics';
 import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
+import { usePressState } from '../states';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
-import { activityColor, font, space, TEXT_SCALE } from '../tokens';
+import { activityColor, focusRing, font, space, TEXT_SCALE } from '../tokens';
 import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
@@ -97,25 +98,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
               const hue = activityColor(activity.color, th);
               return (
                 <Animated.View key={activity.id} layout={LinearTransition.duration(200)} exiting={FadeOut.duration(150)}>
-                  <Pressable
-                    accessibilityRole="button"
-                    // What the header shows: the name, the frequency and the month's number when there is one (TR-75).
-                    accessibilityLabel={[activity.name, freqLabel(activity.freq), consistency.pct === null ? null : `${consistency.pct}%`].filter(Boolean).join(', ')}
-                    accessibilityActions={[{ name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
-                    onAccessibilityAction={(e) => {
-                      if (e.nativeEvent.actionName === 'archive') act.archive(activity);
-                      if (e.nativeEvent.actionName === 'stats') act.stats(activity);
-                    }}
-                    onPress={() => act.edit(activity)}
-                    onLongPress={() => setMenu(activity)}
-                    delayLongPress={400}
-                    hitSlop={6}
-                    style={styles.rowHead}>
-                    <ActivityIcon name={activity.icon} color={hue} size={14} />
-                    <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{activity.name}</Text>
-                    <Text style={[styles.rowFreq, { color: th.subtle }]} numberOfLines={1}>{freqLabel(activity.freq)}</Text>
-                    <Text style={[styles.rowPct, { color: hue }]}>{consistency.pct === null ? '–' : `${consistency.pct}%`}</Text>
-                  </Pressable>
+                  <RowHead activity={activity} pct={consistency.pct} hue={hue} act={act} onMenu={() => setMenu(activity)} />
                   <View style={styles.cells}>
                     {cells.map((c, i) => (
                       <View key={c.date} style={{ marginRight: gapAfter(i) }}>
@@ -155,6 +138,37 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
       {sheet && <LogSheet activity={sheet.activity} date={sheet.date} mode="full" visible onClose={() => setSheet(null)} />}
       {menu && <MonthRowMenu activity={menu} y={y} m={m} onClose={() => setMenu(null)} />}
     </>
+  );
+}
+
+/**
+ * A row's header: the activity, its frequency and its month's number. A tap opens the editor, a long-press its quick
+ * menu. Keyboard focus rings it inside, where the cells under it cannot cover the ring (TR-150).
+ */
+function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct: number | null; hue: string; act: ReturnType<typeof useRowActions>; onMenu: () => void }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      // What the header shows: the name, the frequency and the month's number when there is one (TR-75).
+      accessibilityLabel={[activity.name, freqLabel(activity.freq), pct === null ? null : `${pct}%`].filter(Boolean).join(', ')}
+      accessibilityActions={[{ name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'archive') act.archive(activity);
+        if (e.nativeEvent.actionName === 'stats') act.stats(activity);
+      }}
+      onPress={() => act.edit(activity)}
+      onLongPress={onMenu}
+      delayLongPress={400}
+      hitSlop={6}
+      {...ui.handlers}
+      style={[styles.rowHead, ui.focused && focusRing(th, true)]}>
+      <ActivityIcon name={activity.icon} color={hue} size={14} />
+      <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{activity.name}</Text>
+      <Text style={[styles.rowFreq, { color: th.subtle }]} numberOfLines={1}>{freqLabel(activity.freq)}</Text>
+      <Text style={[styles.rowPct, { color: hue }]}>{pct === null ? '–' : `${pct}%`}</Text>
+    </Pressable>
   );
 }
 

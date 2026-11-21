@@ -3,6 +3,9 @@
  * derived from the same ramps, and QA on iOS found selected options painted in their own colour, the
  * active tab and the kicker almost invisible on the light ground. WCAG AA asks 4.5:1 for small text.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
@@ -19,6 +22,8 @@ function luminance(colour: string): number {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /** WCAG contrast ratio. */
 function contrast(a: string, b: string): number {
@@ -156,5 +161,23 @@ describe('interaction states, defined once (TR-150)', () => {
     expect(pressScale(PRESS_SCALE.cell, true, false)).toEqual({ transform: [{ scale: 0.9 }] });
     expect(pressScale(PRESS_SCALE.cell, true, true)).toBeNull();
     expect(pressScale(PRESS_SCALE.check, false, false)).toBeNull();
+  });
+  it('gives every control of the app its focused look: each Pressable tracks its state with usePressState', () => {
+    // Today's check, a Month cell or the editor's swatches showed no ring at all, or the platform's own, which the
+    // Nocturne readme forbids. Left out: a sheet's backdrop, behind the sheet whose own controls take the keyboard.
+    const bare: string[] = [];
+    for (const dir of ['app', 'src']) {
+      for (const rel of readdirSync(join(root, dir), { recursive: true }) as string[]) {
+        if (!rel.endsWith('.tsx') || rel.includes('.test.')) continue;
+        const source = readFileSync(join(root, dir, rel), 'utf8');
+        for (const m of source.matchAll(/<Pressable\b/g)) {
+          const rest = source.slice(m.index);
+          // Its props: up to its end, or to its first child that closes itself.
+          const tag = rest.slice(0, Math.min(...['</Pressable>', '/>'].map((close) => rest.indexOf(close)).filter((i) => i >= 0)));
+          if (!tag.includes('.handlers}') && !tag.includes("accessibilityLabel={t('app.close')}")) bare.push(`${dir}/${rel}:${source.slice(0, m.index).split('\n').length}`);
+        }
+      }
+    }
+    expect(bare, 'Pressables with no focused look: spread usePressState().handlers and draw ui.focused with focusRing (src/ui/tokens.ts)').toEqual([]);
   });
 });

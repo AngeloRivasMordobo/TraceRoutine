@@ -3,15 +3,16 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
-import { parseKey, type DateKey } from '@/src/engine';
+import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -100,28 +101,8 @@ export default function StatsScreen() {
           <>
             <View style={styles.bars}>
               {month.rows.map(({ activity: a, consistency: c, done }) => {
-                const color = activityColor(a.color, th);
                 const on = selected === a.id;
-                return (
-                  <Pressable
-                    key={a.id}
-                    onPress={() => setSelected(on ? null : a.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    style={[styles.barRow, on && { backgroundColor: rgba(color, 0.08), borderColor: rgba(color, 0.4) }]}>
-                    <View style={styles.barTop}>
-                      <ActivityIcon name={a.icon} color={color} size={13} />
-                      <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>
-                        {a.name}{a.archived ? ` · ${t('stats.archived')}` : ''}
-                      </Text>
-                      <Text style={[styles.barDetail, { color: th.subtle }]}>{tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done)}</Text>
-                      <Text style={[styles.barPct, { color }]}>{c.pct === null ? '–' : `${c.pct}%`}</Text>
-                    </View>
-                    <View style={[styles.track, { backgroundColor: th.surface2 }]}>
-                      <View style={[styles.fill, { backgroundColor: color, width: `${c.pct ?? 0}%` }]} />
-                    </View>
-                  </Pressable>
-                );
+                return <BarRow key={a.id} activity={a} pct={c.pct} done={done} on={on} onPress={() => setSelected(on ? null : a.id)} />;
               })}
             </View>
 
@@ -163,6 +144,36 @@ export default function StatsScreen() {
       </ScrollView>
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/**
+ * An activity's row of the month: its name, how many times and its number over a meter in its colour. A tap shows
+ * the patterns and the trend of that activity alone. Keyboard focus rings it inside, as the rows touch (TR-150).
+ */
+function BarRow({ activity: a, pct, done, on, onPress }: { activity: Activity; pct: number | null; done: number; on: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const color = activityColor(a.color, th);
+  const ui = usePressState();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      {...ui.handlers}
+      style={[styles.barRow, on && { backgroundColor: rgba(color, 0.08), borderColor: rgba(color, 0.4) }, ui.focused && focusRing(th, true)]}>
+      <View style={styles.barTop}>
+        <ActivityIcon name={a.icon} color={color} size={13} />
+        <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>
+          {a.name}{a.archived ? ` · ${t('stats.archived')}` : ''}
+        </Text>
+        <Text style={[styles.barDetail, { color: th.subtle }]}>{tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done)}</Text>
+        <Text style={[styles.barPct, { color }]}>{pct === null ? '–' : `${pct}%`}</Text>
+      </View>
+      <View style={[styles.track, { backgroundColor: th.surface2 }]}>
+        <View style={[styles.fill, { backgroundColor: color, width: `${pct ?? 0}%` }]} />
+      </View>
+    </Pressable>
   );
 }
 

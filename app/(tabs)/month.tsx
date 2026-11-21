@@ -8,8 +8,9 @@ import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { font, space } from '@/src/ui/tokens';
+import { focusRing, font, space } from '@/src/ui/tokens';
 
 export default function MonthScreen() {
   const th = useTheme();
@@ -24,6 +25,8 @@ export default function MonthScreen() {
     return aggregate(activities.filter((a) => !a.archived).map((a) => consistency(a, first, last, today, L)));
   }, [activities, y, m, today, L]);
   const active = activities.filter((a) => !a.archived);
+  // Keyboard focus rings the month's number, as every control (TR-150).
+  const overallUi = usePressState();
 
   // The canvas's 34-point round button, here the month's arrows.
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
@@ -46,7 +49,9 @@ export default function MonthScreen() {
           accessibilityRole="button"
           accessibilityLabel={`${t('month.overall')}: ${overall.pct === null ? t('stats.noData') : `${overall.pct}%`}`}
           accessibilityHint={t('month.openStats')}
-          onPress={() => router.navigate({ pathname: '/(tabs)/stats', params: { y, m, at: String(Date.now()) } })}>
+          onPress={() => router.navigate({ pathname: '/(tabs)/stats', params: { y, m, at: String(Date.now()) } })}
+          {...overallUi.handlers}
+          style={overallUi.focused && focusRing(th)}>
           <View style={styles.barRow}>
             <View style={{ flex: 1 }}><Bar pct={overall.pct ?? 0} height={5} /></View>
             <Text style={[styles.pct, { color: th.accentText }]}>{overall.pct === null ? '–' : `${overall.pct}%`}</Text>
