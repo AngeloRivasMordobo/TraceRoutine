@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { feedbackMailto, privacyPolicyUrl, SUPPORT_EMAIL } from '@/src/about/links';
@@ -14,13 +14,13 @@ import { askReminderPermission, getPermissionState, openSystemSettings, type Per
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
 import { Button, Kicker, Title } from '@/src/ui/components';
-import { Input, Sheet } from '@/src/ui/controls';
+import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { Logo } from '@/src/ui/Logo';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
-import { accentRamp, activityColor, elevation, font, neutral, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
+import { accentRamp, activityColor, elevation, font, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
 
 
 /** Settings (TR-63 … TR-69). Every change applies instantly. */
@@ -111,7 +111,7 @@ export default function SettingsScreen() {
               : <Button label={t('reminders.enable')} onPress={enableReminders} />}
           </Row>
           <Row icon="bell" label={t('settings.morningSummary')} help={t('settings.morningSummaryHelp')}>
-            <Switch value={morningSummary} onValueChange={appStore.setMorningSummary} trackColor={{ true: accentRamp[600], false: th.line }} thumbColor={th.name === 'dark' ? neutral[100] : th.text} />
+            <Toggle value={morningSummary} onValueChange={appStore.setMorningSummary} accessibilityLabel={t('settings.morningSummary')} />
           </Row>
           {morningSummary && (
             <Row icon="bell" label={t('settings.morningTime')}>
@@ -125,7 +125,7 @@ export default function SettingsScreen() {
               build does not do. Android keeps the row that is live on Google Play. */}
           {analyticsAllowed(Platform.OS) && (
             <Row icon="info" label={t('settings.analytics')} help={t('settings.analyticsHelp')}>
-              <Switch value={!analyticsOptOut} onValueChange={(on) => appStore.setAnalyticsOptOut(!on)} trackColor={{ true: accentRamp[600], false: th.line }} thumbColor={th.name === 'dark' ? neutral[100] : th.text} />
+              <Toggle value={!analyticsOptOut} onValueChange={(on) => appStore.setAnalyticsOptOut(!on)} accessibilityLabel={t('settings.analytics')} />
             </Row>
           )}
           <ActionRow icon="privacy" label={t('settings.privacy')} onPress={() => void Linking.openURL(privacyPolicyUrl(lang))} />

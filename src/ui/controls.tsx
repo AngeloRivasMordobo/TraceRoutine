@@ -1,11 +1,13 @@
 /**
- * Small controls shared by the editor, Today and Month: bottom sheet, stepper, chip, field label, error text.
+ * Small controls shared by the editor, Today, Month and Settings: bottom sheet, stepper, chip, on/off toggle, field
+ * label, error text.
  */
-import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReduceMotion } from './motion';
 import { useTheme } from './theme';
-import { elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
+import { accentRamp, elevation, font, neutral, radius, rgba, space, TOUCH, track } from './tokens';
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
@@ -74,6 +76,56 @@ export function Chip({ label, on, onPress, accessibilityLabel }: { label: string
   );
 }
 
+/** The canvas's toggle: a 40 × 23 track with 2.5 of padding around an 18-point knob. */
+const TOGGLE = { width: 40, height: 23, padding: 2.5, knob: 18 } as const;
+/** Around the toggle, so a tap lands on a 48 × 48 area. */
+const TOGGLE_SLOP = { top: 12.5, bottom: 12.5, left: 4, right: 4 };
+
+/**
+ * An on/off switch, named for the screen reader by `accessibilityLabel` (the editor's reminder, Settings' morning
+ * summary and usage stats).
+ * - iOS: the system switch, in the accent colours.
+ * - Android: the canvas's toggle, drawn here: a 40 × 23 pill track (accent-600 when on) with an 18-point knob. The
+ *   system switch there is a SwitchCompat, which names its state in the phone's language rather than the app's:
+ *   with the app in English on a Spanish phone it read "ACTIVAR" / "DESACTIVAR" (TR-135, TR-111), and it had no
+ *   label. This one is still a switch to TalkBack (role "switch", checked or not) and its name is the app's;
+ *   TalkBack's own words for the role and the state follow the phone's language, as they do for every switch.
+ */
+export function Toggle(props: ToggleProps) {
+  const th = useTheme();
+  if (Platform.OS === 'android') return <CanvasToggle {...props} />;
+  const { value, onValueChange, accessibilityLabel } = props;
+  return <Switch value={value} onValueChange={onValueChange} trackColor={{ true: accentRamp[600], false: th.line }} thumbColor={knobColor(th)} accessibilityLabel={accessibilityLabel} />;
+}
+
+type ToggleProps = { value: boolean; onValueChange: (on: boolean) => void; accessibilityLabel: string };
+const knobColor = (th: ReturnType<typeof useTheme>) => (th.name === 'dark' ? neutral[100] : th.text);
+
+/** Android's toggle: the track and the knob slide over the canvas's 0.2 s with CSS `ease`, or jump under Reduce Motion. */
+function CanvasToggle({ value, onValueChange, accessibilityLabel }: ToggleProps) {
+  const th = useTheme();
+  const reduceMotion = useReduceMotion();
+  const [on] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    if (reduceMotion) on.setValue(value ? 1 : 0);
+    else Animated.timing(on, { toValue: value ? 1 : 0, duration: 200, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: false }).start();
+  }, [on, value, reduceMotion]);
+  const backgroundColor = on.interpolate({ inputRange: [0, 1], outputRange: [th.line, accentRamp[600]] });
+  const translateX = on.interpolate({ inputRange: [0, 1], outputRange: [0, TOGGLE.width - 2 * TOGGLE.padding - TOGGLE.knob] });
+  return (
+    <Pressable
+      onPress={() => onValueChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={accessibilityLabel}
+      hitSlop={TOGGLE_SLOP}>
+      <Animated.View style={[styles.toggle, { backgroundColor }]}>
+        <Animated.View style={[styles.knob, { backgroundColor: knobColor(th), transform: [{ translateX }] }]} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export function FieldLabel({ children, style }: { children: string; style?: object }) {
   const th = useTheme();
   return <Text style={[styles.label, { color: th.muted }, style]}>{children.toUpperCase()}</Text>;
@@ -132,6 +184,8 @@ const styles = StyleSheet.create({
   stepValue: { fontFamily: font.mono, fontWeight: '500', minWidth: space[8], textAlign: 'center', fontSize: font.size.md },
   chip: { minHeight: 36, paddingHorizontal: space[4], paddingVertical: space[2], borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center' },
   chipLabel: { fontFamily: font.medium, fontSize: font.size.meta },
+  toggle: { width: TOGGLE.width, height: TOGGLE.height, borderRadius: radius.pill, padding: TOGGLE.padding, justifyContent: 'center' },
+  knob: { width: TOGGLE.knob, height: TOGGLE.knob, borderRadius: radius.pill },
   label: { fontFamily: font.medium, fontSize: font.size.meta, letterSpacing: track('label', font.size.meta), marginTop: space[5], marginBottom: space[3] },
   help: { fontFamily: font.family, fontSize: font.size.meta, lineHeight: 17, marginTop: space[2] },
   error: { fontFamily: font.family, fontSize: font.size.sm, marginTop: space[2] },

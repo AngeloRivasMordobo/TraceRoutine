@@ -9,6 +9,9 @@ import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
 type Props = {
   children?: ReactNode;
   accessibilityLabel?: string;
+  /** What a control is to a screen reader ("button", "switch"…) and its state, written out as role and aria-checked. */
+  accessibilityRole?: string;
+  accessibilityState?: { checked?: boolean | 'mixed'; selected?: boolean; disabled?: boolean };
   value?: unknown;
   onPress?: () => unknown;
   onLongPress?: () => unknown;
@@ -94,10 +97,17 @@ function FlatList<T>({ data, renderItem, keyExtractor, ListHeaderComponent, List
   return createElement(ListHost, rest, ListHeaderComponent, ...rows, ListFooterComponent);
 }
 
-/** Animated values and springs that do nothing: the markup only needs the views. */
+/**
+ * Animated values and springs that do nothing: the markup only needs the views. An interpolation is the output for
+ * the value it starts at, so a test still reads the colour or the offset the view is drawn with.
+ */
 class AnimatedValue {
   constructor(public value = 0) {}
   setValue(v: number) { this.value = v; }
+  interpolate({ inputRange, outputRange }: { inputRange: number[]; outputRange: (number | string)[] }) {
+    const i = inputRange.indexOf(this.value);
+    return outputRange[i >= 0 ? i : 0];
+  }
 }
 
 /** `Platform.OS` is mutable so one test file can render the same screen as iOS and as Android. */
@@ -139,9 +149,9 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, onPress, onLongPress, disabled, style }: Props) {
+  Pressable: function Pressable({ children, accessibilityLabel, accessibilityRole, accessibilityState, onPress, onLongPress, disabled, style }: Props) {
     pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled, style: flatStyle(style) });
-    return createElement('button', { 'aria-label': accessibilityLabel, ...colours(style) }, children);
+    return createElement('button', { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), ...colours(style) }, children);
   },
   ScrollView: host('div'),
   FlatList,

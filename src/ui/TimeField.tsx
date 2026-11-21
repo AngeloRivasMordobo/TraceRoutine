@@ -5,6 +5,7 @@
  */
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
+import { t } from '../i18n';
 import { inputStyle } from './controls';
 import { dateToTime, timeToDate } from './editor/editorModel';
 import { useTheme } from './theme';
@@ -32,8 +33,16 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
       />
     );
   }
+  // The dialog's buttons come in the app's language: the system's own are in the phone's (TR-135).
   const open = () =>
-    DateTimePickerAndroid.open({ value: timeToDate(value), mode: 'time', timeZoneName: 'UTC', onValueChange: (_, date) => onChange(dateToTime(date)) });
+    DateTimePickerAndroid.open({
+      value: timeToDate(value),
+      mode: 'time',
+      timeZoneName: 'UTC',
+      positiveButton: { label: t('dates.pickerOk') },
+      negativeButton: { label: t('dates.pickerCancel') },
+      onValueChange: (_, date) => onChange(dateToTime(date)),
+    });
   return (
     <Pressable
       onPress={open}

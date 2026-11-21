@@ -375,7 +375,9 @@
     "monthYear": "{month} {year}",
     "shortDate": "{day} {monthShort}",
     "weekdayDay": "{weekday} {day}",
-    "dayMonth": "{day} de {month}"
+    "dayMonth": "{day} de {month}",
+    "pickerOk": "Aceptar",
+    "pickerCancel": "Cancelar"
   },
   "icons": {
     "barbell": "pesa",

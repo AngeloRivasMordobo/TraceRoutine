@@ -18,7 +18,7 @@ import { Sheet } from '../ui/controls';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
-import { dark, light, mix, space } from '../ui/tokens';
+import { accentRamp, dark, light, mix, neutral, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -54,6 +54,12 @@ vi.mock('expo-haptics', () => ({
   selectionAsync: async () => { haptics.played.push('selection'); },
 }));
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
+// The screens draw no time field (above); the real one is loaded on its own for its Android dialog.
+const picker = vi.hoisted(() => ({ opened: [] as { positiveButton?: { label?: string }; negativeButton?: { label?: string } }[] }));
+vi.mock('@react-native-community/datetimepicker', () => ({
+  default: () => null,
+  DateTimePickerAndroid: { open: (options: (typeof picker.opened)[number]) => { picker.opened.push(options); } },
+}));
 vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => null }));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission.
@@ -196,6 +202,58 @@ describe('Editor on iOS', () => {
       expect(html).not.toContain('data-horizontal');
     });
   }
+});
+
+describe('On/off switches (TR-135)', () => {
+  // Android's system switch (SwitchCompat) named its state in the phone's language, "ACTIVAR" / "DESACTIVAR" in an
+  // English app on a Spanish phone, and had no label. Android now draws the canvas's toggle: a switch to TalkBack,
+  // named in the app's language. iOS keeps the system switch, now with the same label.
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** The opening tag of the toggle the app draws, named `label`, or '' when there is none. */
+  const drawn = (html: string, label: string) => html.match(new RegExp(`<button aria-label="${escape(label)}" role="switch"[^>]*>`))?.[0] ?? '';
+  /** The opening tag of the system switch named `label`, or '' when there is none. */
+  const system = (html: string, label: string) => html.match(new RegExp(`<input aria-label="${escape(label)}"[^>]*>`))?.[0] ?? '';
+  afterEach(() => appStore.setMorningSummary(true));
+
+  for (const lang of LANGS) {
+    it(`on Android, the editor's reminder is a switch named in the app's language (${lang})`, () => {
+      const { html } = render(Editor, 'android', lang);
+      const label = t('editor.reminder', undefined, lang);
+      expect(drawn(html, label)).toContain('aria-checked="true"'); // a new activity starts with its 08:00 reminder
+      expect(system(html, label)).toBe('');
+    });
+    it(`on Android, Settings' morning summary and usage stats are switches named in the app's language (${lang})`, () => {
+      const { html } = render(Settings, 'android', lang);
+      for (const key of ['settings.morningSummary', 'settings.analytics']) expect(drawn(html, t(key, undefined, lang)), key).toContain('aria-checked="true"');
+      expect(html).not.toContain('<input');
+    });
+  }
+  it('on Android, a switch that is off says so, and a tap turns it on', () => {
+    appStore.setMorningSummary(false);
+    expect(drawn(render(Settings, 'android', 'en').html, 'Morning summary')).toContain('aria-checked="false"');
+    press('Morning summary');
+    expect(appStore.getState().morningSummary).toBe(true);
+  });
+  it("on Android draws the canvas's toggle: an accent-600 track when on, the line colour when off, a neutral-100 knob", () => {
+    const toggle = (html: string, label: string) => html.match(new RegExp(`<button aria-label="${label}" role="switch"[^>]*><div data-bg="([^"]+)"><div data-bg="([^"]+)"></div></div></button>`))?.slice(1) ?? [];
+    expect(toggle(render(Settings, 'android', 'en').html, 'Morning summary')).toEqual([accentRamp[600], neutral[100]]);
+    appStore.setMorningSummary(false);
+    expect(toggle(render(Settings, 'android', 'en').html, 'Morning summary')).toEqual([dark.line, neutral[100]]);
+  });
+  for (const lang of LANGS) {
+    it(`on Android, the time dialog's buttons are in the app's language too (${lang})`, async () => {
+      const { TimeField } = await vi.importActual<typeof import('../ui/TimeField')>('../ui/TimeField');
+      picker.opened.length = 0;
+      render(() => createElement(TimeField, { value: '08:00', onChange: () => {}, accessibilityLabel: 'Time' }), 'android', lang);
+      press('Time, 08:00');
+      expect(picker.opened.map((o) => [o.positiveButton?.label, o.negativeButton?.label])).toEqual([[t('dates.pickerOk', undefined, lang), t('dates.pickerCancel', undefined, lang)]]);
+    });
+  }
+  it('on iOS keeps the system switch, with its label', () => {
+    expect(render(Editor, 'ios', 'en').html).toContain('<input aria-label="Reminder" data-value="true"');
+    expect(system(render(Settings, 'ios', 'es').html, t('settings.morningSummary', undefined, 'es'))).toContain('data-value="true"');
+    expect(render(Settings, 'ios', 'en').html).not.toContain('role="switch"');
+  });
 });
 
 describe('Creating a sixth activity', () => {
