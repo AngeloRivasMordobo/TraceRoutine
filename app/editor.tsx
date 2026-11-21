@@ -2,8 +2,8 @@ import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigat
 import { track } from '@/src/analytics';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   activePreset,
@@ -187,12 +187,8 @@ export default function EditorScreen() {
         </Pressable>
         <Text style={[styles.title, { color: th.text }]}>{existing ? t('editor.editTitle') : t('editor.newTitle')}</Text>
       </View>
-      {/* iOS presents the editor as a page sheet that starts below the status bar. KeyboardAvoidingView
-          measures itself against its parent, not the screen, so it fell short by that offset and the lower
-          fields (unit, minimum, cycle step, dates) could stay under the keyboard. The scroll view now insets
-          its content by the keyboard in screen coordinates and scrolls the focused field into view.
-          On Android this is the same plain view as before. */}
-      <View style={{ flex: 1 }}>
+      {/* The keyboard never covers the field being typed in (see KeyboardFrame below). */}
+      <KeyboardFrame>
         {/* iOS: dragging the form also lowers the keyboard, which otherwise stayed over half the form until return. */}
         <ScrollView
           contentContainerStyle={styles.body}
@@ -449,13 +445,30 @@ export default function EditorScreen() {
           )}
           <View style={{ height: space[12] }} />
         </ScrollView>
-      </View>
+      </KeyboardFrame>
     </SafeAreaView>
   );
 }
 
+/**
+ * The frame of the form, so the keyboard never covers the field being typed in.
+ * - iOS presents the editor as a page sheet that starts below the status bar. KeyboardAvoidingView measures itself
+ *   against its parent, not the screen, so it fell short by that offset and the lower fields (unit, minimum, cycle
+ *   step, dates) could stay under the keyboard. There the frame is a plain view, and the scroll view insets its
+ *   content by the keyboard in screen coordinates and scrolls the focused field into view.
+ * - Android draws the app edge to edge, so the window no longer shrinks when the keyboard opens: the minimum and
+ *   the fields under it stayed behind the keyboard (TR-142). The editor fills the screen there, so
+ *   KeyboardAvoidingView's own measure holds: the frame ends where the keyboard starts, and the scroll view keeps
+ *   the focused field in sight as it shrinks.
+ */
+function KeyboardFrame({ children }: { children: ReactNode }) {
+  if (Platform.OS === 'android') return <KeyboardAvoidingView behavior="height" style={styles.frame}>{children}</KeyboardAvoidingView>;
+  return <View style={styles.frame}>{children}</View>;
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  frame: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[6], paddingVertical: space[4] },
   back: { width: 32, height: 32, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: font.medium, fontSize: font.size.lg },

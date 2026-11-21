@@ -366,13 +366,20 @@ describe('Editor keyboard', () => {
       expect(dateField(html, placeholder)).toContain('data-auto-correct="false"');
     }
   });
-  it('on Android keeps the keyboard behaviour that is live on Google Play', () => {
+  it("on Android keeps the date fields' keyboard and the form's drag that are live on Google Play", () => {
     const { html } = render(Editor, 'android', 'en');
     expect(html).not.toContain('data-keyboard-dismiss-mode');
     for (const placeholder of ['2026-08-27', '—']) {
       expect(dateField(html, placeholder)).not.toBe('');
       expect(dateField(html, placeholder)).not.toContain('data-keyboard-type');
     }
+  });
+  it('on Android ends the form where the keyboard starts, since the app is drawn edge to edge (TR-142)', () => {
+    // SafeAreaView, the head, then the form's frame around the scroll view.
+    expect(render(Editor, 'android', 'en').html).toMatch(/<div data-behavior="height"[^>]*><div data-keyboard-should-persist-taps="handled"/);
+  });
+  it('on iOS keeps the plain frame, since the page sheet would throw off its measure', () => {
+    expect(render(Editor, 'ios', 'en').html).not.toContain('data-behavior');
   });
 });
 

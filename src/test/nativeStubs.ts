@@ -24,6 +24,8 @@ type Props = {
   maxLength?: number;
   /** A scroll view that scrolls sideways. */
   horizontal?: boolean;
+  /** How a KeyboardAvoidingView makes room for the keyboard. */
+  behavior?: string;
   style?: unknown;
 };
 
@@ -56,7 +58,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, style }: Props) {
     return createElement(
       tag,
       {
@@ -69,6 +71,7 @@ const host = (tag: string) =>
         'data-placeholder': attr(placeholder),
         'data-max-length': attr(maxLength),
         'data-horizontal': attr(horizontal),
+        'data-behavior': attr(behavior),
         ...colours(style),
       },
       children,
