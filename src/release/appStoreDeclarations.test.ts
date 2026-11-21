@@ -35,7 +35,8 @@ import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
 import { loggedDays, MIN_LOGGED_DAYS, weekdayPattern, weeklyTrend } from '../stats/statsModel';
 import { FREE_ACTIVE_LIMIT, showsPro } from '../store/limits';
-import { applyDuration, newDraft, type DurationKind } from '../ui/editor/editorModel';
+import { applyDuration, newDraft, previewSummary, withType, type DurationKind } from '../ui/editor/editorModel';
+import { buildMonthGrid } from '../ui/month/gridModel';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -322,6 +323,37 @@ const labelDays = (label: string) => {
 };
 /** The end-date chips of the editor: each label key with the DurationKind it applies. */
 const durationChips = [...read('app/editor.tsx').matchAll(/<Chip label=\{t\('(editor\.duration\w+)'\)\} on=\{draft\.end === applyDuration\(draft\.start, '(\w+)'\)\}/g)].map((m) => ({ key: m[1], kind: m[2] as DurationKind }));
+/** The editor, whose month preview (TR-35) and type selector (TR-33) the Description and What's New describe. */
+const editorScreen = read('app/editor.tsx');
+/** The names the editor gives the screen's log lookup and the app's language (null when it has none). */
+const editorLookup = /const (\w+) = useLogLookup\(\);/.exec(editorScreen)?.[1] ?? null;
+const editorLang = /const (\w+) = useAppStore\(\(s\) => s\.lang\);/.exec(editorScreen)?.[1] ?? null;
+/**
+ * The editor's month preview shows the days Month paints (TR-35): every previewSummary(…) call of the editor passes
+ * the draft, today and the screen's log lookup, and for an activity that counts from the last time, done a day late,
+ * previewSummary gives the days buildMonthGrid paints, which that late log moved. false when the editor has no such
+ * call: find how the preview gets its days now and update this check.
+ */
+const previewShowsMonthDays = (() => {
+  const calls = [...editorScreen.matchAll(/\bpreviewSummary\(([^)]*)\)/g)].map((m) => m[1].split(',').map((arg) => arg.trim()));
+  if (!editorLookup || !calls.length || !calls.every((args) => args.length === 5 && args[0] === 'draft' && args[3] === 'today' && args[4] === editorLookup)) return false;
+  const late: Activity = { ...fixture('late', { type: 'everyN', n: 2, anchor: 'relative' }), start: '2026-10-18' };
+  const L: LogLookup = (_, d) => (d === '2026-10-18' || d === '2026-10-21' ? 'done' : null);
+  const month = buildMonthGrid([late], 2026, 10, '2026-10-21', L).rows[0].cells.filter((c) => c.state !== 'none').map((c) => c.date);
+  const preview = (logs: LogLookup) => [...previewSummary(late, 2026, 10, '2026-10-21', logs).dueDays];
+  return isDeepStrictEqual(preview(L), month) && !isDeepStrictEqual(preview(NO_LOGS), month);
+})();
+/**
+ * Cycle in the editor's type selector starts with the steps in the app's language (TR-33): the onChange of
+ * <Seg<FrequencyType>> goes through withType with localizedCycleSteps(<the app's language>), and withType gives a new
+ * activity's rule those steps in each language. false when that onChange is not found: find where the editor turns a
+ * rule into a cycle now and update this check.
+ */
+const typeSegProps = /<Seg<FrequencyType>\s*options=\{\[[\s\S]*?\]\}([\s\S]*?)\/>/.exec(editorScreen)?.[1] ?? '';
+const cycleStartsInAppLanguage =
+  !!editorLang &&
+  new RegExp(`onChange=\\{\\((\\w+)\\) => patchFreq\\(\\((\\w+)\\) => withType\\(\\2, \\1, localizedCycleSteps\\(${editorLang}\\)\\)\\)\\}`).test(typeSegProps) &&
+  LANGS.every((lang) => isDeepStrictEqual(withType(newDraft('c', FIXTURE_START).freq, 'cycle', localizedCycleSteps(lang)).steps, localizedCycleSteps(lang)));
 /** The Today screen, whose rows the listing describes ("Tap the circle…", "Pending first", "Free day"). */
 const todayScreen = read('app/(tabs)/index.tsx');
 /** The Stats screen: the trend it asks for and the weekday pattern it shows. */
@@ -1204,6 +1236,27 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
       phrases: [['enDescription', 'the activity follows the calendar or counts from the last time'], ['mxDescription', 'la actividad sigue el calendario o cuenta desde la última vez'], ['esDescription', 'la actividad sigue el calendario o cuenta desde la última vez']],
     },
     {
+      claim: "the editor's month preview showing the days Month paints (previewSummary(draft, …, today, <useLogLookup()>) in app/editor.tsx, against buildMonthGrid, TR-35)",
+      holds: previewShowsMonthDays,
+      phrases: [
+        ['enDescription', "While you set it up, the month shows which days it's due"],
+        ['mxDescription', 'Mientras la configuras, ves en el mes qué días te toca'],
+        ['esDescription', 'Mientras la configuras, ves en el mes qué días te toca'],
+        ['enWhatsNew', `The month preview in the editor now takes your logs into account, so an activity that counts from the last time shows the same days there as in ${ui('en', 'tabs.month')}`],
+        ['mxWhatsNew', `La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en ${ui('es', 'tabs.month')}`],
+        ['esWhatsNew', `La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en ${ui('es', 'tabs.month')}`],
+      ],
+    },
+    {
+      claim: "Cycle in the editor's type selector starting with the steps in the app's language (withType(r, v, localizedCycleSteps(lang)) in <Seg<FrequencyType>> of app/editor.tsx, TR-33)",
+      holds: cycleStartsInAppLanguage,
+      phrases: [
+        ['enWhatsNew', `Choosing ${ui('en', 'editor.typeCycle')} in the editor now starts with step names in the app's language`],
+        ['mxWhatsNew', `Al elegir ${ui('es', 'editor.typeCycle')} en el editor, los pasos ya salen en el idioma de la app: ${andList(localizedCycleSteps('es').map((s) => s.label.toLowerCase()), 'y')}`],
+        ['esWhatsNew', `Al elegir ${ui('es', 'editor.typeCycle')} en el editor, los pasos ya salen en el idioma de la app: ${andList(localizedCycleSteps('es').map((s) => s.label.toLowerCase()), 'y')}`],
+      ],
+    },
+    {
       claim: 'logTypes ("check", "minutes" and "amount")',
       holds: has(d.logTypes, 'check', 'minutes', 'amount'),
       phrases: [['enDescription', 'Just a check, or log minutes or an amount'], ['mxDescription', 'Solo marca, o anota minutos o una cantidad'], ['esDescription', 'Solo marcar, o apuntar minutos o una cantidad']],
@@ -1338,6 +1391,17 @@ describe('App Store declarations: what the listing says the app does', () => {
       problems,
       `LISTING.md and docs/support.html no longer say what the build does. Rewrite the line (or, if it was only reworded, its phrase in STATEMENTS); for an entered localization paste it again in App Store Connect (Description and Notes with the next version, Promotional text at any time) and record it in ${RECORD} the same day; a draft only changes in LISTING.md.`,
     ).toEqual([]);
+  });
+
+  it("checks every line of What's New against the code that makes it true", () => {
+    const phrases = STATEMENTS(record.declarations).flatMap((s) => s.phrases);
+    const unchecked = (['enWhatsNew', 'mxWhatsNew', 'esWhatsNew'] as const).flatMap((where) =>
+      TEXTS[where].text
+        .split('\n')
+        .filter((line) => line.startsWith('• ') && !phrases.some(([w, phrase]) => w === where && line.includes(phrase)))
+        .map((line) => `${TEXTS[where].place}: "${line}"`),
+    );
+    expect(unchecked, "What's New lines that no STATEMENTS phrase checks: add each one to STATEMENTS with the code that makes it true (read from the screen that offers it and run, as for the editor's preview), or the build can stop doing it with the suite green").toEqual([]);
   });
 
   it('derives from the code every number the entered texts and the review notes quote', () => {
