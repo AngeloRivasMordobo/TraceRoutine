@@ -80,7 +80,7 @@ export function cycleStep(a: Activity, date: DateKey, L: LogLookup): CycleStep |
   for (let i = used.length - 1; i < target; i++) {
     const p = used[i];
     // Day 0 is read under the start exactly as written: while a date is half typed in the editor
-    // ("2026-8-3"), the preview's lookup (`simulatePerfect`) holds that day under it.
+    // ("2026-8-3"), a lookup filled in from the start (`simulatePerfect`) holds that day under it.
     used.push(p + (steps[p % n].rest || L(a.id, i ? addDays(a.start, i) : a.start) ? 1 : 0));
   }
   return steps[used[target] % n];
@@ -140,7 +140,10 @@ export function projectedLookup(a: Activity, today: DateKey, until: DateKey, L: 
   return PL;
 }
 
-/** Perfect completion from the start date: the editor preview ("this is how the month looks"). */
+/**
+ * Perfect completion from the start date ("this is how the month looks"). The editor preview no longer uses it: it
+ * reads the activity's logs through `projectedLookup`, as Month does (TR-35).
+ */
 export function simulatePerfect(a: Activity, until: DateKey): LogLookup {
   const sim = new Map<DateKey, 'done'>();
   const PL: LogLookup = (id, k) => (id === a.id ? (sim.get(k) ?? null) : null);

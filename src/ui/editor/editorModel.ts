@@ -2,7 +2,7 @@
  * Pure editor logic (TR-31 … TR-38): drafts, validation, anchor examples,
  * duration shortcuts and the preview summary. No React here so it is testable.
  */
-import { addDays, cycleLetters, daysBetween, isBefore, isDue, isValidKey, monthRange, nextDue, simulatePerfect, type Activity, type CycleStep, type DateKey, type FrequencyRule } from '../../engine';
+import { addDays, cycleLetters, cycleStep, daysBetween, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type LogLookup } from '../../engine';
 import { defaultRule, validateRule } from '../../engine/presets';
 
 /** `endDate`: the end is not a real date (2026-02-30); `end`: it is one, but before the start. */
@@ -97,16 +97,29 @@ export interface PreviewSummary {
   dueToday: boolean;
   next: DateKey | null;
   flexible: boolean;
+  /** The days of the month that are due (none for a number of times a week). */
   dueDays: Set<DateKey>;
+  /** A number of times a week: the days of the month still open, the ones Month paints as available. */
+  flexDays: Set<DateKey>;
+  /** A cycle: the letter of each due day's step, the one Month writes in its cell. */
+  letters: Map<DateKey, string>;
 }
 
-/** What the mini calendar shows for a month, assuming perfect completion from the start date. */
-export function previewSummary(a: Activity, y: number, m: number, today: DateKey): PreviewSummary {
+/**
+ * What the mini calendar shows for a month: the activity's own logs up to today, then every due day done from
+ * today on. That is the projection Month paints (`projectedLookup`, `buildMonthGrid`), so the preview and the grid
+ * agree. It used to assume every day done since the start, so for an activity that counts from the last time a
+ * late log moved the days in Month and not here: "Next: Thursday 22" over a Month that said Friday 23 (TR-35).
+ * A new activity has no logs yet, and from today on the two are the same.
+ */
+export function previewSummary(a: Activity, y: number, m: number, today: DateKey, L: LogLookup = NO_LOGS): PreviewSummary {
   const { first, last } = monthRange(y, m);
   const flexible = a.freq.type === 'perWeek';
   const horizon = isBefore(last, addDays(today, 130)) ? addDays(today, 130) : last;
-  const PL = simulatePerfect(a, horizon);
+  const PL = projectedLookup(a, today, horizon, L);
   const dueDays = new Set<DateKey>();
+  const flexDays = new Set<DateKey>();
+  const letters = new Map<DateKey, string>();
   let count = 0;
   if (flexible) {
     // Only the days of the month between the start and the end count: a 3x-a-week activity starting on
@@ -116,11 +129,22 @@ export function previewSummary(a: Activity, y: number, m: number, today: DateKey
     const to = a.end && isValidKey(a.end) && isBefore(a.end, last) ? a.end : last;
     const days = isBefore(to, from) ? 0 : daysBetween(from, to) + 1;
     count = Math.min(days, Math.round((days / 7) * (a.freq.times ?? 1)));
+    // Month does not project these: a day is open while its week still has room, by the logs alone.
+    for (let d = first; !isBefore(last, d); d = addDays(d, 1)) if (isDue(a, d, L)) flexDays.add(d);
   } else {
     for (let d = first; !isBefore(last, d); d = addDays(d, 1)) if (isDue(a, d, PL)) { dueDays.add(d); count++; }
   }
+  if (a.freq.type === 'cycle') {
+    const steps = a.freq.steps ?? [];
+    const abc = cycleLetters(steps);
+    for (const d of dueDays) {
+      const step = cycleStep(a, d, PL);
+      const i = step ? steps.indexOf(step) : -1;
+      letters.set(d, i >= 0 ? abc[i] : '');
+    }
+  }
   const dueToday = !flexible && isDue(a, today, PL);
-  return { count, dueToday, next: flexible ? null : nextDue(a, today, PL), flexible, dueDays };
+  return { count, dueToday, next: flexible ? null : nextDue(a, today, PL), flexible, dueDays, flexDays, letters };
 }
 
 export function addCycleStep(rule: FrequencyRule, label: string, rest = false): FrequencyRule {

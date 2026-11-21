@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { addDays, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
 import { defaultRule } from '../../engine/presets';
 import { LANGS, t } from '../../i18n';
+import { buildMonthGrid } from '../month/gridModel';
 import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft } from './editorModel';
 
 const TODAY = '2026-08-27';
+
+/** The logs of one activity, as the store's lookup gives them. */
+const logsOf = (id: string, logs: Record<DateKey, LogState>): LogLookup => (a, d) => (a === id ? (logs[d] ?? null) : null);
+/** The cells Month paints for the activity that month, leaving out the off days. */
+const monthCells = (a: Activity, y: number, m: number, today: DateKey, L: LogLookup) => buildMonthGrid([a], y, m, today, L).rows[0].cells.filter((c) => c.state !== 'none');
 
 describe('editor model', () => {
   it('a new draft is "every other day", anchored to the calendar, starting today', () => {
@@ -95,6 +102,60 @@ describe('editor model', () => {
     expect(previewSummary(flex, 2026, 9, '2026-10-19').count).toBe(0); // not started yet
     expect(previewSummary({ ...flex, freq: { ...flex.freq, times: 7 }, end: '2026-10-20' }, 2026, 10, '2026-10-19').count).toBe(2); // one a day at most
     expect(previewSummary({ ...flex, start: '2026-10-' }, 2026, 10, '2026-10-19').count).toBe(13); // a start still being typed
+  });
+  describe('the preview of an activity with logs shows what Month paints (TR-35)', () => {
+    const today = '2026-10-21'; // a Wednesday
+    it('every 2 days counting from the last time: a late log moves the next day, here as in Month', () => {
+      // From Sunday 18 October: done that day, then a day late on the 21st. The preview used to assume every
+      // due day done since the start and said "Next: Thursday 22"; Month says Friday 23.
+      const water: Activity = { ...newDraft('w', '2026-10-18'), name: 'Water', freq: { ...defaultRule(), type: 'everyN', n: 2, anchor: 'relative' } };
+      const L = logsOf('w', { '2026-10-18': 'done', '2026-10-21': 'done' });
+      const s = previewSummary(water, 2026, 10, today, L);
+      expect(s.dueToday).toBe(true);
+      expect(s.next).toBe('2026-10-23');
+      expect([...s.dueDays]).toEqual(['18', '20', '21', '23', '25', '27', '29', '31'].map((d) => `2026-10-${d}`));
+      expect(s.count).toBe(8);
+      expect([...s.dueDays]).toEqual(monthCells(water, 2026, 10, today, L).map((c) => c.date));
+      expect([...previewSummary(water, 2026, 11, today, L).dueDays]).toEqual(monthCells(water, 2026, 11, today, L).map((c) => c.date));
+    });
+    it("a cycle that waits until you do it: after a late log, the letters are Month's", () => {
+      // Push · Pull · Legs · Rest from 15 October: Push done, Pull a day late on the 17th, Legs pending since.
+      const gym: Activity = { ...newDraft('g', '2026-10-15'), name: 'Gym', freq: { ...defaultRule(), type: 'cycle', anchor: 'relative' } };
+      const L = logsOf('g', { '2026-10-15': 'done', '2026-10-17': 'done' });
+      const s = previewSummary(gym, 2026, 10, today, L);
+      const cells = monthCells(gym, 2026, 10, today, L);
+      expect([...s.dueDays]).toEqual(cells.map((c) => c.date));
+      expect([...s.dueDays].map((d) => s.letters.get(d))).toEqual(cells.map((c) => c.letter));
+      expect([...s.dueDays].slice(0, 9).map((d) => `${d.slice(8)}${s.letters.get(d)}`)).toEqual(['15P', '16U', '17U', '18L', '19L', '20L', '21L', '23P', '24U']);
+    });
+    it('a number of times a week: a full week leaves no day open, as in Month', () => {
+      const read: Activity = { ...newDraft('r', '2026-10-01'), name: 'Read', freq: { ...defaultRule(), type: 'perWeek', times: 3 } };
+      const L = logsOf('r', { '2026-10-19': 'done', '2026-10-20': 'min', '2026-10-21': 'done' });
+      const s = previewSummary(read, 2026, 10, today, L);
+      expect([...s.flexDays]).toEqual(monthCells(read, 2026, 10, today, L).map((c) => c.date));
+      expect(['2026-10-21', '2026-10-22', '2026-10-25', '2026-10-26'].map((d) => s.flexDays.has(d))).toEqual([true, false, false, true]);
+      expect(s.dueDays.size).toBe(0);
+    });
+    it('a new activity looks as it did: every due day done from its start', () => {
+      const rules: Partial<FrequencyRule>[] = [
+        { type: 'everyN', n: 3, anchor: 'relative' },
+        { type: 'everyN', n: 2, anchor: 'calendar' },
+        { type: 'cycle', anchor: 'relative' },
+        { type: 'cycle', anchor: 'calendar' },
+        { type: 'weekdays', days: [1, 3, 5] },
+        { type: 'daily' },
+      ];
+      for (const freq of rules) {
+        for (const start of [today, addDays(today, 5)]) {
+          const a: Activity = { ...newDraft('n', start), name: 'New', freq: { ...defaultRule(), ...freq } };
+          const perfect = simulatePerfect(a, addDays(today, 160));
+          for (const [y, m] of [[2026, 10], [2026, 11]]) {
+            const { first, last } = monthRange(y, m);
+            expect([...previewSummary(a, y, m, today).dueDays], `${freq.type} ${freq.anchor ?? ''} from ${start}, ${y}-${m}`).toEqual(eachDay(first, last).filter((d) => isDue(a, d, perfect)));
+          }
+        }
+      }
+    });
   });
   it('edits cycle steps and weekdays immutably', () => {
     const r = defaultRule();

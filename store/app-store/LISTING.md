@@ -89,7 +89,8 @@ routine,tracker,reminder,consistency,goals,daily,planner,schedule,workout,gym,ch
 ### What's New (max 4000)
 
 ```text
-Thanks for using TraceRoutine. This version fixes bugs and improves stability.
+Thanks for using TraceRoutine. This version fixes:
+• The month preview in the editor now takes your logs into account, so an activity that counts from the last time shows the same days there as in Month.
 
 Something not working as you expect? Write to support@mordobo.com.
 ```
@@ -186,7 +187,8 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 ### What's New (max 4000)
 
 ```text
-Gracias por usar TraceRoutine. Esta versión corrige errores y mejora la estabilidad.
+Gracias por usar TraceRoutine. Esta versión corrige:
+• La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
 ```
@@ -283,7 +285,8 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 ### What's New (max 4000)
 
 ```text
-Gracias por usar TraceRoutine. Esta versión corrige errores y mejora la estabilidad.
+Gracias por usar TraceRoutine. Esta versión corrige:
+• La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
 ```
@@ -314,21 +317,21 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Promotional text | 165 | 170 |
 | en-US | Description | 2599 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
-| en-US | What's New | 146 | 4000 |
+| en-US | What's New | 271 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
 | es-MX | Description | 2716 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
-| es-MX | What's New | 151 | 4000 |
+| es-MX | What's New | 280 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
 | es-ES | Description | 2724 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
-| es-ES | What's New | 151 | 4000 |
+| es-ES | What's New | 280 | 4000 |
 
-**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is ready for the first 1.x update (1.0.1 or 1.1); replace the middle sentence with that release's real changes before submitting it.
+**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1 and lists what the code fixes so far, one line each (from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md): fallo 3, TR-35). Add a line for each fix that lands before the build, and read it again before submitting.
 
 ---
 

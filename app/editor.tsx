@@ -8,14 +8,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   activePreset,
   applyPreset,
-  cycleLetters,
-  cycleStep,
   daysInMonth,
   makeKey,
   monthRange,
   parseKey,
   PRESET_IDS,
-  simulatePerfect,
   weekday,
   type Activity,
   type FrequencyRule,
@@ -23,7 +20,7 @@ import {
   type RecordType,
 } from '@/src/engine';
 import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, weekdayLetters } from '@/src/i18n';
-import { appStore, newId, useActivity, useAppStore } from '@/src/store/appStore';
+import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper } from '@/src/ui/controls';
 import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, type DraftError } from '@/src/ui/editor/editorModel';
@@ -48,6 +45,7 @@ export default function EditorScreen() {
   const today = useAppStore((s) => s.today);
   const lang = useAppStore((s) => s.lang);
   const activities = useAppStore((s) => s.activities);
+  const L = useLogLookup();
   const router = useRouter();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const th = useTheme();
@@ -89,19 +87,8 @@ export default function EditorScreen() {
   const anchor = f.anchor ?? 'calendar';
   const freqHelp = frequencyHelp(Platform.OS);
 
-  const summary = previewSummary(draft, pm.y, pm.m, today);
-  const previewLetters = (() => {
-    const map = new Map<string, string>();
-    if (f.type !== 'cycle') return map;
-    const PL = simulatePerfect(draft, monthRange(pm.y, pm.m).last);
-    const abc = cycleLetters(f.steps ?? []);
-    for (const d of summary.dueDays) {
-      const step = cycleStep(draft, d, PL);
-      const i = step ? (f.steps ?? []).indexOf(step) : -1;
-      map.set(d, i >= 0 ? abc[i] : '');
-    }
-    return map;
-  })();
+  // The activity's own logs, so an edit previews the days Month will paint (TR-35).
+  const summary = previewSummary(draft, pm.y, pm.m, today, L);
 
   // The editor can be the only route in the stack: first-activity replaces into it,
   // and on web it can be opened directly by URL. back() would have nothing to pop.
@@ -361,7 +348,7 @@ export default function EditorScreen() {
                 const date = makeKey(pm.y, pm.m, i + 1);
                 const due = summary.dueDays.has(date);
                 const inWin = date >= draft.start && (!draft.end || date <= draft.end);
-                const flex = summary.flexible && inWin;
+                const flex = summary.flexDays.has(date);
                 const isToday = date === today;
                 return (
                   <View key={date} style={styles.miniSlot}>
@@ -380,7 +367,7 @@ export default function EditorScreen() {
                           styles.miniText,
                           { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
                         ]}>
-                        {previewLetters.get(date) || i + 1}
+                        {summary.letters.get(date) || i + 1}
                       </Text>
                     </View>
                   </View>
