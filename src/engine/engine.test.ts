@@ -423,11 +423,26 @@ describe('presets and descriptions (TR-29)', () => {
     expect(activePreset({ ...r, days: [1, 2] })).toBeNull();
   });
   it('localized cycle steps still match the cycle preset', () => {
-    const es = applyPreset(defaultRule(), 'pushPullLegs', {
-      cycleSteps: [{ label: 'Empuje' }, { label: 'Jalón' }, { label: 'Pierna' }, { label: 'Descanso', rest: true }],
-    });
-    expect(activePreset(es)).toBe('pushPullLegs');
+    const steps: CycleStep[] = [{ label: 'Empuje' }, { label: 'Jalón' }, { label: 'Pierna' }, { label: 'Descanso', rest: true }];
+    const es = applyPreset(defaultRule(), 'pushPullLegs', { cycleSteps: steps });
+    expect(activePreset(es, { cycleSteps: [steps] })).toBe('pushPullLegs');
+    expect(activePreset(es, { cycleSteps: [PUL ?? [], steps] })).toBe('pushPullLegs');
+    expect(activePreset(es)).toBeNull(); // the engine knows only the English steps; the editor passes the others
     expect(signature(es)).toBe('cycle:xxxr');
+  });
+  it('a cycle is the P/U/L cycle only with its own steps, in their order (TR-33, TR-137)', () => {
+    const cycle = (...labels: string[]): FrequencyRule => ({ ...defaultRule(), type: 'cycle', steps: labels.map((label) => (label === 'Rest' ? { label, rest: true } : { label })) });
+    expect(activePreset(cycle('Push', 'Pull', 'Legs', 'Rest'))).toBe('pushPullLegs');
+    expect(activePreset(cycle('Legs', 'Push', 'Pull', 'Rest'))).toBeNull(); // Legs dragged to the front, Rest still last
+    expect(activePreset(cycle('Pull', 'Push', 'Legs', 'Rest'))).toBeNull();
+    expect(activePreset(cycle('Rest', 'Push', 'Pull', 'Legs'))).toBeNull();
+    expect(activePreset(cycle('Arms', 'Back', 'Core', 'Rest'))).toBeNull(); // steps someone wrote
+    expect(activePreset(cycle('Push', 'Pull', 'Legs'))).toBeNull();
+    expect(activePreset({ ...defaultRule(), type: 'cycle', steps: undefined })).toBeNull();
+    // As SQLite gives the steps back: rest: false on the ones that are not a rest.
+    expect(activePreset({ ...defaultRule(), type: 'cycle', steps: (PUL ?? []).map((s) => ({ ...s, rest: !!s.rest })) })).toBe('pushPullLegs');
+    // The anchor is not part of the preset, as for every other one.
+    expect(activePreset({ ...cycle('Push', 'Pull', 'Legs', 'Rest'), anchor: 'relative' })).toBe('pushPullLegs');
   });
   it('applying a preset keeps the anchor and other parameters', () => {
     const r = applyPreset({ ...defaultRule(), anchor: 'relative', times: 5 }, 'everyOtherDay');

@@ -297,6 +297,34 @@ describe("A cycle's steps in the editor (TR-137, TR-33)", () => {
     expect(text).not.toContain(t('editor.stepsHelp', undefined, 'en'));
     appStore.deleteActivity('bare');
   });
+  it('lights the P/U/L cycle preset for its own steps alone, in their order, in either language', () => {
+    const today = appStore.getState().today;
+    // As SQLite gives them back: rest: false on the steps that are not a rest.
+    const steps = (labels: string[]) => labels.map((label, i) => ({ label, rest: i === labels.length - 1 }));
+    const saved: [id: string, labels: string[], lit: string][] = [
+      ['pplEn', localizedCycleSteps('en').map((s) => s.label), 'true'],
+      ['pplEs', localizedCycleSteps('es').map((s) => s.label), 'true'],
+      ['pplDragged', ['Legs', 'Push', 'Pull', 'Rest'], 'false'], // Legs dragged to the front, Rest still last
+      ['pplWritten', ['Arms', 'Back', 'Core', 'Rest'], 'false'],
+    ];
+    /** The aria-selected of the button a screen reader calls `label`. */
+    const selected = (html: string, label: string) => html.match(/<button [^>]*>/g)?.find((tag) => tag.includes(`aria-label="${label}"`))?.match(/aria-selected="(\w+)"/)?.[1];
+    for (const [id, labels] of saved) appStore.upsertActivity({ ...newDraft(id, today), name: id, freq: { ...newDraft(id, today).freq, type: 'cycle', steps: steps(labels) } });
+    try {
+      for (const os of ['ios', 'android'] as const) {
+        for (const lang of LANGS) {
+          for (const [id, , lit] of saved) {
+            route.params = { id };
+            const { html, text } = render(Editor, os, lang);
+            expect(text).toContain(t('editor.editTitle', undefined, lang)); // the activity's own editor
+            expect(selected(html, t('presets.pushPullLegs', undefined, lang)), `${id} (${os}, ${lang})`).toBe(lit);
+          }
+        }
+      }
+    } finally {
+      for (const [id] of saved) appStore.deleteActivity(id);
+    }
+  });
 });
 
 describe("The chips of a cycle's steps (TR-137)", () => {

@@ -19,7 +19,7 @@ import {
   type FrequencyType,
   type RecordType,
 } from '@/src/engine';
-import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, weekdayLetters, weekdayNames } from '@/src/i18n';
+import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, t, tCount, weekdayLetters, weekdayNames } from '@/src/i18n';
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
@@ -130,7 +130,8 @@ export default function EditorScreen() {
   const f = draft.freq;
   const n = f.n ?? 2;
   const times = f.times ?? 3;
-  const preset = activePreset(f);
+  // The P/U/L chip is lit for its own steps, in their order, in either language: a step dragged elsewhere turns it off (TR-33, TR-137).
+  const preset = activePreset(f, { cycleSteps: LANGS.map((l) => localizedCycleSteps(l)) });
   const isCycle = f.type === 'cycle';
   const ex = anchorExamples(n);
   const letters = weekdayLetters(lang);

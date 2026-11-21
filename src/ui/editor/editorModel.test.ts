@@ -265,7 +265,7 @@ describe('editor model', () => {
       expect(cycle.type).toBe('cycle');
       expect(cycle.steps).toEqual([{ label: 'Empuje' }, { label: 'Jalón' }, { label: 'Pierna' }, { label: 'Descanso', rest: true }]);
       expect(cycle.n).toBe(2); // the other parameters stay, so going back loses nothing
-      expect(activePreset(cycle)).toBe('pushPullLegs');
+      expect(activePreset(cycle, { cycleSteps: [es] })).toBe('pushPullLegs');
       expect(withType(draft.freq, 'cycle', localizedCycleSteps('en')).steps).toEqual(DEFAULT_CYCLE_STEPS);
     });
     it('also when the defaults come back from the database, with rest: false on the other steps', () => {
@@ -311,6 +311,20 @@ describe('editor model', () => {
       moveCycleStep(r, 3, 0);
       expect(r.steps).toBe(steps);
       expect(labels(r)).toEqual(['Push', 'Pull', 'Legs', 'Rest']);
+    });
+    it('turns the P/U/L cycle preset off when a step moves, Rest still last or not, and on again when it is back', () => {
+      // What the editor passes: the preset's steps in every language.
+      const preset = (r: FrequencyRule) => activePreset(r, { cycleSteps: LANGS.map((l) => localizedCycleSteps(l)) });
+      for (const lang of LANGS) {
+        const r = applyPreset(ppl(), 'pushPullLegs', { cycleSteps: localizedCycleSteps(lang) });
+        expect(preset(r), lang).toBe('pushPullLegs');
+        expect(preset(moveCycleStep(r, 2, 0)), lang).toBeNull(); // Legs · Push · Pull · Rest
+        expect(preset(moveCycleStep(r, 1, 0)), lang).toBeNull(); // Pull · Push · Legs · Rest
+        expect(preset(moveCycleStep(r, 3, 0)), lang).toBeNull(); // Rest · Push · Pull · Legs
+        expect(preset(moveCycleStep(moveCycleStep(r, 2, 0), 0, 2)), lang).toBe('pushPullLegs');
+        // As the database gives them back, with rest: false on the steps that are not a rest.
+        expect(preset({ ...r, steps: r.steps?.map((s) => ({ ...s, rest: !!s.rest })) }), lang).toBe('pushPullLegs');
+      }
     });
 
     // Two lines of chips, 36 high with 6 between: Push · Pull · Legs on the first, Rest · Cardio on the second.
