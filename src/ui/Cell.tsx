@@ -11,7 +11,7 @@ import type { CellState } from '../engine';
 import { useReduceMotion } from './motion';
 import { usePressState } from './states';
 import { useTheme } from './theme';
-import { focusRing, font, neutral, PRESS_SCALE, pressScale, radius, rgba, TEXT_SCALE } from './tokens';
+import { cellFocusRing, font, neutral, PRESS_SCALE, pressScale, radius, rgba, TEXT_SCALE } from './tokens';
 
 interface Props {
   state: CellState;
@@ -86,8 +86,9 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
         <Text maxFontSizeMultiplier={TEXT_SCALE.cell} style={[styles.letter, { color: textColor, fontSize: Math.max(8, size * 0.38) }]}>{letter}</Text>
       )}
       {/* Keyboard focus (TR-150): the ring inside the cell, on a layer over the minimum's half, since the next
-          day, a point and a half away, would cover a ring drawn outside it. */}
-      {ui.focused && <View style={[StyleSheet.absoluteFill, { borderRadius: r - 1 }, focusRing(th, true)]} />}
+          day, a point and a half away, would cover a ring drawn outside it. On a done day's solid hue it takes
+          the ink drawn on that hue, where the accent could not be seen. */}
+      {ui.focused && <View style={[StyleSheet.absoluteFill, { borderRadius: r - 1 }, cellFocusRing(th, state === 'done')]} />}
     </View>
   );
   if (!onPress && !onLongPress) return content;

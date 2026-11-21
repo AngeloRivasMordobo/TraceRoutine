@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, activityColors, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
+const { accentRamp, activityColors, cellFocusRing, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -126,6 +126,19 @@ describe('interaction states, defined once (TR-150)', () => {
     expect(STATE_TINT).toEqual({ primary: { hovered: 0.12, pressed: 0.22 }, secondary: { hovered: 0.07, pressed: 0.14 }, ghost: { hovered: 0.1, pressed: 0.18 } });
     expect(focusRing(dark)).toEqual({ outlineWidth: 2, outlineStyle: 'solid', outlineColor: dark.accent, outlineOffset: 2 });
     expect(focusRing(light, true).outlineOffset).toBe(-2); // inside a segment, which clips
+  });
+  it("rings a focused Month cell at 3:1 on what the ring lies on, a done day's solid hue included", () => {
+    // The ring is 2 inside the cell. On a done day the accent read at 1.0 to 1.6:1 against the hue.
+    for (const th of [dark, light]) {
+      for (const [key, hue] of Object.entries(th.hues)) {
+        expect(contrast(cellFocusRing(th, true).outlineColor, hue), `${th.name} ${key}: done`).toBeGreaterThanOrEqual(3);
+        // A day to do and a minimum day's top half are the hue at 14 % over the ground, a flexible day at 8 %.
+        for (const tint of [0.14, 0.08]) expect(contrast(cellFocusRing(th, false).outlineColor, mix(th.bg, hue, tint)), `${th.name} ${key}: ${tint}`).toBeGreaterThanOrEqual(3);
+      }
+      // A skipped day, and a missed or unscheduled one, which show the ground.
+      for (const ground of [th.surface2, th.bg]) expect(contrast(cellFocusRing(th, false).outlineColor, ground), th.name).toBeGreaterThanOrEqual(3);
+      expect(cellFocusRing(th, false)).toEqual(focusRing(th, true)); // the accent ring everywhere else
+    }
   });
   it("keeps the pressed step of the readme: accent-400 on the dark ground, accent-600 on the light one", () => {
     expect(dark.pressed).toBe(accentRamp[400]);

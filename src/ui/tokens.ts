@@ -330,6 +330,15 @@ export function focusRing(th: Theme, inset = false) {
   return { outlineWidth: 2, outlineStyle: 'solid', outlineColor: th.accent, outlineOffset: inset ? -2 : 2 } as const;
 }
 
+/**
+ * Keyboard focus on a Month cell: the ring 2 inside it, since the next day is a point and a half away. On a done day
+ * (`solid`) the hue swallowed the accent (1.0 to 1.6:1), so the ring takes the ink drawn on a solid hue (`onAccent`),
+ * at 5.7:1 or more; on every other day it is the accent, at 4.2:1 or more on what it lies on (TR-150).
+ */
+export function cellFocusRing(th: Theme, solid: boolean) {
+  return { ...focusRing(th, true), outlineColor: solid ? th.onAccent : th.accent };
+}
+
 /** How far Today's check and a Month cell shrink while pressed. */
 export const PRESS_SCALE = { check: 0.92, cell: 0.9 } as const;
 

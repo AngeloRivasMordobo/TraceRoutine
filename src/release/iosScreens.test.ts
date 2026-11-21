@@ -9,11 +9,12 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
-import { addDays, parseKey } from '../engine';
+import { addDays, parseKey, type CellState } from '../engine';
 import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { Cell } from '../ui/Cell';
 import { Button } from '../ui/components';
 import { Sheet, Stepper } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
@@ -22,7 +23,7 @@ import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space } from '../ui/tokens';
+import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -97,6 +98,12 @@ vi.mock('expo-haptics', () => ({
   impactAsync: async (style: string) => { haptics.played.push(`impact:${style}`); },
   selectionAsync: async () => { haptics.played.push('selection'); },
 }));
+// A static render gives no control keyboard focus: while `focus.all` is set, every control draws itself focused.
+const focus = vi.hoisted(() => ({ all: false }));
+vi.mock('../ui/states', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../ui/states')>();
+  return { ...real, usePressState: (...args: Parameters<typeof real.usePressState>) => ({ ...real.usePressState(...args), ...(focus.all ? { focused: true } : {}) }) };
+});
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
 // The screens draw no time field (above); the real one is loaded on its own for its Android dialog.
 const picker = vi.hoisted(() => ({ opened: [] as { positiveButton?: { label?: string }; negativeButton?: { label?: string } }[] }));
@@ -649,6 +656,28 @@ describe('The tab bar (TR-134)', () => {
       expect(pressables.find((p) => p.label === t('editor.newTitle', undefined, 'en'))?.style).toMatchObject({ backgroundColor: th.bg, borderColor: accentRamp[500] });
     });
   }
+});
+
+describe('Keyboard focus on a Month cell (TR-150)', () => {
+  // The ring is drawn 2 inside the cell, since the next day is a point and a half away. On a done day it was the accent
+  // over the solid hue, at 1.0 to 1.6:1, so a focused done day looked like every other one.
+  afterEach(() => { focus.all = false; });
+  /** The markup of one day of Month in the state `state`, in the theme `mode`. */
+  const day = (state: CellState, mode: ThemeMode, th: Theme) =>
+    render(() => createElement(Cell, { state, color: th.hues.sky, size: 9.5, accessibilityLabel: state, onPress: () => {} }), 'android', 'en', mode).html;
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`rings a done day in the ink drawn on its hue, and every other day in the accent (${mode})`, () => {
+      focus.all = true;
+      expect(day('done', mode, th)).toContain(`data-outline-color="${th.onAccent}"`);
+      expect(day('done', mode, th)).not.toContain(`data-outline-color="${th.accent}"`);
+      for (const state of ['min', 'skip', 'pending', 'missed', 'none'] as const) {
+        expect(day(state, mode, th), state).toContain(`data-outline-color="${th.accent}"`);
+      }
+    });
+  }
+  it('draws no ring without keyboard focus', () => {
+    expect(day('done', 'dark', dark)).not.toContain('data-outline-color');
+  });
 });
 
 describe('Disabled controls (TR-150)', () => {
