@@ -8,7 +8,8 @@
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LANGS, t, type Lang } from '../i18n';
+import { addDays } from '../engine';
+import { formatRelativeDay, LANGS, t, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
@@ -348,6 +349,66 @@ describe('A skipped row on Today', () => {
     expect(row).toContain(`data-bg="${mix(dark.surface2, dark.bg, 0.55)}"`);
     expect(row).not.toContain('data-opacity');
     expect(html).toMatch(/<button aria-label="Walk: skipped, tap to undo"[^>]*data-opacity="0.55"/);
+  });
+  it('says when the next one is due (TR-128)', () => {
+    expect(render(Today, 'ios', 'en').text).toContain('Walk skipped the next one is tomorrow · tap the circle to undo');
+    expect(render(Today, 'android', 'es').text).toContain('Walk omitida el siguiente es mañana · toca el círculo para deshacer');
+  });
+});
+
+describe('A skipped cycle that waits until you do it', () => {
+  // The skip uses up today's step, and the rest step after it passes on its own: the next one is in two days.
+  beforeAll(() => {
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('lift', today), name: 'Lift', freq: { type: 'cycle', anchor: 'relative', steps: [{ label: 'Legs' }, { label: 'Rest', rest: true }, { label: 'Push' }] } });
+    appStore.setLog('lift', today, 'skip');
+  });
+  afterAll(() => appStore.deleteActivity('lift'));
+
+  it('names the day after the rest step', () => {
+    const today = appStore.getState().today;
+    expect(render(Today, 'ios', 'en').text).toContain(`Lift skipped the next one is ${formatRelativeDay(addDays(today, 2), today, 'en')} · tap the circle to undo`);
+  });
+});
+
+describe('A skipped activity that ends today', () => {
+  beforeAll(() => {
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('last', today), name: 'Last', end: today, freq: { type: 'daily' } });
+    appStore.setLog('last', today, 'skip');
+  });
+  afterAll(() => appStore.deleteActivity('last'));
+
+  it('only says how to undo, since nothing comes next', () => {
+    expect(render(Today, 'ios', 'en').text).toContain('Last skipped tap the circle to undo');
+    expect(render(Today, 'ios', 'es').text).toContain('Last omitida toca el círculo para deshacer');
+  });
+});
+
+describe('A skipped "times a week" activity', () => {
+  // It has no set day while its week has room, so the user picks it. The week runs Monday to Sunday.
+  const on = (date: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${date}T12:00:00`));
+    appStore.refreshToday();
+    appStore.upsertActivity({ ...newDraft('books', date), name: 'Books', freq: { type: 'perWeek', times: 3 } });
+    appStore.setLog('books', date, 'skip');
+  };
+  afterEach(() => {
+    appStore.setLog('books', appStore.getState().today, null);
+    appStore.deleteActivity('books');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  it('leaves the next one to the user while the week has room', () => {
+    on('2026-11-18'); // a Wednesday
+    expect(render(Today, 'ios', 'en').text).toContain('Books skipped the next one is whenever you choose this week · tap the circle to undo');
+    expect(render(Today, 'android', 'es').text).toContain('Books omitida el siguiente, cuando tú elijas esta semana · toca el círculo para deshacer');
+  });
+  it('names tomorrow on a Sunday, when a new week starts', () => {
+    on('2026-11-22'); // a Sunday
+    expect(render(Today, 'ios', 'en').text).toContain('Books skipped the next one is tomorrow · tap the circle to undo');
   });
 });
 

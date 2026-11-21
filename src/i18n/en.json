@@ -57,7 +57,9 @@
     "noValue": "No value",
     "confirm": "Done",
     "hintClose": "Close hint",
-    "skippedUndo": "tap the circle to undo"
+    "skippedUndo": "tap the circle to undo",
+    "skippedNext": "the next one is {when} · tap the circle to undo",
+    "skippedNextFlex": "the next one is whenever you choose this week · tap the circle to undo"
   },
   "freq": {
     "daily": "Every day",

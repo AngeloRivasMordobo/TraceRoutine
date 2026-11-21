@@ -3,7 +3,7 @@ import { track } from '@/src/analytics';
 import { useMemo, useState } from 'react';
 import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, weekday, type Activity, type LogLookup } from '@/src/engine';
+import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Card, Eyebrow, Kicker, Title } from '@/src/ui/components';
@@ -141,6 +141,17 @@ function subtitle(a: Activity, today: string, L: LogLookup, logged: boolean): st
   return bits.join(' · ');
 }
 
+/**
+ * A skipped row says when the next one is due, never "streak lost" (TR-128, TR-42): "the next one is
+ * Thursday 27 · tap the circle to undo". "Times a week" has no set day while its week has room, so the
+ * user picks it. With nothing ahead (the activity ends today), only how to undo.
+ */
+function skippedSubtitle(a: Activity, today: string, L: LogLookup): string {
+  const next = nextDue(a, today, L);
+  if (next && a.freq.type === 'perWeek' && startOfWeek(next) === startOfWeek(today)) return t('today.skippedNextFlex');
+  return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : t('today.skippedUndo');
+}
+
 function ActivityRow({ a, today }: { a: Activity; today: string }) {
   const th = useTheme();
   const router = useRouter();
@@ -238,7 +249,7 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
               )}
             </View>
             <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={2}>
-              {st === 'skip' ? t('today.skippedUndo') : subtitle(a, today, L, !!st)}
+              {st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st)}
             </Text>
           </Pressable>
         </View>
