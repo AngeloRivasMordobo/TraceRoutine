@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@/src/i18n';
 import { useAppStore } from '@/src/store/appStore';
@@ -28,7 +28,7 @@ export default function FirstActivityScreen() {
   };
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <Eyebrow>{t('app.name')}</Eyebrow>
         <Text style={[styles.display, { color: th.text }]}>{t('firstActivity.title')}</Text>
         <Text style={[styles.lead, { color: th.muted }]}>{t('firstActivity.body')}</Text>
@@ -47,14 +47,15 @@ export default function FirstActivityScreen() {
         <Pressable onPress={() => router.replace('/(tabs)')} accessibilityRole="button" style={styles.skip}>
           {({ pressed }) => <Text style={{ color: pressed ? th.text : th.subtle, fontFamily: font.family, fontSize: font.size.sm }}>{t('firstActivity.skip')}</Text>}
         </Pressable>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { flex: 1, padding: space[6] },
+  /** flexGrow, not flex: when everything fits, the spacer still keeps "Not now" at the bottom; large text scrolls instead of being cut off (TR-108). */
+  content: { flexGrow: 1, padding: space[6] },
   display: { fontFamily: font.medium, fontSize: font.size.title, letterSpacing: track('title', font.size.title), marginTop: space[2] },
   lead: { fontFamily: font.family, fontSize: font.size.md, marginTop: space[3] },
   opt: { flexDirection: 'row', alignItems: 'center', gap: space[4], minHeight: TOUCH + 12, padding: space[4], borderRadius: radius.md, borderWidth: 1 },
