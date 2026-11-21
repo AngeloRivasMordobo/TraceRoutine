@@ -4,6 +4,8 @@
  * reminder for that activity is planned no more. A tap on the body asks for Today (TR-152). Only the native modules
  * are replaced: the store, the planner and the texts are the app's own.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, type Activity, type Log } from '../engine';
 import type { Persister } from '../data/persistence';
@@ -34,6 +36,10 @@ const native = vi.hoisted(() => ({
   launch: null as unknown,
   cleared: 0,
   defined: {} as Record<string, TaskExecutor>,
+  /** Notifications the native side refuses whatever their date, as iOS can refuse one. */
+  refused: [] as string[],
+  /** Runs once the old notifications are cancelled: the clock can move on while a plan is being scheduled. */
+  afterCancel: () => {},
 }));
 /** The database: what it holds at launch and each log written to it, which `gate` can hold back. */
 const disk = vi.hoisted(() => ({
@@ -93,8 +99,14 @@ vi.mock('expo-notifications', () => ({
   cancelAllScheduledNotificationsAsync: async () => {
     native.scheduled = [];
     native.ops.push('cancel');
+    native.afterCancel();
   },
-  scheduleNotificationAsync: async ({ identifier, content }: { identifier: string; content: { categoryIdentifier?: string } }) => {
+  scheduleNotificationAsync: async ({ identifier, content, trigger }: { identifier: string; content: { categoryIdentifier?: string }; trigger: { date: Date } }) => {
+    // As expo-notifications does natively: iOS refuses a date that has passed (its time interval must be over 0),
+    // Android removes it and resolves.
+    const passed = trigger.date.getTime() <= Date.now();
+    if (native.refused.includes(identifier) || (passed && rn.OS === 'ios')) throw new Error('ERR_NOTIFICATIONS_FAILED_TO_SCHEDULE');
+    if (passed) return identifier;
     native.scheduled.push(identifier);
     native.ops.push(identifier);
     native.categoryOf[identifier] = content.categoryIdentifier;
@@ -146,7 +158,7 @@ async function start(os: 'ios' | 'android', { loaded = true } = {}) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
-  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
+  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {}, refused: [], afterCancel: () => {} });
   Object.assign(disk, { activities: [gym], logs: [], writes: [], rows: [], gate: Promise.resolve() });
   analytics.events = [];
 });
@@ -451,5 +463,29 @@ describe('rescheduleReminders', () => {
     const plan = native.ops.slice(0, a + 1);
     expect(plan[0]).toBe('cancel');
     expect(native.ops).toEqual([...plan, ...plan]);
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`leaves out a reminder whose minute starts while the plan is scheduled, and schedules the ones after it (${os})`, async () => {
+      // Planned at 08:59:59.990, so today's 09:00 is kept; once the old ones are cancelled, 09:00 has passed.
+      vi.setSystemTime(new Date(`${DAY}T08:59:59.990`));
+      const app = await start(os);
+      native.afterCancel = () => vi.setSystemTime(new Date(`${DAY}T09:00:00.010`));
+      const later = Array.from({ length: 13 }, (_, i) => `act:gym:${addDays(DAY, i + 1)}`);
+      expect(await app.rescheduleReminders()).toBe(13);
+      expect(native.scheduled).toEqual(later);
+      expect(analytics.events).toContain('reminders_scheduled:{"count":13}');
+    });
+  }
+  it('schedules the reminders after one iOS refuses, and counts only the ones scheduled', async () => {
+    const app = await start('ios');
+    const all = Array.from({ length: 14 }, (_, i) => `act:gym:${addDays(DAY, i)}`);
+    native.refused = [all[1]];
+    expect(await app.rescheduleReminders()).toBe(13);
+    expect(native.scheduled).toEqual(all.filter((id) => id !== all[1]));
+    expect(analytics.events).toContain('reminders_scheduled:{"count":13}');
+  });
+  it('watches the store at launch even when that first plan fails (app/_layout.tsx)', () => {
+    const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).toMatch(/try \{\s*await configureNotifications\(\);\s*await rescheduleReminders\(\);\s*\} finally \{[^}]*stopWatching = watchStoreForReminders\(\);/);
   });
 });

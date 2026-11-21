@@ -236,21 +236,31 @@ async function scheduleReminders(): Promise<number> {
     },
   }).slice(0, 60); // iOS keeps at most 64 pending notifications
   await Notifications.cancelAllScheduledNotificationsAsync();
+  let scheduled = 0;
   for (const n of plan) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: n.id,
-      content: {
-        title: n.title,
-        body: n.body,
-        categoryIdentifier: n.kind === 'activity' ? CATEGORY : undefined,
-        data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : { summary: true, date: n.date },
-        ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
-      },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireDate(n) },
-    });
+    const date = fireDate(n);
+    // The plan reads the clock in minutes, before this loop: a reminder of the minute about to start can pass while
+    // it runs. iOS refuses a date that has passed and Android drops it, so it is left out.
+    if (date.getTime() <= Date.now()) continue;
+    try {
+      await Notifications.scheduleNotificationAsync({
+        identifier: n.id,
+        content: {
+          title: n.title,
+          body: n.body,
+          categoryIdentifier: n.kind === 'activity' ? CATEGORY : undefined,
+          data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : { summary: true, date: n.date },
+          ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },
+      });
+      scheduled += 1;
+    } catch {
+      // One reminder refused never takes the ones after it with it: the old ones are already cancelled.
+    }
   }
-  track('reminders_scheduled', { count: plan.length });
-  return plan.length;
+  track('reminders_scheduled', { count: scheduled });
+  return scheduled;
 }
 
 /** Debounced reschedule on any store change (logs, activities, settings). */

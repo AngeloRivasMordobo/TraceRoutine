@@ -38,9 +38,13 @@ function RootLayout() {
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       initPostHog(); // no-op without EXPO_PUBLIC_POSTHOG_KEY; the store already applied the opt-out
       stopAnalytics = watchStoreForAnalytics();
-      await configureNotifications();
-      await rescheduleReminders();
-      stopWatching = watchStoreForReminders();
+      try {
+        await configureNotifications();
+        await rescheduleReminders();
+      } finally {
+        // Even when this first plan fails, every later change plans the reminders again.
+        stopWatching = watchStoreForReminders();
+      }
     });
     // Foreground: re-evaluate "today" (midnight, travel) and reschedule reminders in local time.
     const sub = AppState.addEventListener('change', (st) => {
