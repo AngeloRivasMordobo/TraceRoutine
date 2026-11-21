@@ -606,6 +606,34 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
     expect(haptics.played).toEqual([]);
     expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
   });
+  // A reminder not written "HH:MM" comes only from a hand-edited backup (TR-107). Its field shows the time it says
+  // ("7:30" as 07:30), and Save used to stop at "Invalid time (HH:MM)." under it: it now keeps that time.
+  for (const os of ['ios', 'android'] as const) {
+    it(`saves a reminder not written "HH:MM" as the time its field shows, "7:30" as 07:30 (${os}, TR-107)`, async () => {
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk', reminder: '7:30' });
+      appStore.upsertActivity({ ...newDraft('swim', today()), name: 'Swim', reminder: '8 pm' });
+      for (const id of ['walk', 'swim']) {
+        hideToast();
+        route.params = { id };
+        render(Editor, os, 'en');
+        press(t('editor.save', undefined, 'en'));
+        await settle();
+        expect(currentToast(), id).toBe(t('editor.saved', undefined, 'en'));
+      }
+      expect(appStore.getState().activities.map((a) => a.reminder)).toEqual(['07:30', '20:00']);
+    });
+  }
+  it('still stops at the time\'s error for a reminder that says no time, "soon" (TR-107)', async () => {
+    notifications.granted = true;
+    appStore.upsertActivity({ ...newDraft('nap', today()), name: 'Nap', reminder: 'soon' });
+    route.params = { id: 'nap' };
+    render(Editor, 'ios', 'en');
+    press(t('editor.save', undefined, 'en'));
+    await settle();
+    expect(currentToast()).toBeNull();
+    expect(appStore.getState().activities[0].reminder).toBe('soon');
+  });
 });
 
 describe('A link that comes while the editor is open (TR-144)', () => {

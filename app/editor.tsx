@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
+import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -82,7 +83,12 @@ export default function EditorScreen() {
   const reduceMotion = useReduceMotion();
 
   const [draft, setDraft] = useState<Activity>(() => {
-    if (existing) return existing;
+    if (existing) {
+      // A reminder not written "HH:MM" ("7:30" in a hand-edited backup) opens as the time its field shows, so Save
+      // keeps that time instead of refusing it; one that says no time stays as it is, and its error says so (TR-107).
+      const time = existing.reminder ? readTime(existing.reminder) : null;
+      return time && time !== existing.reminder ? { ...existing, reminder: time } : existing;
+    }
     let d = newDraft(newId(), today);
     if (presetParam) d = { ...d, freq: applyPreset(d.freq, presetParam as Parameters<typeof applyPreset>[1], { cycleSteps: localizedCycleSteps(lang) }) };
     if (icon) d = { ...d, icon };
