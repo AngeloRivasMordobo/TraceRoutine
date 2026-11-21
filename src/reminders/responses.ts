@@ -1,5 +1,5 @@
 /**
- * What a tap on a reminder asks for (TR-110, TR-151, TR-152), whichever way it reaches the app: the listener and the response
+ * What a tap on a reminder asks for (TR-110, TR-151, TR-152, TR-153), whichever way it reaches the app: the listener and the response
  * that launched the app (expo-notifications' `NotificationResponse`), or, on Android with the app closed or in the
  * background, the payload of the background task (src/reminders/backgroundTask.android.ts). Pure TypeScript with no
  * expo import, so Vitest can test it.
@@ -28,7 +28,7 @@ export interface ReminderResponse {
 export type ResponseIntent =
   /** Done or Minimum: the day to log, without opening the app. */
   | { kind: 'log'; activityId: string; date: DateKey; state: 'done' | 'min' }
-  /** A tap on the body: Today, pointing out the activity (src/reminders/openRequest.ts). */
+  /** A tap on the body: Today, pointing out the activity, none for the morning summary (src/reminders/openRequest.ts). */
   | { kind: 'open'; focus: string | null };
 
 /** The parts of expo-notifications' `NotificationResponse` the app reads, typed here so this file needs no expo import. */
@@ -87,10 +87,12 @@ export function fromTaskPayload(payload: unknown): ReminderResponse | null {
 
 /**
  * What the tap asks for: Done or Minimum on an activity's reminder logs that day, and a tap on its body opens Today
- * pointing the activity out. Anything else asks for nothing.
+ * pointing the activity out. A tap on the morning summary opens Today with nothing pointed out: it lists several
+ * activities, so it has no buttons either (TR-153). Anything else asks for nothing.
  */
 export function responseIntent({ actionIdentifier: action, data }: ReminderResponse): ResponseIntent | null {
   if ((action === 'done' || action === 'min') && data.activityId && data.date) return { kind: 'log', activityId: data.activityId, date: data.date, state: action };
   if (action === DEFAULT_ACTION && data.activityId) return { kind: 'open', focus: data.activityId };
+  if (action === DEFAULT_ACTION && data.summary) return { kind: 'open', focus: null };
   return null;
 }

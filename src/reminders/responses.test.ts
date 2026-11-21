@@ -1,6 +1,6 @@
 /**
- * What a tap on a reminder asks for (TR-110, TR-151, TR-152), from the listener and from Android's background task,
- * whose payload carries the data as a JSON string.
+ * What a tap on a reminder asks for (TR-110, TR-151, TR-152, TR-153), from the listener and from Android's background
+ * task, whose payload carries the data as a JSON string.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ACTION, fromListener, fromTaskPayload, responseIntent, type ReminderResponse } from './responses';
@@ -53,6 +53,13 @@ describe('what a tap on a reminder asks for', () => {
     expect(DEFAULT_ACTION).toBe(DEFAULT); // expo-notifications' DEFAULT_ACTION_IDENTIFIER
     expect(responseIntent(tap(DEFAULT, { activityId: 'gym', date: DAY }))).toEqual({ kind: 'open', focus: 'gym' });
     expect(responseIntent(fromTaskPayload(taskPayload(DEFAULT, `act:gym:${DAY}`, {}))!)).toEqual({ kind: 'open', focus: 'gym' });
+  });
+  it('opens Today with nothing pointed out, from a tap on the morning summary (TR-153)', () => {
+    expect(responseIntent(fromListener(listener(DEFAULT, `sum:${DAY}`, { summary: true, date: DAY })))).toEqual({ kind: 'open', focus: null });
+    expect(responseIntent(fromListener(listener(DEFAULT, `sum:${DAY}`, {})))).toEqual({ kind: 'open', focus: null });
+  });
+  it('opens nothing for a tap on a notification that is no reminder of the app', () => {
+    expect(responseIntent(fromListener(listener(DEFAULT, 'other', {})))).toBeNull();
   });
   it('logs nothing without the activity and its day, or from a button the app does not have', () => {
     expect(responseIntent(tap('done', { summary: true, date: DAY }))).toBeNull();

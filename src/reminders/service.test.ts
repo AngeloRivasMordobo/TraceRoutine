@@ -20,6 +20,8 @@ const native = vi.hoisted(() => ({
   scheduled: [] as string[],
   /** Each cancel and schedule in the order asked, to see two plans never interleave. */
   ops: [] as string[],
+  /** The category (the buttons) each scheduled notification was given. */
+  categoryOf: {} as Record<string, string | undefined>,
   /** What the permission check waits on, to hold a plan back while it runs. */
   permissionGate: Promise.resolve(),
   dismissed: [] as string[],
@@ -85,9 +87,10 @@ vi.mock('expo-notifications', () => ({
     native.scheduled = [];
     native.ops.push('cancel');
   },
-  scheduleNotificationAsync: async ({ identifier }: { identifier: string }) => {
+  scheduleNotificationAsync: async ({ identifier, content }: { identifier: string; content: { categoryIdentifier?: string } }) => {
     native.scheduled.push(identifier);
     native.ops.push(identifier);
+    native.categoryOf[identifier] = content.categoryIdentifier;
     return identifier;
   },
 }));
@@ -134,7 +137,7 @@ async function start(os: 'ios' | 'android', { loaded = true } = {}) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
-  Object.assign(native, { scheduled: [], ops: [], permissionGate: Promise.resolve(), dismissed: [], categories: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
+  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
   Object.assign(disk, { activities: [gym], logs: [], writes: [], gate: Promise.resolve() });
   analytics.events = [];
 });
@@ -303,11 +306,34 @@ describe('configureNotifications', () => {
     expect(disk.writes).toEqual([]);
     expect(native.dismissed).toEqual([]);
   });
+  for (const os of ['ios', 'android'] as const) {
+    it(`asks for Today with nothing pointed out for a tap on the morning summary (${os}, TR-153)`, async () => {
+      native.launch = tap(DEFAULT, `sum:${DAY}`, { summary: true, date: DAY });
+      const app = await start(os);
+      await app.configureNotifications();
+      expect(app.takeOpenRequest()).toEqual({ focus: null });
+      native.listeners.forEach((listener) => listener(tap(DEFAULT, 'sum:2026-11-22', { summary: true, date: '2026-11-22' })));
+      expect(app.takeOpenRequest()).toEqual({ focus: null });
+      expect(disk.writes).toEqual([]);
+    });
+  }
   it('takes no launch tap when the native side has none', async () => {
     const app = await start('ios');
     await app.configureNotifications();
     expect(app.peekOpenRequest()).toBeNull();
     expect(disk.writes).toEqual([]);
+  });
+});
+
+describe('the morning summary (TR-153)', () => {
+  it('has no buttons: it lists several activities, and a tap on it opens Today', async () => {
+    disk.activities = [gym, { ...gym, id: 'read', name: 'Read', reminder: '07:30' }];
+    const app = await start('android');
+    app.appStore.setMorningSummary(true);
+    await app.rescheduleReminders();
+    expect(native.scheduled).toContain(`sum:${DAY}`);
+    expect(native.categoryOf[`sum:${DAY}`]).toBeUndefined();
+    expect(native.categoryOf[`act:gym:${DAY}`]).toBe('activity'); // Gym at 09:00, after the summary, keeps its own
   });
 });
 
