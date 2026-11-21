@@ -26,7 +26,7 @@ import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
 import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { haptic } from '@/src/ui/haptics';
-import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
+import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { useReduceMotion } from '@/src/ui/motion';
@@ -237,14 +237,7 @@ export default function EditorScreen() {
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
       <View style={styles.head}>
-        <Pressable
-          onPress={cancel}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={t('editor.cancel')}
-          style={({ pressed }) => [styles.back, { borderColor: pressed ? th.accent : th.line }]}>
-          <UIIcon name="back" color={th.textSoft} size={14} />
-        </Pressable>
+        <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={cancel} />
         <Text style={[styles.title, { color: th.text }]}>{existing ? t('editor.editTitle') : t('editor.newTitle')}</Text>
       </View>
       {/* The keyboard never covers the field being typed in (see KeyboardFrame below). */}
@@ -456,8 +449,8 @@ export default function EditorScreen() {
             </View>
             <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
             <View style={styles.previewNav}>
-              <Pressable onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('month.prev')} style={[styles.previewStep, { borderColor: th.line }]}><UIIcon name="back" color={th.icon} size={13} /></Pressable>
-              <Pressable onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('month.next')} style={[styles.previewStep, { borderColor: th.line }]}><UIIcon name="forward" color={th.icon} size={13} /></Pressable>
+              <Button variant="icon" icon="back" size={26} iconSize={13} label={t('month.prev')} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
+              <Button variant="icon" icon="forward" size={26} iconSize={13} label={t('month.next')} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
             </View>
           </View>
           {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}
@@ -532,7 +525,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   frame: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[6], paddingVertical: space[4] },
-  back: { width: 32, height: 32, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: font.medium, fontSize: font.size.lg },
   body: { padding: space[6] },
   rule: { borderTopWidth: 1, marginTop: space[8] },
@@ -552,7 +544,6 @@ const styles = StyleSheet.create({
   previewTitle: { flexShrink: 1, fontFamily: font.medium, fontSize: font.size.xs },
   previewNote: { fontFamily: font.family, fontSize: font.size.xs, textAlign: 'right' },
   previewNav: { flexDirection: 'row', gap: space[3], marginTop: space[3] },
-  previewStep: { width: 26, height: 26, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   mini: { flexDirection: 'row', flexWrap: 'wrap' },
   miniHead: { width: `${100 / 7}%`, textAlign: 'center', fontFamily: font.medium, fontSize: font.size.micro, marginBottom: space[1] },
   miniSlot: { width: `${100 / 7}%`, padding: 2 },

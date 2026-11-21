@@ -582,6 +582,26 @@ describe('Disabled controls (TR-150)', () => {
   });
 });
 
+describe('Icon buttons (TR-148)', () => {
+  // The round buttons were drawn by hand on each screen. They are Button's icon variant now: the canvas's sizes, the
+  // line colour at rest, and taps over the 44 points of the touch target.
+  const button = (label: string) => pressables.find((p) => p.label === label);
+  const arrows = [t('month.prev', undefined, 'en'), t('month.next', undefined, 'en')];
+  it("draws Month's arrows at the canvas's 34 points", () => {
+    render(Month, 'ios', 'en');
+    for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 5, style: { width: 34, height: 34, borderColor: dark.line } });
+  });
+  it("draws Stats' arrows at 26 points", () => {
+    render(Stats, 'android', 'en', 'light');
+    for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 9, style: { width: 26, height: 26, borderColor: light.line } });
+  });
+  it("draws the editor's back at 32 points and its preview's arrows at 26", () => {
+    render(Editor, 'ios', 'en');
+    expect(button(t('editor.cancel', undefined, 'en'))).toMatchObject({ hitSlop: 6, style: { width: 32, height: 32, borderColor: dark.line } });
+    for (const label of arrows) expect(button(label), label).toMatchObject({ hitSlop: 9, style: { width: 26, height: 26 } });
+  });
+});
+
 describe('Unarchive in Settings with 5 active activities', () => {
   const ids = ['b1', 'b2', 'b3', 'b4', 'b5'];
   beforeAll(() => {

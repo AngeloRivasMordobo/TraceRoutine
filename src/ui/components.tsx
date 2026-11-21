@@ -1,39 +1,57 @@
 /**
- * Base components (Nocturne): outlined buttons, cards, tags, segmented control.
+ * Base components (Nocturne): outlined buttons (an icon one too), cards, tags, segmented control, the toast.
  * Every color comes from the theme; every size from the tokens.
  */
 import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { UIIcon, type UIIconKey } from './icons';
 import { useReduceMotion } from './motion';
 import { usePressState } from './states';
 import { useTheme } from './theme';
 import { useToast } from './toast';
-import { DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, space, stateFill, stateInk, TOUCH, track } from './tokens';
+import { DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, space, stateFill, stateInk, stateLine, TOUCH, track } from './tokens';
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+type ButtonProps = PressableProps & { label: string; tone?: 'accent' | 'danger'; style?: StyleProp<ViewStyle> } & (
+  | { variant?: 'primary' | 'secondary' | 'ghost'; icon?: never; glyph?: never; size?: never; iconSize?: never }
+  | {
+      /** A round outlined button round one glyph; `label` is what a screen reader says. */
+      variant: 'icon';
+      icon: UIIconKey;
+      /** The glyph's colour: the theme's icon grey unless the button names its own (the editor's back). */
+      glyph?: string;
+      /** The circle's width, as the canvas draws each one (Month's 34, the editor's back 32, Stats' arrows 26). */
+      size: number;
+      iconSize?: number;
+    }
+);
 
 /**
  * Nocturne's button, outlined and never filled: primary (an accent outline), secondary (a hairline, in the text
- * colour) or ghost (no line). `tone="danger"` draws a primary or a ghost in the danger colour (Delete all data,
- * Delete). Hovered, pressed, focused and disabled, it looks as every control does (tokens.ts, TR-150).
+ * colour), ghost (no line) or icon (a hairline circle round a glyph, TR-148). `tone="danger"` draws a primary or a
+ * ghost in the danger colour (Delete all data, Delete). Hovered, pressed, focused and disabled, it looks as every
+ * control does (tokens.ts, TR-150): an icon button changes its line, as the canvas hovers its round buttons. An icon
+ * button smaller than the touch target takes taps over the rest of it (`TOUCH`).
  */
-export function Button({
-  label,
-  variant = 'primary',
-  tone = 'accent',
-  disabled,
-  style,
-  onPressIn,
-  onPressOut,
-  onHoverIn,
-  onHoverOut,
-  onFocus,
-  onBlur,
-  ...rest
-}: PressableProps & { label: string; variant?: ButtonVariant; tone?: 'accent' | 'danger'; style?: StyleProp<ViewStyle> }) {
+export function Button({ label, variant = 'primary', tone = 'accent', icon, glyph, size = 0, iconSize, disabled, style, onPressIn, onPressOut, onHoverIn, onHoverOut, onFocus, onBlur, ...rest }: ButtonProps) {
   const th = useTheme();
   const ui = usePressState({ onPressIn, onPressOut, onHoverIn, onHoverOut, onFocus, onBlur });
+  const state = disabled ? {} : ui;
+  if (variant === 'icon') {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !!disabled }}
+        disabled={disabled}
+        hitSlop={Math.max(0, (TOUCH - size) / 2)}
+        {...ui.handlers}
+        style={[styles.iconButton, { width: size, height: size, borderColor: stateLine(th, state), opacity: disabled ? DISABLED_OPACITY : 1 }, ui.focused && focusRing(th), style]}
+        {...rest}>
+        {icon && <UIIcon name={icon} color={glyph ?? th.icon} size={iconSize} />}
+      </Pressable>
+    );
+  }
   const ink = variant === 'secondary' ? th.text : tone === 'danger' ? th.danger : th.accent;
   const border = variant === 'primary' ? ink : variant === 'secondary' ? th.line : 'transparent';
   return (
@@ -44,7 +62,7 @@ export function Button({
       {...ui.handlers}
       style={[
         styles.button,
-        { borderColor: border, backgroundColor: (!disabled && stateFill(th, variant, ui, { ink })) || 'transparent', opacity: disabled ? DISABLED_OPACITY : 1 },
+        { borderColor: border, backgroundColor: stateFill(th, variant, state, { ink }) ?? 'transparent', opacity: disabled ? DISABLED_OPACITY : 1 },
         ui.focused && focusRing(th),
         style,
       ]}
@@ -249,6 +267,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonLabel: { fontFamily: font.medium, fontSize: font.size.control },
+  iconButton: { borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   link: { fontFamily: font.family, fontSize: font.size.sm },
   card: { borderRadius: radius.lg, borderWidth: 1, padding: space[6] },
   tag: { alignSelf: 'flex-start', borderRadius: radius.tag, borderWidth: 1, paddingHorizontal: space[3], paddingVertical: space[1] },

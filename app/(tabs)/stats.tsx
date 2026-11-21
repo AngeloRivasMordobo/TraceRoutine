@@ -8,7 +8,7 @@ import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames }
 import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
-import { ActivityIcon, UIIcon } from '@/src/ui/icons';
+import { ActivityIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
 import { activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
@@ -55,14 +55,7 @@ export default function StatsScreen() {
   const hasActive = activities.some((a) => !a.archived);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
-    <Pressable
-      onPress={() => setYm(shiftMonth(y, m, delta))}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.step, { borderColor: pressed ? th.accent : th.line }]}>
-      <UIIcon name={icon} color={th.icon} size={13} />
-    </Pressable>
+    <Button variant="icon" icon={icon} size={26} iconSize={13} label={label} onPress={() => setYm(shiftMonth(y, m, delta))} />
   );
 
   return (
@@ -203,7 +196,6 @@ const styles = StyleSheet.create({
   monthNav: { flexDirection: 'row', alignItems: 'center', gap: space[3], marginTop: space[4] },
   monthNavLabel: { fontFamily: font.family, fontSize: font.size.meta },
   monthTitle: { fontFamily: font.medium, fontSize: font.size.sm },
-  step: { width: 26, height: 26, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   help: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
   empty: { alignItems: 'center', gap: space[5] },
   emptyText: { fontFamily: font.medium, fontSize: font.size.md, textAlign: 'center' },

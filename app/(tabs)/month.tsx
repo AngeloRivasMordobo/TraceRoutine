@@ -6,11 +6,10 @@ import { aggregate, consistency, monthRange, parseKey } from '@/src/engine';
 import { formatMonthYear, t } from '@/src/i18n';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
-import { UIIcon } from '@/src/ui/icons';
 import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
-import { font, radius, space } from '@/src/ui/tokens';
+import { font, space } from '@/src/ui/tokens';
 
 export default function MonthScreen() {
   const th = useTheme();
@@ -26,15 +25,9 @@ export default function MonthScreen() {
   }, [activities, y, m, today, L]);
   const active = activities.filter((a) => !a.archived);
 
+  // The canvas's 34-point round button, here the month's arrows.
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
-    <Pressable
-      onPress={() => setYm(shiftMonth(y, m, delta))}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.step, { borderColor: pressed ? th.accent : th.line }]}>
-      <UIIcon name={icon} color={th.icon} size={14} />
-    </Pressable>
+    <Button variant="icon" icon={icon} size={34} iconSize={14} label={label} onPress={() => setYm(shiftMonth(y, m, delta))} />
   );
 
   return (
@@ -82,7 +75,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { paddingHorizontal: space[6], paddingTop: space[5] },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  step: { width: 34, height: 34, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[5] },
   pct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.mono },
   overall: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[1], marginBottom: space[5] },
