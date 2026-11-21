@@ -1,7 +1,9 @@
 import { Tabs, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View, type ColorValue } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@/src/i18n';
-import { useAppStore } from '@/src/store/appStore';
+import { isTab, tabHref, tabToRestore } from '@/src/navigation/links';
+import { appStore, useAppStore } from '@/src/store/appStore';
 import { UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { useTheme } from '@/src/ui/theme';
 import { accentRamp, font, rgba } from '@/src/ui/tokens';
@@ -37,9 +39,22 @@ function PlusTabButton() {
 
 export default function TabLayout() {
   const th = useTheme();
+  const router = useRouter();
   useAppStore((s) => s.lang); // re-render on language change
+  // The tab the app was left on (TR-146), read as the tabs first draw: Today's own focus, which comes next, saves
+  // over it. A link the app was launched with chose the screen and wins (src/navigation/links.ts).
+  const [restore] = useState(() => tabToRestore(appStore.lastTab()));
+  useEffect(() => {
+    // On the web the address bar says where the app is.
+    if (restore && Platform.OS !== 'web') router.navigate(tabHref(restore));
+  }, [restore, router]);
   return (
     <Tabs
+      screenListeners={({ route }) => ({
+        focus: () => {
+          if (isTab(route.name)) appStore.setLastTab(route.name);
+        },
+      })}
       screenOptions={{
         headerShown: false,
         // accentText is accent-300 in the dark theme; on the light bar it is a deep step that still reads.

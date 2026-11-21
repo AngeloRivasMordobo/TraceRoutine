@@ -9,6 +9,7 @@ import { deviceLocaleTags } from '../i18n/device';
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
+import { isTab, type TabKey } from '../navigation/links';
 import { isActive, passesActiveLimit } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
 
@@ -47,6 +48,11 @@ let state: AppState = {
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
 let followSystemLang = false;
+/**
+ * The tab the app was last on, which it reopens on (TR-146). It is not in `AppState`: the tabs read it once, as they
+ * first draw, and a change tells no listener, since every store change reschedules the reminders.
+ */
+let lastTab: TabKey = 'index';
 
 /** Save a language the app should start in; on iOS, with the device language it was saved against. */
 async function saveLang(lang: Lang): Promise<void> {
@@ -83,6 +89,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     await persister.setSetting('seeded', '1');
   }
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
+  lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
   emit({
     ready: true,
     lang,
@@ -124,6 +131,16 @@ export const appStore = {
   dismissHint() {
     emit({ hintDismissed: true });
     void persister.setSetting('hintDismissed', '1');
+  },
+  /** The tab the app reopens on (TR-146): the last one it showed, Today until then. */
+  lastTab(): TabKey {
+    return lastTab;
+  },
+  /** Each tab the app shows (see `lastTab`). Saved as it changes; no listener is told. */
+  setLastTab(tab: TabKey) {
+    if (tab === lastTab) return;
+    lastTab = tab;
+    void persister.setSetting('lastTab', tab);
   },
   /**
    * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
@@ -221,6 +238,7 @@ export const appStore = {
         morningTime: state.morningTime,
         analyticsOptOut: state.analyticsOptOut ? '1' : '0',
         seeded: '1',
+        lastTab,
       };
       for (const [key, value] of Object.entries(keep)) await persister.setSetting(key, value);
     }
@@ -239,6 +257,7 @@ export const appStore = {
     await persister.setSetting('seeded', '1');
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
+    lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
   },
 };

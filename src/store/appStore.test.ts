@@ -143,6 +143,54 @@ describe('settings that outlive Delete all data and a replace import', () => {
   });
 });
 
+describe('the tab the app reopens on (TR-146)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+
+  it('is the last tab the app showed, once the app is closed and opened again', async () => {
+    expect(appStore.lastTab()).toBe('index'); // a first launch opens on Today
+    appStore.setLastTab('stats');
+    await settle();
+    expect(device.saved.lastTab).toBe('stats');
+    await bootstrapStore(false); // next launch
+    expect(appStore.lastTab()).toBe('stats');
+  });
+  it('is Today for a value it does not know', async () => {
+    for (const saved of ['new', 'editor', 'Stats', '']) {
+      device.saved = { lastTab: saved };
+      await bootstrapStore(false);
+      expect(appStore.lastTab(), saved).toBe('index');
+    }
+  });
+  it('is Today again after Delete all data', async () => {
+    appStore.setLastTab('settings');
+    await settle();
+    await appStore.clearAll();
+    expect(appStore.lastTab()).toBe('index');
+    await bootstrapStore(false);
+    expect(appStore.lastTab()).toBe('index');
+  });
+  it('stays through a backup restored with Replace', async () => {
+    appStore.setLastTab('settings');
+    await settle();
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    await bootstrapStore(false);
+    expect(appStore.lastTab()).toBe('settings');
+  });
+  it('changes without telling the listeners, so a tab change reschedules no reminder', () => {
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    appStore.setLastTab('month');
+    appStore.setLastTab('stats');
+    stop();
+    expect(heard).not.toHaveBeenCalled();
+    expect(appStore.lastTab()).toBe('stats');
+  });
+});
+
 describe('bringing an activity back from the archive', () => {
   beforeEach(async () => {
     device.saved = {};

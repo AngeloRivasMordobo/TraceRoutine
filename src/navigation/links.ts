@@ -1,6 +1,7 @@
 /**
- * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new. Pure TypeScript,
- * no React Native: `app/+native-intent.tsx` applies it to every URL that opens the app, and Vitest tests it.
+ * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new, and the tab the app
+ * reopens on (TR-146). Pure TypeScript, no React Native: `app/+native-intent.tsx` applies it to every URL that
+ * opens the app, the tabs layout restores the tab with it, and Vitest tests it.
  */
 
 /** traceroutine://<path><query or fragment>, the scheme in any case, with two slashes or three. */
@@ -22,4 +23,33 @@ export function resolveSystemPath(url: string): string {
   if (!m) return url;
   const name = m[1].replace(/^\/+|\/+$/g, '').toLowerCase();
   return Object.prototype.hasOwnProperty.call(ALIASES, name) ? ALIASES[name] + m[2] : url;
+}
+
+/** The four tabs of the bottom bar, by route name. The "+" between them opens the editor; it is no tab to reopen on. */
+export const TABS = ['index', 'month', 'stats', 'settings'] as const;
+export type TabKey = (typeof TABS)[number];
+
+export const isTab = (value: unknown): value is TabKey => (TABS as readonly unknown[]).includes(value);
+
+/** A tab's path, for `router.navigate`. */
+export const tabHref = (tab: TabKey) => (tab === 'index' ? '/' : (`/${tab}` as const));
+
+/** Whether the app was launched by a link that names a screen (see `noteLaunch`). */
+let openedByLink = false;
+
+/**
+ * The URL the app was launched with, which `redirectSystemPath` gets once (`initial`). A link that names a screen
+ * (traceroutine://today, ://month, ://new, or one the app has no screen for) chose where the app opens, so the tab
+ * it was left on is not restored over it. The app opened from its icon gets the bare traceroutine:/// and a
+ * development build its launcher's URL (…://expo-development-client/?url=…): neither names a screen.
+ */
+export function noteLaunch(url: string): void {
+  const m = APP_LINK.exec(url);
+  const first = m ? m[1].replace(/^\/+/, '').split('/')[0].toLowerCase() : '';
+  openedByLink = first !== '' && first !== 'expo-development-client';
+}
+
+/** The tab to reopen on: the one the app was left on, unless a launch link chose the screen; none for Today, where the tabs open. */
+export function tabToRestore(saved: TabKey): Exclude<TabKey, 'index'> | null {
+  return openedByLink || saved === 'index' ? null : saved;
 }
