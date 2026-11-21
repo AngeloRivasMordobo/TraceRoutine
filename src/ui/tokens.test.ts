@@ -7,11 +7,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, dark, light, mix } = await import('./tokens');
+const { accentRamp, dark, light, mix, neutral } = await import('./tokens');
 
-/** WCAG relative luminance of a #rrggbb colour. */
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16);
+/** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
+function luminance(colour: string): number {
+  const m = colour.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  const n = parseInt(m ? m.slice(1).map((v) => Number(v).toString(16).padStart(2, '0')).join('') : colour.slice(1), 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -19,13 +20,9 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** WCAG contrast ratio; `rgb(r, g, b)` (from mix()) is accepted too. */
+/** WCAG contrast ratio. */
 function contrast(a: string, b: string): number {
-  const hex = (c: string) => {
-    const m = c.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
-    return m ? `#${m.slice(1).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}` : c;
-  };
-  const [x, y] = [luminance(hex(a)), luminance(hex(b))].sort((p, q) => q - p);
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 }
 
@@ -45,6 +42,10 @@ describe.each([['dark', dark], ['light', light]] as const)('%s theme text contra
   it("keeps Stats' trend line (the kicker colour) visible on the ground: 3:1, what WCAG asks of a graphic (TR-57)", () => {
     expect(contrast(th.kicker, th.bg)).toBeGreaterThanOrEqual(3);
   });
+  it('keeps the tab shown readable on the bar, and the other tabs visible on it: 3:1, what WCAG asks of an icon (TR-134)', () => {
+    expect(contrast(th.navActive, th.chrome)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(th.navInactive, th.chrome)).toBeGreaterThanOrEqual(3);
+  });
   it("keeps the Pro card's title, body and note readable at the top of its tint and where it fades out (TR-133)", () => {
     // Settings fades the card down from proTint at 55 % to nothing, over the ground.
     for (const ground of [mix(th.bg, th.proTint, 0.55), th.bg]) {
@@ -60,6 +61,10 @@ describe('dark theme, as the design draws it', () => {
     expect(dark.kicker).toBe(accentRamp[400]); // the kicker and the trend line in Stats
     expect(dark.accentTagText).toBe(accentRamp[100]);
     expect(dark.proTint).toBe(accentRamp[900]); // the Pro card's gradient (Android)
+    // The bar: the ground at 88 % with black, accent-300 on the tab shown and neutral-600 on the others.
+    expect(dark.chrome).toBe(mix(dark.bg, '#000000', 0.12));
+    expect(dark.navActive).toBe(accentRamp[300]);
+    expect(dark.navInactive).toBe(neutral[600]);
   });
 });
 
@@ -67,5 +72,9 @@ describe('light theme', () => {
   it('no longer paints a selected label in the colour of its own background', () => {
     expect(light.onAccentTint).not.toBe(light.accentTint);
     expect(light.accentTint).not.toBe(accentRamp[800]);
+  });
+  it('labels every tab at 4.5:1 on a bar a shade darker than the ground, as the dark bar is (TR-134)', () => {
+    expect(contrast(light.navInactive, light.chrome)).toBeGreaterThanOrEqual(4.5);
+    expect(luminance(light.chrome)).toBeLessThan(luminance(light.bg));
   });
 });

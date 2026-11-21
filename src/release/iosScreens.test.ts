@@ -25,8 +25,11 @@ import { accentRamp, activityColors, dark, light, mix, neutral, rgba, space } fr
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
-/** The route params of the screen rendered (`useLocalSearchParams`), and where the screens navigated to. */
-const route = vi.hoisted(() => ({ params: {} as Record<string, string>, navigated: [] as unknown[], pushed: [] as unknown[] }));
+/**
+ * The route params of the screen rendered (`useLocalSearchParams`), where the screens navigated to, and the options the
+ * tab bar was given.
+ */
+const route = vi.hoisted(() => ({ params: {} as Record<string, string>, navigated: [] as unknown[], pushed: [] as unknown[], tabs: {} as Record<string, unknown> }));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
 vi.mock('react-native-svg', async () => (await import('../test/nativeStubs')).svgStub);
@@ -43,6 +46,14 @@ vi.mock('expo-router', () => ({
   useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: (href: unknown) => { route.pushed.push(href); }, navigate: (href: unknown) => { route.navigated.push(href); } }),
   useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
   Link: ({ children }: { children?: unknown }) => children,
+  // The tab bar keeps the options it is given; a tab draws only the button it brings (the "+").
+  Tabs: Object.assign(
+    ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
+      route.tabs = screenOptions ?? {};
+      return children;
+    },
+    { Screen: ({ options }: { options?: { tabBarButton?: () => unknown } }) => options?.tabBarButton?.() ?? null },
+  ),
 }));
 vi.mock('../ui/icons', () => ({
   ActivityIcon: () => null,
@@ -93,6 +104,7 @@ let Editor: ComponentType;
 let Today: ComponentType;
 let Stats: ComponentType;
 let Month: ComponentType;
+let TabBar: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -113,12 +125,14 @@ beforeAll(async () => {
   Today = (await import('../../app/(tabs)/index')).default;
   Stats = (await import('../../app/(tabs)/stats')).default;
   Month = (await import('../../app/(tabs)/month')).default;
+  TabBar = (await import('../../app/(tabs)/_layout')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
   route.navigated = [];
   route.pushed = [];
+  route.tabs = {};
   notifications.granted = false;
   notifications.asked = 0;
   haptics.played = [];
@@ -522,6 +536,18 @@ describe('Settings in the light theme', () => {
       expect(html).toContain(`<stop offset="0" stop-color="${th.proTint}" stop-opacity="0.55">`);
       expect(html).toContain(`data-color="${th.text}">TraceRoutine Pro</span>`);
       expect(html).toContain(`data-color="${th.muted}">${t('settings.proBody', undefined, 'en')}</span>`);
+    });
+  }
+});
+
+describe('The tab bar (TR-134)', () => {
+  // In the light theme the shown tab was a pale lilac (1.4:1) and the others neutral-600 on neutral-300 (2.9:1).
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`labels the tab shown and the others in the theme's nav colours, on the theme's bar (${mode})`, () => {
+      render(TabBar, 'ios', 'en', mode);
+      expect(route.tabs).toMatchObject({ tabBarActiveTintColor: th.navActive, tabBarInactiveTintColor: th.navInactive, tabBarStyle: { backgroundColor: th.chrome } });
+      // The "+" is drawn on the ground, in the canvas's accent-500 ring.
+      expect(pressables.find((p) => p.label === t('editor.newTitle', undefined, 'en'))?.style).toMatchObject({ backgroundColor: th.bg, borderColor: accentRamp[500] });
     });
   }
 });

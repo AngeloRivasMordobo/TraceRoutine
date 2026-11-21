@@ -92,8 +92,12 @@ export interface Theme {
   proTint: string;
   /** Nocturne ships no danger ramp; these come from the design canvas. */
   danger: string;
-  /** The recessed ground the tab bar sits on. */
+  /** The recessed ground the tab bar sits on: the ground shaded with black, as the canvas mixes its bar. */
   chrome: string;
+  /** The label and icon of a tab that is not shown: the canvas's neutral-600 on the dark bar. */
+  navInactive: string;
+  /** The label and icon of the tab shown, and the "+" glyph: the canvas's accent-300 on the dark bar. */
+  navActive: string;
   /** The ring of the highest elevation step. */
   lineStrong: string;
   section: string;
@@ -124,6 +128,8 @@ export const dark: Theme = {
   proTint: accentRamp[900],
   danger: '#d98a8a',
   chrome: mix('#161826', '#000000', 0.12),
+  navInactive: neutral[600],
+  navActive: accentRamp[300],
   lineStrong: neutral[500],
   section: '#262a60',
   sectionGlow: '#353b80',
@@ -154,7 +160,11 @@ export const light: Theme = {
   pressed: accentRamp[700],
   proTint: accentRamp[100],
   danger: '#b3555a',
-  chrome: neutral[300],
+  // The bar is the ground shaded a little, as the dark bar is; on neutral-300 the inactive tabs fell under AA
+  // (TR-134). The tabs take deeper steps than the dark theme's: neutral-700 and accent-800.
+  chrome: mix(neutral[200], '#000000', 0.03),
+  navInactive: neutral[700],
+  navActive: accentRamp[800],
   lineStrong: neutral[500],
   section: accentRamp[100],
   sectionGlow: accentRamp[200],

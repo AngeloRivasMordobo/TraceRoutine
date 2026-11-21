@@ -31,7 +31,7 @@ function PlusTabButton() {
           styles.plus,
           { backgroundColor: pressed ? rgba(th.accent, 0.14) : th.bg, borderColor: accentRamp[500], shadowColor: accentRamp[500] },
         ]}>
-        <UIIcon name="plus" color={th.accentText} size={18} />
+        <UIIcon name="plus" color={th.navActive} size={18} />
       </Pressable>
     </View>
   );
@@ -57,9 +57,10 @@ export default function TabLayout() {
       })}
       screenOptions={{
         headerShown: false,
-        // accentText is accent-300 in the dark theme; on the light bar it is a deep step that still reads.
-        tabBarActiveTintColor: th.accentText,
-        tabBarInactiveTintColor: th.subtle,
+        // The canvas's accent-300 and neutral-600 on the dark bar; deeper steps on the light one, where the tabs read at
+        // 4.5:1 or more and the shown one stands apart (TR-134).
+        tabBarActiveTintColor: th.navActive,
+        tabBarInactiveTintColor: th.navInactive,
         tabBarStyle: { backgroundColor: th.chrome, borderTopColor: th.surface2 },
         tabBarLabelStyle: { fontFamily: font.medium, fontSize: 9.5 },
         sceneStyle: { backgroundColor: th.bg },
