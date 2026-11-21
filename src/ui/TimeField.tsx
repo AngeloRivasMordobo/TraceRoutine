@@ -7,6 +7,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { t } from '../i18n';
 import { inputStyle } from './controls';
+import { readTime } from '../reminders/planner';
 import { dateToTime, timeToDate } from './editor/editorModel';
 import { usePressState } from './states';
 import { useTheme } from './theme';
@@ -22,6 +23,8 @@ export interface TimeFieldProps {
 export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: TimeFieldProps) {
   const th = useTheme();
   const ui = usePressState();
+  // A time typed in build 1.0.0 shows as the time it says ("7:30" as 07:30), and as typed when it says none.
+  const shown = readTime(value) ?? value;
   if (Platform.OS === 'ios') {
     return (
       <DateTimePicker
@@ -49,11 +52,11 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
     <Pressable
       onPress={open}
       accessibilityRole="button"
-      accessibilityLabel={`${accessibilityLabel}, ${value}`}
+      accessibilityLabel={`${accessibilityLabel}, ${shown}`}
       {...ui.handlers}
       // Pressed or holding keyboard focus, the accent border of a focused input (TR-150).
       style={[inputStyle(th), styles.field, { width }, (ui.pressed || ui.focused) && { borderColor: th.accent }]}>
-      <Text style={[styles.text, { color: th.text }]}>{value}</Text>
+      <Text style={[styles.text, { color: th.text }]}>{shown}</Text>
     </Pressable>
   );
 }

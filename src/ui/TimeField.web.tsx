@@ -3,6 +3,7 @@
  * canvas. The native picker package has no web implementation.
  */
 import { createElement } from 'react';
+import { readTime } from '../reminders/planner';
 import { isValidTime } from './editor/editorModel';
 import { useTheme } from './theme';
 import { font, radius, space, TOUCH } from './tokens';
@@ -13,7 +14,8 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
   return createElement('input', {
     type: 'time',
     required: true,
-    value,
+    // A time typed in build 1.0.0 ("7:30") as the "HH:MM" the input takes (readTime).
+    value: readTime(value) ?? value,
     'aria-label': accessibilityLabel,
     onChange: (e: { target: { value: string } }) => {
       if (isValidTime(e.target.value)) onChange(e.target.value);

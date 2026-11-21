@@ -4,6 +4,7 @@
  */
 import { addDays, cycleLetters, cycleStep, daysBetween, inWindow, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type FrequencyType, type LogLookup } from '../../engine';
 import { DEFAULT_CYCLE_STEPS, defaultRule, validateRule } from '../../engine/presets';
+import { readTime } from '../../reminders/planner';
 
 /** `endDate`: the end is not a real date (2026-02-30); `end`: it is one, but before the start. */
 export type DraftError = 'name' | 'days' | 'cycle' | 'end' | 'endDate' | 'start' | 'unit' | 'time' | 'everyN' | 'perWeek';
@@ -68,7 +69,8 @@ export function cycleLegend(steps: CycleStep[]): string {
 }
 
 export function timeToDate(time: string): Date {
-  const [h, m] = isValidTime(time) ? time.split(':').map(Number) : [8, 0];
+  // A time typed in build 1.0.0 ("7:30", "8 pm") opens on the time it says, not on 08:00 (readTime).
+  const [h, m] = (readTime(time) ?? '08:00').split(':').map(Number);
   return new Date(Date.UTC(2000, 0, 1, h, m));
 }
 

@@ -31,9 +31,32 @@ export interface PlanOptions {
 
 const timeLE = (a: string, b: string) => a <= b;
 
+/**
+ * A reminder's time as "HH:MM", or null when it does not say one. The editor picks times (TR-107), but build 1.0.0
+ * kept them as typed, so its database, or a backup from it, can hold "7:30", "19.30" or "8 pm": each is read as the
+ * time it says. The plan compares "HH:MM" as text, so "7:30" would come after "08:00", and schedules nothing for
+ * text that says no time.
+ */
+export function readTime(raw: string | null | undefined): string | null {
+  const m = /^\s*(\d{1,2})(?:\s*[:.h]\s*(\d{2}))?\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(raw ?? '');
+  if (!m) return null;
+  let hours = Number(m[1]);
+  const minutes = m[2] === undefined ? 0 : Number(m[2]);
+  if (m[3]) {
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0);
+  }
+  return hours <= 23 && minutes <= 59 ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` : null;
+}
+
 export function planReminders(activities: Activity[], today: DateKey, L: LogLookup, opts: PlanOptions): PlannedNotification[] {
   const days = opts.days ?? 14;
-  const active = activities.filter((a) => !a.archived && a.reminder);
+  const timeOf = new Map<string, string>();
+  for (const a of activities) {
+    const time = a.archived ? null : readTime(a.reminder);
+    if (time) timeOf.set(a.id, time);
+  }
+  const active = activities.filter((a) => timeOf.has(a.id));
   const horizon = addDays(today, days - 1);
   const lookups = new Map(active.map((a) => [a.id, projectedLookup(a, today, horizon, L)] as const));
   const out: PlannedNotification[] = [];
@@ -48,7 +71,7 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
       dueToday.push({ a, step });
     }
     if (!dueToday.length) continue;
-    const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(a.reminder!, opts.morningTime)) : [];
+    const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(timeOf.get(a.id)!, opts.morningTime)) : [];
     const individual = dueToday.filter((x) => !folded.includes(x));
     const notPast = (time: string) => !(opts.now && date === opts.now.date && time <= opts.now.time);
     if (folded.length && notPast(opts.morningTime)) {
@@ -62,8 +85,9 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
       });
     }
     for (const { a, step } of individual) {
-      if (!notPast(a.reminder!)) continue;
-      out.push({ id: `act:${a.id}:${date}`, date, time: a.reminder!, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step), body: step ? `${a.name} · ${step}` : a.name });
+      const time = timeOf.get(a.id)!;
+      if (!notPast(time)) continue;
+      out.push({ id: `act:${a.id}:${date}`, date, time, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step), body: step ? `${a.name} · ${step}` : a.name });
     }
   }
   return out;

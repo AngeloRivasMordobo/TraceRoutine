@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type Activity, type LogLookup } from '../engine';
 import { t } from '../i18n';
-import { fireDate, planReminders } from './planner';
+import { fireDate, planReminders, readTime } from './planner';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -135,5 +135,30 @@ describe('the morning summary (TR-60)', () => {
   it('sends nothing on a day when none of them is due', () => {
     const offDays = five({ type: 'daily' }).map((a) => ({ ...a, freq: { type: 'weekdays' as const, days: [6] } })); // Saturdays only
     expect(planReminders(offDays, DAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts: words })).toEqual([]);
+  });
+});
+
+describe('reminder times kept as typed in build 1.0.0 (TR-107)', () => {
+  it('reads each as the time it says, and text that says no time as none', () => {
+    const cases: [string | null | undefined, string | null][] = [
+      ['08:00', '08:00'], ['23:59', '23:59'], ['00:00', '00:00'], ['7:30', '07:30'], [' 7:30 ', '07:30'], ['19.30', '19:30'], ['8h30', '08:30'],
+      ['8', '08:00'], ['20', '20:00'], ['8am', '08:00'], ['8 pm', '20:00'], ['7:30 PM', '19:30'], ['12 am', '00:00'], ['12:15 p.m.', '12:15'],
+      ['8 p. m.', '20:00'], ['24:00', null], ['7:60', null], ['13 pm', null], ['0 am', null], ['7:5', null], ['830', null], ['08:00:00', null],
+      ['08:00g', null], ['abc', null], ['', null], [null, null], [undefined, null],
+    ];
+    for (const [raw, time] of cases) expect(readTime(raw), String(raw)).toBe(time);
+  });
+  it('plans each at the time it says, folds an early one into the morning summary, and plans nothing for one it cannot read', () => {
+    const walk = mk('walk', { type: 'daily' }, '7:30'); // before 08:00, though "7:30" > "08:00" as text
+    const read = mk('read', { type: 'daily' }, '9 pm');
+    const soon = mk('soon', { type: 'daily' }, 'soon');
+    const plan = planReminders([walk, read, soon], TODAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts });
+    expect(plan.map((p) => `${p.kind}:${p.time}:${p.kind === 'summary' ? p.body : p.activityId}`)).toEqual(['summary:08:00:walk', 'activity:21:00:read']);
+    expect(plan.every((p) => !Number.isNaN(fireDate(p).getTime()))).toBe(true);
+  });
+  it('never plans one of today that has already passed, which iOS refuses and which stopped every reminder after it', () => {
+    const walk = mk('walk', { type: 'daily' }, '7:30');
+    const plan = planReminders([walk], TODAY, NONE, { days: 2, morningSummary: false, morningTime: '08:00', now: { date: TODAY, time: '08:15' }, texts });
+    expect(plan.map((p) => `${p.date} ${p.time}`)).toEqual([`${T(1)} 07:30`]);
   });
 });

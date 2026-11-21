@@ -44,6 +44,12 @@ describe('editor model', () => {
     expect(dateToTime(timeToDate('08:00g'))).toBe('08:00');
     expect(dateToTime(timeToDate(''))).toBe('08:00');
   });
+  it('opens on a time typed in build 1.0.0 as the time it says, not on 08:00 (TR-107)', () => {
+    expect(dateToTime(timeToDate('7:30'))).toBe('07:30');
+    expect(dateToTime(timeToDate('19.45'))).toBe('19:45');
+    expect(dateToTime(timeToDate('8 pm'))).toBe('20:00');
+    expect(dateToTime(timeToDate('soon'))).toBe('08:00');
+  });
   it('the picker time never depends on the device time zone or a daylight-saving change (TR-107)', () => {
     expect(timeToDate('02:30').toISOString()).toBe('2000-01-01T02:30:00.000Z');
     expect(dateToTime(new Date('2000-01-01T00:00:00Z'))).toBe('00:00');
