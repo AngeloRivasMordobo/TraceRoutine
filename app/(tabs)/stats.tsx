@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, monthStats, weekdayPattern, weeklyTrend } from '@/src/stats/statsModel';
+import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
@@ -21,6 +21,7 @@ export default function StatsScreen() {
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
   const lang = useAppStore((s) => s.lang);
+  const logs = useAppStore((s) => s.logs);
   const L = useLogLookup();
   const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
   const [selected, setSelected] = useState<string | null>(null);
@@ -33,7 +34,10 @@ export default function StatsScreen() {
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
   const days = weekdayNames(lang);
   const months = monthNames(lang);
-  const hasData = month.rows.some((r) => r.consistency.expected > 0) || trend.enough;
+  // No number before a week of logs, as the empty state promises (TR-117): one done day read as 100 %.
+  const early = useMemo(() => loggedDays(Object.values(logs)) < MIN_LOGGED_DAYS, [logs]);
+  const pct = early ? null : month.overall.pct;
+  const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
     <Pressable
@@ -59,15 +63,16 @@ export default function StatsScreen() {
 
         {/* The design's consistency donut, with the month it covers beside it. */}
         <View style={[styles.ringCard, { borderColor: th.line }]}>
-          <Ring pct={month.overall.pct}>
-            <Text style={[styles.ringPct, { color: th.text }]} accessibilityLabel={`${month.overall.pct ?? 0}%`}>
-              {month.overall.pct === null ? '–' : `${month.overall.pct}%`}
+          <Ring pct={pct}>
+            {/* Without a number a screen reader hears "No data yet", not the "0%" it used to. */}
+            <Text style={[styles.ringPct, { color: th.text }]} accessibilityLabel={pct === null ? t('stats.noData') : `${pct}%`}>
+              {pct === null ? '–' : `${pct}%`}
             </Text>
           </Ring>
           <View style={{ flex: 1, gap: space[2] }}>
             <Text style={[styles.monthTitle, { color: th.text }]}>{t('stats.month', { month: months[m - 1] })}</Text>
             <Text style={[styles.help, { color: th.muted }]}>{t('stats.monthHelp')}</Text>
-            {best && <Tag label={t('stats.bestMonthValue', { month: months[best.m - 1] })} tone="accent" />}
+            {best && !early && <Tag label={t('stats.bestMonthValue', { month: months[best.m - 1] })} tone="accent" />}
           </View>
         </View>
 

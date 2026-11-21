@@ -89,6 +89,7 @@ vi.mock('../data/persistence', async () => {
 let Settings: ComponentType;
 let Editor: ComponentType;
 let Today: ComponentType;
+let Stats: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -107,6 +108,7 @@ beforeAll(async () => {
   Settings = (await import('../../app/(tabs)/settings')).default;
   Editor = (await import('../../app/editor')).default;
   Today = (await import('../../app/(tabs)/index')).default;
+  Stats = (await import('../../app/(tabs)/stats')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -929,5 +931,35 @@ describe('A bottom sheet and the navigation bar', () => {
   });
   it('keeps its padding on iOS', () => {
     expect(sheetPadding(render(OpenSheet, 'ios', 'en').html)).toBe(space[12]);
+  });
+});
+
+describe('Stats', () => {
+  const today = () => appStore.getState().today;
+  /** The big number in the ring, as a screen reader hears it, followed by what it shows. */
+  const ring = (html: string, label: string, shown: string) => new RegExp(`aria-label="${label}"[^>]*>${shown}</span>`).test(html);
+  /** A daily activity that started `days` days ago. */
+  const daily = (id: string, days: number) => appStore.upsertActivity({ ...newDraft(id, addDays(today(), -days)), name: id, reminder: null, freq: { type: 'daily' } });
+  // The days of logs count every activity's, so the cases above leave nothing behind for these.
+  const clear = () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+  };
+  beforeAll(clear);
+  afterEach(clear);
+
+  it('shows no number before a week of logs, and the numbers from the seventh day (TR-117)', () => {
+    daily('Walk', 10);
+    for (let i = 0; i < 6; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');
+    const early = render(Stats, 'ios', 'en');
+    expect(ring(early.html, t('stats.noData', undefined, 'en'), '–')).toBe(true);
+    expect(early.text).toContain(t('stats.tooEarly', undefined, 'en'));
+    expect(early.text).not.toMatch(/\d%/);
+    expect(early.text).not.toContain(t('stats.bestMonthValue', { month: '' }, 'en').trim());
+    appStore.setLog('Walk', addDays(today(), -6), 'skip'); // a skipped day is a day of logs too
+    const week = render(Stats, 'ios', 'en');
+    expect(week.text).not.toContain(t('stats.tooEarly', undefined, 'en'));
+    expect(week.html).toMatch(/aria-label="(\d+)%"[^>]*>\1%<\/span>/);
+    expect(week.text).toContain('Walk');
   });
 });

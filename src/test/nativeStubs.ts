@@ -214,4 +214,4 @@ export const reactNativeStub = {
 };
 
 const nothing = () => null;
-export const svgStub = { default: nothing, Svg: nothing, Circle: nothing, Defs: nothing, LinearGradient: nothing, Rect: nothing, Stop: nothing, Path: nothing, G: nothing };
+export const svgStub = { default: nothing, Svg: nothing, Circle: nothing, Defs: nothing, LinearGradient: nothing, Rect: nothing, Stop: nothing, Path: nothing, G: nothing, Polyline: nothing };

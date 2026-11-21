@@ -7,6 +7,15 @@ import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
 export const MIN_WEEKS_FOR_TREND = 2;
+/** Days with a log before Stats shows a number, as its empty state promises: "A week of logs" (TR-117). */
+export const MIN_LOGGED_DAYS = 7;
+
+/** How many different days carry a log: done, the minimum or a skip, of any activity. Two logs on one day are one day. */
+export function loggedDays(logs: Iterable<Log>): number {
+  const days = new Set<DateKey>();
+  for (const l of logs) days.add(l.date);
+  return days.size;
+}
 
 export interface MonthRow { activity: Activity; consistency: Consistency; /** Days actually logged as done or minimum, which a flexible rule can push past `consistency.hits`. */ done: number }
 

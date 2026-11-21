@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type Activity, type Log, type LogLookup, type LogState } from '../engine';
-import { bestMonth, lastValue, monthStats, weekdayPattern, weeklyTrend } from './statsModel';
+import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -56,6 +56,26 @@ describe('stats model', () => {
     expect(t.last).toBe(100);
     expect(t.first).not.toBeNull();
     expect(t.bestWeek).not.toBeNull();
+  });
+});
+
+describe('a week of logs before Stats shows a number (TR-117)', () => {
+  const log = (activityId: string, date: string, state: LogState = 'done'): Log => ({ activityId, date, state });
+  const days = (n: number) => Array.from({ length: n }, (_, i) => log('run', T(-i)));
+
+  it('asks for 7 days, the week its empty state promises', () => {
+    expect(MIN_LOGGED_DAYS).toBe(7);
+  });
+  it('counts days, not logs: two activities logged on the same day are one day', () => {
+    expect(loggedDays([log('run', T(-1)), log('read', T(-1)), log('run', T(0))])).toBe(2);
+    expect(loggedDays([])).toBe(0);
+  });
+  it('counts a day logged as the minimum or skipped', () => {
+    expect(loggedDays([log('run', T(-2), 'min'), log('run', T(-1), 'skip')])).toBe(2);
+  });
+  it('is still too early after 6 days, and not after the 7th', () => {
+    expect(loggedDays(days(6))).toBeLessThan(MIN_LOGGED_DAYS);
+    expect(loggedDays(days(7))).toBeGreaterThanOrEqual(MIN_LOGGED_DAYS);
   });
 });
 
