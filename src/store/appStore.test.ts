@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isAnalyticsOptedOut } from '../analytics';
+import { addDays, isDue, pendingSince } from '../engine';
 import type { Persister } from '../data/persistence';
 import { getLang } from '../i18n';
 import { newDraft } from '../ui/editor/editorModel';
-import { appStore, bootstrapStore } from './appStore';
+import { appStore, bootstrapStore, logLookup } from './appStore';
 
 // __DEV__ is a React Native global; tests run in node.
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -164,5 +165,37 @@ describe('bringing an activity back from the archive', () => {
     ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].forEach((id) => add(id));
     expect(appStore.setArchived('a6', true)).toBe(true);
     expect(appStore.activeCount()).toBe(5);
+  });
+});
+
+describe('the log lookup the screens share (TR-78)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const lookup = () => logLookup(appStore.getState().logs);
+
+  it('stays the same function until the logs change, so screens can memoise on it', () => {
+    const before = lookup();
+    appStore.setThemeMode('light');
+    appStore.upsertActivity({ ...newDraft('water', appStore.getState().today), name: 'Water' });
+    expect(lookup()).toBe(before);
+    appStore.setLog('water', appStore.getState().today, 'done');
+    expect(lookup()).not.toBe(before);
+  });
+  it('is a snapshot: a new log reaches the rules through the new lookup, never the old one', () => {
+    const today = appStore.getState().today;
+    const plants = { ...newDraft('plants', addDays(today, -10)), name: 'Plants', freq: { type: 'everyN' as const, n: 3, anchor: 'relative' as const } };
+    appStore.upsertActivity(plants);
+    const before = lookup();
+    expect(isDue(plants, today, before)).toBe(true);
+    expect(pendingSince(plants, today, before)).toBe(addDays(today, -10));
+    appStore.setLog('plants', addDays(today, -1), 'done');
+    expect(isDue(plants, today, lookup())).toBe(false);
+    expect(pendingSince(plants, today, lookup())).toBeNull();
+    // What the engine kept for the old lookup still matches the logs that lookup was made from.
+    expect(before('plants', addDays(today, -1))).toBeNull();
+    expect(isDue(plants, today, before)).toBe(true);
   });
 });

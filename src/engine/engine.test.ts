@@ -14,10 +14,16 @@ import {
   describeFrequency,
   dueToday,
   eachDay,
+  fromDayNumber,
   futureState,
+  inWindow,
+  isBefore,
   isDue,
   isEditable,
+  isHit,
+  isRelative,
   isValidKey,
+  lastDoneBefore,
   makeKey,
   nextDue,
   nextLogState,
@@ -28,10 +34,13 @@ import {
   signature,
   simulatePerfect,
   startOfWeek,
+  toDayNumber,
   todayKey,
   validateRule,
   weekday,
   type Activity,
+  type Consistency,
+  type CycleStep,
   type DateKey,
   type FrequencyRule,
   type LogLookup,
@@ -453,5 +462,220 @@ describe('today list', () => {
       mk({ type: 'daily' }, 3, undefined, { id: 'later' }),
     ];
     expect(dueToday(list, TODAY, NONE).map((a) => a.id)).toEqual(['active']);
+  });
+});
+
+describe('each history is read once per lookup (TR-78)', () => {
+  /** Day keys by day number, so the walks below step through numbers (string dates made this test slow). */
+  const keys = new Map<number, DateKey>();
+  const key = (n: number): DateKey => keys.get(n) ?? keys.set(n, fromDayNumber(n)).get(n)!;
+
+  /**
+   * Before TR-78 the engine walked the history again for every question. Those walks stay here as the
+   * reference: keeping what it works out per lookup must not change a single answer, whatever the order of asking.
+   */
+  const walk = {
+    lastDoneBefore(a: Activity, date: DateKey, L: LogLookup): DateKey | null {
+      const start = toDayNumber(a.start);
+      for (let n = toDayNumber(date) - 1; n >= start; n--) if (isHit(L(a.id, key(n)))) return key(n);
+      return null;
+    },
+    cycleStep(a: Activity, date: DateKey, L: LogLookup): CycleStep | null {
+      const steps = a.freq.steps ?? [];
+      const [first, day] = [toDayNumber(a.start), toDayNumber(date)];
+      if (!steps.length || day < first) return null;
+      if (a.freq.anchor !== 'relative') return steps[(day - first) % steps.length];
+      let p = 0;
+      // The walk set off from the start as written and stepped day by day up to `date`.
+      for (let n = first; n < day; n++) if (steps[p % steps.length].rest || L(a.id, n === first ? a.start : key(n))) p++;
+      return steps[p % steps.length];
+    },
+    isDue(a: Activity, date: DateKey, L: LogLookup): boolean {
+      // Only the rules that count from the last time walk the history; for the others this is the engine itself.
+      if (!isRelative(a) || !inWindow(a, date)) return isDue(a, date, L);
+      if (a.freq.type === 'everyN') {
+        const last = walk.lastDoneBefore(a, date, L);
+        return last ? daysBetween(last, date) >= Math.max(1, a.freq.n ?? 1) : true;
+      }
+      const st = walk.cycleStep(a, date, L);
+      return !!st && !st.rest;
+    },
+    nextDue(a: Activity, from: DateKey, L: LogLookup): DateKey | null {
+      for (let i = 1; i <= 120; i++) if (walk.isDue(a, addDays(from, i), L)) return addDays(from, i);
+      return null;
+    },
+    pendingSince(a: Activity, today: DateKey, L: LogLookup): DateKey | null {
+      if (!isRelative(a) || !walk.isDue(a, today, L) || L(a.id, today)) return null;
+      let d = today;
+      for (let p = addDays(d, -1); inWindow(a, p) && walk.isDue(a, p, L) && !L(a.id, p); p = addDays(p, -1)) d = p;
+      return d === today ? null : d;
+    },
+    projectedLookup(a: Activity, today: DateKey, until: DateKey, L: LogLookup): LogLookup {
+      const sim = new Set<DateKey>();
+      const PL: LogLookup = (id, k) => L(id, k) ?? (id === a.id && sim.has(k) ? 'done' : null);
+      for (const d of eachDay(today, until)) if (!L(a.id, d) && walk.isDue(a, d, PL)) sim.add(d);
+      return PL;
+    },
+    simulatePerfect(a: Activity, until: DateKey): LogLookup {
+      const sim = new Set<DateKey>();
+      const PL: LogLookup = (id, k) => (id === a.id && sim.has(k) ? 'done' : null);
+      for (const d of eachDay(a.start, until)) if (walk.isDue(a, d, PL)) sim.add(d);
+      return PL;
+    },
+    /** For the rules that count from the last time: a run of due days with nothing logged is one chance. */
+    consistency(a: Activity, from: DateKey, to: DateKey, today: DateKey, L: LogLookup): Consistency {
+      let hits = 0;
+      let expected = 0;
+      let open = false;
+      for (const d of eachDay(from, to)) {
+        if (isBefore(today, d) || !walk.isDue(a, d, L)) {
+          open = false;
+          continue;
+        }
+        const st = L(a.id, d);
+        if (!open && (st || d !== today)) expected++;
+        if (isHit(st)) hits++;
+        open = !st;
+      }
+      return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };
+    },
+  };
+
+  /** Seeded random numbers (xorshift), so a failing case comes back the same on every run. */
+  function random(seed: number): () => number {
+    return () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
+    };
+  }
+  function shuffle<X>(xs: X[], rnd: () => number): X[] {
+    const out = [...xs];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+  /** Every 1–7 days since the last time, or a cycle that waits, of 1–5 steps with rests anywhere (even only rests). */
+  function randomRule(rnd: () => number): FrequencyRule {
+    if (rnd() < 0.5) return { type: 'everyN', n: 1 + Math.floor(rnd() * 7), anchor: 'relative' };
+    const steps = Array.from({ length: 1 + Math.floor(rnd() * 5) }, (_, i) => ({ label: `S${i}`, rest: rnd() < 0.35 }));
+    return { type: 'cycle', steps, anchor: 'relative' };
+  }
+  /** Logs from 100 days ago to 10 days ahead, thick or thin, done, minimum and skipped mixed, often with a long gap. */
+  function randomLogs(id: string, rnd: () => number, into = new Map<string, LogState>()): Map<string, LogState> {
+    const density = rnd();
+    const gapFrom = Math.floor(rnd() * 100) - 100;
+    const gapTo = gapFrom + (rnd() < 0.5 ? 20 + Math.floor(rnd() * 60) : 0);
+    for (let i = -100; i <= 10; i++) {
+      const r = rnd();
+      if ((i < gapFrom || i >= gapTo) && r < density) into.set(`${id}|${T(i)}`, r < density * 0.6 ? 'done' : r < density * 0.8 ? 'min' : 'skip');
+    }
+    return into;
+  }
+  /** A lookup that counts how often each day is read. */
+  function counting(logs: Map<string, LogState>): { L: LogLookup; reads: Map<DateKey, number>; total: () => number } {
+    const reads = new Map<DateKey, number>();
+    const L: LogLookup = (id, d) => {
+      reads.set(d, (reads.get(d) ?? 0) + 1);
+      return logs.get(`${id}|${d}`) ?? null;
+    };
+    return { L, reads, total: () => [...reads.values()].reduce((s, n) => s + n, 0) };
+  }
+
+  it('gives the answers of the day-by-day walks, in any order, through every way in', () => {
+    const rnd = random(78);
+    const days = eachDay(T(-105), T(30));
+    const differences: string[] = [];
+    let checks = 0;
+    const same = (what: string, got: unknown, want: unknown) => {
+      checks++;
+      if (got !== want && JSON.stringify(got) !== JSON.stringify(want)) differences.push(`${what}: ${JSON.stringify(got)}, the walk says ${JSON.stringify(want)}`);
+    };
+    for (let k = 0; k < 30; k++) {
+      // Two activities share every lookup, as on Today, and neither may get what was worked out for the other.
+      const a = mk(randomRule(rnd), 3 - Math.floor(rnd() * 100), rnd() < 0.2 ? Math.floor(rnd() * 40) - 30 : undefined);
+      const b = mk(randomRule(rnd), 3 - Math.floor(rnd() * 100), undefined, { id: 'b' });
+      const logs = randomLogs('b', rnd, randomLogs('a', rnd));
+      const lookup = (): LogLookup => (id, d) => logs.get(`${id}|${d}`) ?? null;
+      const L = lookup();
+      const cold = lookup();
+      for (const x of [a, b]) {
+        const tag = `${x.id} ${JSON.stringify(x.freq)} from ${x.start} to ${x.end ?? '…'}`;
+        // First the ways the screens come in, each asking in its own order (Stats, Today, Month, the editor).
+        const windows: [DateKey, DateKey][] = [[x.start, TODAY], [T(-60), T(-31)], [T(-30), TODAY], [T(-6), T(7)]];
+        for (const [from, to] of windows) {
+          same(`${tag}: consistency ${from}…${to}`, consistency(x, from, to, TODAY, L), walk.consistency(x, from, to, TODAY, L));
+        }
+        same(`${tag}: pendingSince`, pendingSince(x, TODAY, L), walk.pendingSince(x, TODAY, L));
+        same(`${tag}: nextDue`, nextDue(x, TODAY, L), walk.nextDue(x, TODAY, L));
+        const PL = projectedLookup(x, TODAY, T(30), L);
+        const SL = simulatePerfect(x, T(30));
+        const [wantPL, wantSL] = [walk.projectedLookup(x, TODAY, T(30), L), walk.simulatePerfect(x, T(30))];
+        for (const d of days) {
+          same(`${tag}: projected ${d}`, PL(x.id, d), wantPL(x.id, d));
+          same(`${tag}: perfect ${d}`, SL(x.id, d), wantSL(x.id, d));
+        }
+        // Then single days in a shuffled order: on those lookups, and on a fresh one that a late day may fill first.
+        for (const X of [L, PL, SL, cold]) {
+          for (const d of shuffle(days, rnd).slice(0, 40)) {
+            same(`${tag}: isDue ${d}`, isDue(x, d, X), walk.isDue(x, d, X));
+            same(`${tag}: lastDoneBefore ${d}`, lastDoneBefore(x, d, X), walk.lastDoneBefore(x, d, X));
+            same(`${tag}: cycleStep ${d}`, cycleStep(x, d, X), walk.cycleStep(x, d, X));
+          }
+        }
+        // And the ways in again on the lookup that was filled in that shuffled order.
+        same(`${tag}: consistency after shuffled days`, consistency(x, x.start, TODAY, TODAY, cold), walk.consistency(x, x.start, TODAY, TODAY, cold));
+        same(`${tag}: pendingSince after shuffled days`, pendingSince(x, TODAY, cold), walk.pendingSince(x, TODAY, cold));
+        same(`${tag}: nextDue after shuffled days`, nextDue(x, TODAY, cold), walk.nextDue(x, TODAY, cold));
+      }
+    }
+    expect(differences.slice(0, 5)).toEqual([]);
+    expect(checks).toBeGreaterThan(30_000);
+  });
+
+  it('previews a start still being typed in the editor as the walks did', () => {
+    // The editor previews on every keystroke, so the draft's start can be unpadded or not a date yet.
+    const rules: FrequencyRule[] = [{ type: 'everyN', n: 3, anchor: 'relative' }, { type: 'cycle', steps: PUL, anchor: 'relative' }];
+    for (const start of ['2026-8-3', '2026-08-3', '2026-8-03', '2026-08-0', '2026-0', '']) {
+      for (const freq of rules) {
+        const a = mk(freq, 0, undefined, { start });
+        const SL = simulatePerfect(a, T(30));
+        const want = walk.simulatePerfect(a, T(30));
+        expect(SL(a.id, start)).toBe(want(a.id, start));
+        for (const d of eachDay(T(-30), T(30))) {
+          expect(SL(a.id, d)).toBe(want(a.id, d));
+          expect(isDue(a, d, SL)).toBe(walk.isDue(a, d, SL));
+          expect(cycleStep(a, d, SL)).toBe(walk.cycleStep(a, d, SL));
+        }
+        expect(nextDue(a, TODAY, SL)).toBe(walk.nextDue(a, TODAY, SL));
+      }
+    }
+  });
+
+  it('reads each day of a year-old cycle that waits once, whatever days are asked about', () => {
+    const a = mk({ type: 'cycle', steps: PUL, anchor: 'relative' }, -365);
+    const logs = new Map<string, LogState>();
+    for (let i = -365; i < 0; i++) if (i % 5) logs.set(`a|${T(i)}`, i % 7 ? 'done' : 'skip');
+    const { L, reads } = counting(logs);
+    for (const d of shuffle(eachDay(T(-365), TODAY), random(365))) {
+      cycleStep(a, d, L);
+      isDue(a, d, L);
+    }
+    // Rest days are used up without a look at the log, so only the other days are read, each once (it was up to 730).
+    expect(Math.max(...reads.values())).toBe(1);
+    expect(reads.size).toBeLessThanOrEqual(365);
+  });
+
+  it('reads under 2,000 days for "pending since" a year after the last time', () => {
+    // Every 3 days since the last time: done on time for 200 days, then nothing for a year.
+    const a = mk({ type: 'everyN', n: 3, anchor: 'relative' }, -565);
+    const logs = new Map<string, LogState>();
+    for (let i = -565; i < -365; i += 3) logs.set(`a|${T(i)}`, 'done');
+    const { L, total } = counting(logs);
+    expect(pendingSince(a, TODAY, L)).toBe(T(-364));
+    expect(total()).toBeLessThan(2000); // the walks read 67,892
   });
 });

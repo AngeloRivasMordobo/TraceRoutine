@@ -224,9 +224,24 @@ export function useAppStore<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(appStore.subscribe, () => selector(state), () => selector(state));
 }
 
+/** One lookup per logs object (see `logLookup`). */
+const lookups = new WeakMap<AppState['logs'], LogLookup>();
+
+/**
+ * The engine's lookup for a logs object, the same function every time it is asked for the same object.
+ * The store never changes a logs object (each change makes a new one), so the lookup is the snapshot the
+ * engine expects (see `LogLookup`): screens can memoise on it, and every screen asking about the same logs
+ * shares what the engine works out from them.
+ */
+export function logLookup(logs: AppState['logs']): LogLookup {
+  let lookup = lookups.get(logs);
+  if (!lookup) lookups.set(logs, (lookup = (id, date) => logs[logKey(id, date)]?.state ?? null));
+  return lookup;
+}
+
+/** The lookup for the current logs; it stays the same function until the logs change. */
 export function useLogLookup(): LogLookup {
-  const logs = useAppStore((s) => s.logs);
-  return (id, date) => logs[logKey(id, date)]?.state ?? null;
+  return logLookup(useAppStore((s) => s.logs));
 }
 
 export function useLog(activityId: string, date: DateKey): Log | null {

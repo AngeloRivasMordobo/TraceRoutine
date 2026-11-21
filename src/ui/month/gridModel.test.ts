@@ -49,3 +49,34 @@ describe('month grid model', () => {
     expect(shiftMonth(2026, 8, -8)).toEqual({ y: 2025, m: 12 });
   });
 });
+
+describe('month grid cost (TR-48, TR-78)', () => {
+  /** A lookup over `map` that counts every read. */
+  const counting = (map: Record<string, 'done' | 'min' | 'skip'>) => {
+    let reads = 0;
+    const L: LogLookup = (id, date) => {
+      reads++;
+      return map[`${id}|${date}`] ?? null;
+    };
+    return { L, reads: () => reads };
+  };
+
+  it('reads under 1,000 days for a year-old cycle that waits', () => {
+    const gym = base('gym', { type: 'cycle', anchor: 'relative', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }] }, -365);
+    const map: Record<string, 'done' | 'skip'> = {};
+    for (let i = -365; i < 0; i++) if (i % 5) map[`gym|${T(i)}`] = i % 7 ? 'done' : 'skip';
+    const { L, reads } = counting(map);
+    const g = buildMonthGrid([gym], 2026, 8, TODAY, L);
+    expect(g.rows[0].cells).toHaveLength(31);
+    expect(reads()).toBeLessThan(1000); // the walks read 28,121
+  });
+  it('reads under 2,000 days for every 3 days since the last time, a year after the last time', () => {
+    const plants = base('plants', { type: 'everyN', n: 3, anchor: 'relative' }, -565);
+    const map: Record<string, 'done'> = {};
+    for (let i = -565; i < -365; i += 3) map[`plants|${T(i)}`] = 'done';
+    const { L, reads } = counting(map);
+    const g = buildMonthGrid([plants], 2026, 8, TODAY, L);
+    expect(g.rows[0].cells.map((c) => c.state).slice(-6)).toEqual(['missed', 'pending', 'none', 'none', 'future', 'none']);
+    expect(reads()).toBeLessThan(2000); // the walks read 29,114
+  });
+});

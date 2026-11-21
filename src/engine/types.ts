@@ -68,6 +68,7 @@ export interface FrequencyRule {
 /**
  * Something the user keeps up, with its own frequency. It can only be due inside its window, from `start` to
  * `end`, both included (no `end`: open-ended). An archived activity keeps its logs, and `dueToday` leaves it out.
+ * Never changed in place: an edit makes a new object (see `LogLookup`).
  */
 export interface Activity {
   id: string;
@@ -100,7 +101,17 @@ export interface Log {
   reason?: string | null;
 }
 
-/** How the engine reads logs. Decouples it from the database. */
+/**
+ * How the engine reads logs. Decouples it from the database.
+ *
+ * A lookup is a snapshot of the logs: the engine keeps what it works out from each lookup and activity (see
+ * `lastDoneBefore` and `cycleStep`), so a day it has read must keep its answer for as long as the lookup is
+ * used. When the logs change, build a new lookup; the store hands out one per logs object (`logLookup`) and
+ * never changes a logs object in place. Filling a lookup in as you go is fine only for days not read yet,
+ * which is how `projectedLookup` and `simulatePerfect` build theirs: they add a day right after asking
+ * whether it is due, and that question reads only the days before it. Activities follow the same rule: an
+ * edit makes a new object, never a change in place.
+ */
 export type LogLookup = (activityId: string, date: DateKey) => LogState | null;
 
 /** Visual state of one grid cell. */

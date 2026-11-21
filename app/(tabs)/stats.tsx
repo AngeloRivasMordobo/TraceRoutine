@@ -26,7 +26,8 @@ export default function StatsScreen() {
   const [selected, setSelected] = useState<string | null>(null);
 
   const month = useMemo(() => monthStats(activities, y, m, today, L), [activities, y, m, today, L]);
-  const scope = selected ? activities.filter((a) => a.id === selected) : activities.filter((a) => !a.archived);
+  // Kept between renders, like the lookup, so the three below are worked out again only when something changed.
+  const scope = useMemo(() => (selected ? activities.filter((a) => a.id === selected) : activities.filter((a) => !a.archived)), [activities, selected]);
   const best = useMemo(() => bestMonth(scope, today, L), [scope, today, L]);
   const pattern = useMemo(() => weekdayPattern(scope, today, L), [scope, today, L]);
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
