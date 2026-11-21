@@ -6,12 +6,13 @@
  * the log state, long-press opens the full edit sheet. A tap on the row header opens the
  * editor and a long-press its quick menu (Edit, Archive, View stats).
  * A day that can't be edited (to come, or off the schedule) says what it is in the toast.
+ * With no activity, Month shows `EmptyMonthGrid` instead: the grid it will fill, dimmed.
  */
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeOut, LayoutAnimationConfig, LinearTransition } from 'react-native-reanimated';
 import { track } from '../../analytics';
-import { weekday, type Activity, type CellState, type DateKey } from '../../engine';
+import { weekday, type Activity, type CellState, type DateKey, type LogLookup } from '../../engine';
 import { formatShortDate, freqLabel, t, weekdayNames } from '../../i18n';
 import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
 import { Cell } from '../Cell';
@@ -20,8 +21,8 @@ import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
-import { accentRamp, activityColor, font, space } from '../tokens';
-import { buildMonthGrid, cellTipKey, type GridCell } from './gridModel';
+import { accentRamp, activityColor, activityColors, font, space } from '../tokens';
+import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
 /** Cell metrics from the canvas: a 9.5 px cell, 1.5 px apart, 3.5 px after Sunday. */
@@ -35,6 +36,17 @@ const SLOP = 6;
 /** The words a tap on a day Month can't edit shows: "Due Friday 28 · Legs", "Off day on Saturday 1" (TR-120). */
 const tipText = (c: GridCell) => t(cellTipKey(c), { date: t('dates.weekdayDay', { weekday: weekdayNames()[weekday(c.date)], day: c.day }), step: c.step });
 
+/** The month's days across the width the phone actually has, keeping the design's gaps: the cell size and the gap after each day. */
+function useCellMetrics(days: GridDay[]) {
+  const { width } = useWindowDimensions();
+  const n = days.length;
+  const weekBreaks = days.filter((d, i) => d.isWeekEnd && i < n - 1).length;
+  const gaps = (n - 1) * GAP + weekBreaks * (WEEK_GAP - GAP);
+  const size = Math.min(CELL, Math.max(6, (width - H_PAD * 2 - gaps) / n));
+  const gapAfter = (i: number) => (i === n - 1 ? 0 : days[i].isWeekEnd ? WEEK_GAP : GAP);
+  return { n, size, gapAfter };
+}
+
 export function MonthGrid({ y, m }: { y: number; m: number }) {
   const th = useTheme();
   const act = useRowActions(y, m);
@@ -42,7 +54,6 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const activities = useAppStore((s) => s.activities);
   useAppStore((s) => s.lang); // re-render on language change
   const L = useLogLookup();
-  const { width } = useWindowDimensions();
   const grid = useMemo(() => buildMonthGrid(activities, y, m, today, L), [activities, y, m, today, L]);
   const [sheet, setSheet] = useState<{ activity: Activity; date: DateKey } | null>(null);
   const [menu, setMenu] = useState<Activity | null>(null);
@@ -54,12 +65,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
     if (date !== today) track('edit_past', { state: next ?? 'empty' });
   }, [today]);
 
-  // Fit the month across the width the phone actually has, keeping the design's gaps.
-  const n = grid.days.length;
-  const weekBreaks = grid.days.filter((d, i) => d.isWeekEnd && i < n - 1).length;
-  const gaps = (n - 1) * GAP + weekBreaks * (WEEK_GAP - GAP);
-  const size = Math.min(CELL, Math.max(6, (width - H_PAD * 2 - gaps) / n));
-  const gapAfter = (i: number) => (i === n - 1 ? 0 : grid.days[i].isWeekEnd ? WEEK_GAP : GAP);
+  const { n, size, gapAfter } = useCellMetrics(grid.days);
   // A cell takes taps over itself and the gap after it, so no two days share a point (TR-51, TR-155). With a slop of
   // 6 on every side, cells 1.5 apart overlapped and the next day won: a tap on the right half of a cell changed the
   // day after it. The two ends of a row keep their 6, with no day beside them.
@@ -150,8 +156,37 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   );
 }
 
+/** The rows of the dimmed grid: the canvas's first three activity hues. */
+const GHOST_HUES = [activityColors.sky, activityColors.amber, activityColors.teal];
+const NO_LOGS: LogLookup = () => null;
+
+/**
+ * Month with no activity (TR-73): the grid it will fill, behind the invitation to create the first activity. Three
+ * rows of the month's days, as the grid draws a done day in each hue, at 35 %. Decoration only: it takes no tap, and
+ * a screen reader skips it.
+ */
+export function EmptyMonthGrid({ y, m }: { y: number; m: number }) {
+  const today = useAppStore((s) => s.today);
+  const days = useMemo(() => buildMonthGrid([], y, m, today, NO_LOGS).days, [y, m, today]);
+  const { size, gapAfter } = useCellMetrics(days);
+  return (
+    <View style={styles.ghost} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      {GHOST_HUES.map((hue) => (
+        <View key={hue} style={styles.cells}>
+          {days.map((d, i) => (
+            <View key={d.day} style={{ marginRight: gapAfter(i) }}>
+              <Cell state="done" color={hue} size={size} />
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { paddingHorizontal: H_PAD, paddingBottom: space[12] },
+  ghost: { paddingHorizontal: H_PAD, gap: space[3], opacity: 0.35 },
   dayStrip: { flexDirection: 'row', marginBottom: space[1] },
   dayLabel: { fontFamily: font.family, textAlign: 'center' },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginBottom: space[2] },

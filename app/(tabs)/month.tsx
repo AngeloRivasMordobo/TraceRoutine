@@ -7,7 +7,7 @@ import { formatMonthYear, t } from '@/src/i18n';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { UIIcon } from '@/src/ui/icons';
-import { MonthGrid } from '@/src/ui/month/MonthGrid';
+import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
 import { font, radius, space } from '@/src/ui/tokens';
@@ -64,9 +64,13 @@ export default function MonthScreen() {
       {active.length ? (
         <MonthGrid key={`${y}-${m}`} y={y} m={m} />
       ) : (
-        <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: th.text }]}>{t('today.emptyTitle')}</Text>
-          <Link href="/editor" asChild><Button label={t('editor.newTitle')} /></Link>
+        // No activity yet: the grid it will fill, dimmed, and the invitation to create the first one (TR-73).
+        <View style={{ flex: 1 }}>
+          <EmptyMonthGrid y={y} m={m} />
+          <View style={styles.empty}>
+            <Text style={[styles.emptyText, { color: th.text }]}>{t('today.emptyTitle')}</Text>
+            <Link href="/editor" asChild><Button label={t('editor.newTitle')} /></Link>
+          </View>
         </View>
       )}
       <ToastHost />

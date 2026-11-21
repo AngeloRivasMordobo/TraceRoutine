@@ -21,7 +21,7 @@ import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, dark, light, mix, neutral, rgba, space } from '../ui/tokens';
+import { accentRamp, activityColors, dark, light, mix, neutral, rgba, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -1131,6 +1131,53 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       expect(isArchived('read')).toBe(false);
     });
   }
+});
+
+describe('Month with no activity (TR-73)', () => {
+  // The invitation to create the first activity, under the grid it will fill: three rows of the month's days, dimmed,
+  // that take no tap and that a screen reader skips.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const ghost = /<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true" data-opacity="0.35">/;
+  /** How many cells of `hue` the screen draws. */
+  const cellsOf = (html: string, hue: string) => html.split(`data-bg="${hue}"`).length - 1;
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws August's 31 days in three dimmed rows a screen reader skips, with the invitation (${os}, ${lang})`, () => {
+        const { html, text } = render(Month, os, lang);
+        expect(text).toContain(t('today.emptyTitle', undefined, lang));
+        expect(html).toMatch(ghost);
+        for (const hue of [activityColors.sky, activityColors.amber, activityColors.teal]) expect(cellsOf(html, hue), hue).toBe(31);
+        // Nothing in it takes a tap: the screen's controls are the month's arrows, its number and "New activity".
+        expect(pressables.map((p) => p.label)).toEqual([
+          t('month.prev', undefined, lang),
+          t('month.next', undefined, lang),
+          `${t('month.overall', undefined, lang)}: ${t('stats.noData', undefined, lang)}`,
+          t('editor.newTitle', undefined, lang),
+        ]);
+      });
+    }
+  }
+  it('shows it with only archived activities, and the grid itself once one is active', () => {
+    appStore.upsertActivity({ ...newDraft('gone', '2026-08-01'), name: 'Gone', reminder: null, archived: true, archivedOn: '2026-08-10' });
+    expect(render(Month, 'ios', 'en').html).toMatch(ghost);
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    const { html, text } = render(Month, 'ios', 'en');
+    expect(html).not.toMatch(ghost);
+    expect(text).not.toContain(t('today.emptyTitle', undefined, 'en'));
+    expect(pressables.map((p) => p.label)).toContain('Walk');
+  });
 });
 
 describe('Stats opened from Month (TR-118)', () => {
