@@ -37,7 +37,7 @@ vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' }, 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }));
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
-  useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: () => {} }),
+  useRouter: () => ({ canGoBack: () => true, back: () => {}, replace: () => {}, push: () => {}, navigate: () => {} }),
   useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {} }),
   Link: ({ children }: { children?: unknown }) => children,
 }));
@@ -330,6 +330,7 @@ describe('Reminders permission', () => {
 
 describe('Saving in the editor (TR-132, TR-37)', () => {
   // The canvas confirms a new activity with a toast in the button's verb; an edit says its changes are saved.
+  // Both play the soft haptic of a save (TR-37).
   const today = () => appStore.getState().today;
   afterEach(() => {
     hideToast();
@@ -346,6 +347,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
         await settle();
         expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
         expect(currentToast()).toBe(t('editor.created', undefined, lang));
+        expect(haptics.played).toEqual(['impact:soft']);
       });
     }
     it(`says the changes are saved when an activity is edited (${os})`, async () => {
@@ -356,6 +358,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
       press(t('editor.save', undefined, 'es'));
       await settle();
       expect(currentToast()).toBe(t('editor.saved', undefined, 'es'));
+      expect(haptics.played).toEqual(['impact:soft']);
     });
   }
   it('says nothing, and saves nothing, while the form has an error', async () => {
@@ -367,6 +370,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
     press(t('editor.save', undefined, 'en'));
     await settle();
     expect(currentToast()).toBeNull();
+    expect(haptics.played).toEqual([]);
     expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
   });
 });

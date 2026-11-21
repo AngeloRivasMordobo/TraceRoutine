@@ -23,7 +23,8 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, holdUnsaved, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -114,7 +115,13 @@ export default function EditorScreen() {
 
   // The editor can be the only route in the stack: first-activity replaces into it,
   // and on web it can be opened directly by URL. back() would have nothing to pop.
-  const dismiss = useCallback(() => { if (router.canGoBack()) router.back(); else router.replace('/(tabs)'); }, [router]);
+  // `leaving` marks a close on purpose, which Android's back guard below lets through.
+  const leaving = useRef(false);
+  const dismiss = useCallback(() => {
+    leaving.current = true;
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  }, [router]);
   /** A button of the limit alert: close the editor and open where it leads. */
   const leaveTo = useCallback((to: NonNullable<LimitRoute>) => { dismiss(); router.push(to); }, [dismiss, router]);
   const askDiscard = useCallback(() => {
@@ -132,6 +139,13 @@ export default function EditorScreen() {
     navigation.setOptions({ gestureEnabled: !touched });
     if (!touched) return;
     return navigation.addListener('gestureCancel', askDiscard);
+  }, [navigation, touched, askDiscard]);
+
+  // Android's back button (and its back gesture) closed a changed draft without that question (TR-37). Once something
+  // has changed, the editor holds on and asks; Discard, Save, Archive and Delete close it as before.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !touched) return;
+    return navigation.addListener('beforeRemove', holdUnsaved(leaving, askDiscard));
   }, [navigation, touched, askDiscard]);
 
   // iOS: at the limit, say so as the editor opens for a new activity, not after the form is filled in.
@@ -159,13 +173,16 @@ export default function EditorScreen() {
       return alertActiveLimit(leaveTo);
     }
     appStore.upsertActivity(next);
+    haptic.saved(); // a soft tap as the activity is saved (TR-37)
     if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1' });
     // A reminder only fires once the system allows notifications: the first time, explain and ask here (TR-58).
     if (draft.reminder) await offerReminders();
     // The same verb from the button to the toast: "Create activity" → "Activity created" (TR-37, TR-132).
     showToast(t(existing ? 'editor.saved' : 'editor.created'));
-    if (firstParam === '1') router.replace('/(tabs)/month');
-    else dismiss();
+    if (firstParam === '1') {
+      leaving.current = true;
+      router.replace('/(tabs)/month');
+    } else dismiss();
   };
   const cancel = () => (touched ? askDiscard() : dismiss());
   const remove = () => {

@@ -95,6 +95,20 @@ export function validateDraft(a: Activity): DraftError[] {
   return errors;
 }
 
+/**
+ * The listener the editor gives the navigator's `beforeRemove` on Android once something has changed (TR-37): the
+ * back button (or the back gesture) closed the editor and threw the draft away without the question the editor's own
+ * back arrow asks. It now holds the screen and asks, unless the editor is closing on purpose: `leaving` is set by
+ * Discard, Save, Archive, Delete and the buttons of the limit alert.
+ */
+export function holdUnsaved(leaving: { readonly current: boolean }, ask: () => void): (e: { preventDefault: () => void }) => void {
+  return (e) => {
+    if (leaving.current) return;
+    e.preventDefault();
+    ask();
+  };
+}
+
 /** Numbers for the "if you miss a day" cards, recalculated from N. */
 export function anchorExamples(n: number): { b: number; c: number; d: number; e: number } {
   return { b: 1 + n, c: 1 + 2 * n, d: 2 + n, e: 2 + 2 * n };

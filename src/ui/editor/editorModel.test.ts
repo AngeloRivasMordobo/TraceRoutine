@@ -3,7 +3,7 @@ import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulat
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, holdUnsaved, isValidTime, minimalSuggestions, newDraft, offScheduleDays, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -88,6 +88,29 @@ describe('editor model', () => {
       expect(firstError(['end', 'start'])).toBe('start');
       expect(firstError(['name', 'unit'])).toBe('name');
       expect(firstError([])).toBeNull();
+    });
+  });
+  describe("Android's back with a changed draft (TR-37)", () => {
+    const back = () => {
+      const e = { prevented: false, preventDefault() { this.prevented = true; } };
+      return e;
+    };
+    it('holds the editor and asks, as its own back arrow does', () => {
+      let asked = 0;
+      const e = back();
+      holdUnsaved({ current: false }, () => { asked += 1; })(e);
+      expect(e.prevented).toBe(true);
+      expect(asked).toBe(1);
+    });
+    it('lets the editor go when it closes on purpose (Discard, Save, Archive, Delete)', () => {
+      let asked = 0;
+      const leaving = { current: false };
+      const listener = holdUnsaved(leaving, () => { asked += 1; });
+      leaving.current = true; // set after the listener was added, as dismiss() does
+      const e = back();
+      listener(e);
+      expect(e.prevented).toBe(false);
+      expect(asked).toBe(0);
     });
   });
   it('has a message for every error, in both languages (an invalid start showed the key "editor.errStart")', () => {
