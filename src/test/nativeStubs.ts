@@ -45,6 +45,9 @@ type Props = {
 
 /** A prop as a data attribute, or nothing when the screen leaves it unset. */
 const attr = (v: unknown) => (v === undefined ? undefined : String(v));
+/** A hit slop as a data attribute: a number as it is, insets as "top:7 bottom:7". */
+const slopAttr = (v: unknown) =>
+  v && typeof v === 'object' ? Object.entries(v).map(([side, n]) => `${side}:${String(n)}`).join(' ') : attr(v);
 
 /** A React Native style (object, nested arrays, falsy entries, or Pressable's function) as one object, unpressed. */
 function flatStyle(style: unknown): Record<string, unknown> {
@@ -54,12 +57,13 @@ function flatStyle(style: unknown): Record<string, unknown> {
 }
 
 /**
- * The colours a test may check (a label against its background, a faded view), and the bottom padding (a sheet
- * that has to end above the Android navigation bar), as data attributes.
+ * The colours a test may check (a label against its background, a faded view), the bottom padding (a sheet that has
+ * to end above the Android navigation bar) and the z-index (a view that has to take taps before a later sibling), as
+ * data attributes.
  */
 const colours = (style: unknown) => {
   const s = flatStyle(style);
-  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity) };
+  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex) };
 };
 
 /** The text inside a node, as a screen reader would read a button without a label. */
@@ -72,7 +76,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, behavior, hitSlop, importantForAccessibility, accessibilityElementsHidden, style }: Props) {
     return createElement(
       tag,
       {
@@ -86,6 +90,7 @@ const host = (tag: string) =>
         'data-max-length': attr(maxLength),
         'data-horizontal': attr(horizontal),
         'data-behavior': attr(behavior),
+        'data-hit-slop': slopAttr(hitSlop),
         'data-important-for-accessibility': attr(importantForAccessibility),
         'data-elements-hidden': attr(accessibilityElementsHidden),
         ...colours(style),

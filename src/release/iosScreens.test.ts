@@ -106,6 +106,7 @@ let Today: ComponentType;
 let Stats: ComponentType;
 let Month: ComponentType;
 let TabBar: ComponentType;
+let Onboarding: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -127,6 +128,7 @@ beforeAll(async () => {
   Stats = (await import('../../app/(tabs)/stats')).default;
   Month = (await import('../../app/(tabs)/month')).default;
   TabBar = (await import('../../app/(tabs)/_layout')).default;
+  Onboarding = (await import('../../app/onboarding')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -1369,10 +1371,18 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     expect(find(t('presets.daily', undefined, 'en'))?.hitSlop).toEqual({ top: 4, bottom: 4 }); // a 36-tall chip
   });
   it("takes taps over 44 points on Settings' pill options and the tab bar's +", () => {
-    render(Settings, 'ios', 'en');
+    const { html } = render(Settings, 'ios', 'en');
     expect(find('EN')?.hitSlop).toEqual({ top: 7, bottom: 7 }); // 30 tall, side by side
+    // Each pill clips its options, and a view that clips drops a touch outside itself first: it takes their slop too.
+    expect(html.match(/data-hit-slop="top:7 bottom:7"/g)).toHaveLength(2); // Language and Theme
     render(TabBar, 'ios', 'en');
     expect(find(t('editor.newTitle', undefined, 'en'))?.hitSlop).toBe(2); // a 40 circle
+  });
+  it("takes taps over 44 points on onboarding's language pill, its top bar above the pages that start under it", () => {
+    const { html } = render(Onboarding, 'ios', 'en');
+    expect(find(t('onboarding.language', undefined, 'en'))?.hitSlop).toBe(9); // 26 tall
+    // The pager comes later and would take the 9 points under the pill first; the bar's z-index puts it above.
+    expect(html).toContain(`<div data-z-index="1"><button aria-label="${t('onboarding.language', undefined, 'en')}" role="button"`);
   });
   it("closes Today's gesture hint from 16 points around its 13-point glyph", () => {
     const today = appStore.getState().today;

@@ -208,11 +208,15 @@ export default function SettingsScreen() {
   );
 }
 
-/** The design's pill toggle: one rounded outline, the active option tinted from the accent ramp. */
+/**
+ * The design's pill toggle: one rounded outline, the active option tinted from the accent ramp. The pill clips its
+ * options to its rounded outline, and a view that clips drops a touch outside its own bounds before it asks its
+ * options, so it takes their slop too: without it they took taps over their 30 points only (TR-75).
+ */
 function PillSeg<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const th = useTheme();
   return (
-    <View style={[styles.pill, { borderColor: th.line }]} accessibilityRole="radiogroup">
+    <View style={[styles.pill, { borderColor: th.line }]} hitSlop={PILL_SLOP} accessibilityRole="radiogroup">
       {options.map((o) => (
         <PillOption key={o.value} label={o.label} on={o.value === value} onPress={() => onChange(o.value)} />
       ))}
@@ -226,7 +230,7 @@ function PillSeg<T extends string>({ options, value, onChange }: { options: { va
  */
 const UNARCHIVE_SLOP = { left: 8, right: 8 };
 
-/** The pill's options are 30 tall; their taps reach 7 above and below, over 44, inside the row (TR-75). */
+/** The pill's options are 30 tall; their taps (and the pill's, see PillSeg) reach 7 above and below, over 44, inside the row (TR-75). */
 const PILL_SLOP = { top: 7, bottom: 7 };
 
 /**

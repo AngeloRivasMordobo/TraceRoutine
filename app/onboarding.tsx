@@ -136,7 +136,9 @@ function Page({ width, cover, children }: { width: number; cover?: boolean; chil
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  top: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: space[6], paddingTop: space[4] },
+  // Above the pages, which start where it ends: the language pill's slop reaches 9 below it, and the pager, a later
+  // sibling, would take those taps first (TR-75). It draws nothing of its own, so nothing moves on screen.
+  top: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: space[6], paddingTop: space[4], zIndex: 1 },
   lang: { flexDirection: 'row', alignItems: 'center', gap: space[1], borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space[4], paddingVertical: space[2] },
   langLabel: { fontFamily: font.medium, fontSize: font.size.xs },
   page: { paddingHorizontal: space[10], paddingTop: space[8], justifyContent: 'center', flexGrow: 1 },
