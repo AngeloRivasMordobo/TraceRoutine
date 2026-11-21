@@ -84,6 +84,12 @@ export interface Activity {
   /** Local time "HH:MM" or null when reminders are off. */
   reminder?: string | null;
   archived?: boolean;
+  /**
+   * The day it was archived, cleared when it is brought back (TR-115). Its history ends there in the stats, so the
+   * days after it are not misses. An activity archived before the app kept this day has none; the stats then end its
+   * history at its last log.
+   */
+  archivedOn?: DateKey | null;
   freq: FrequencyRule;
 }
 

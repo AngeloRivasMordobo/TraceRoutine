@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, NO_LOGS, type Activity, type Log, type LogLookup, type LogState } from '../engine';
-import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, trendPolylines, weekdayPattern, weeklyTrend } from './statsModel';
+import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -103,6 +103,40 @@ describe('the 12-week trend (TR-57)', () => {
     expect(trendPolylines(Array.from({ length: 12 }, () => week(null)))).toBeNull();
     expect(trendPolylines([...Array.from({ length: 11 }, () => week(null)), week(100)])).toBeNull();
     expect(trendPolylines([week(0), week(0)])?.line).toBe('6.0,66.0 306.0,66.0'); // two weeks at 0 % are a line
+  });
+});
+
+describe("an archived activity's history ends where it stopped (TR-115)", () => {
+  // Every day from October 1, done on the 1st to the 5th, archived on the 16th.
+  const run: Activity = { ...daily('run', 0), start: '2026-10-01', archived: true, archivedOn: '2026-10-16' };
+  const history: Log[] = ['01', '02', '03', '04', '05'].map((d) => ({ activityId: 'run', date: `2026-10-${d}`, state: 'done' }));
+  const L = logs((id, d) => (id === 'run' && history.some((l) => l.date === d) ? 'done' : null));
+  const october = (activities: Activity[], today = '2026-10-21') => monthStats(activities, 2026, 10, today, L).rows[0]?.consistency;
+
+  it('reads 5 of 15 in October once archived on the 16th, and is not listed in November', () => {
+    const counted = withHistoryEnd([run], history);
+    expect(counted[0].end).toBe('2026-10-15');
+    expect(october(counted)).toEqual({ hits: 5, expected: 15, pct: 33 });
+    expect(monthStats(counted, 2026, 11, '2026-11-10', L).rows).toEqual([]);
+    // Without its archive day, every day after it was a miss.
+    expect(october([run])).toEqual({ hits: 5, expected: 20, pct: 25 });
+    expect(monthStats([run], 2026, 11, '2026-11-10', L).rows).toHaveLength(1);
+  });
+  it('keeps a log on the archive day itself', () => {
+    expect(withHistoryEnd([run], [...history, { activityId: 'run', date: '2026-10-16', state: 'min' }])[0].end).toBe('2026-10-16');
+  });
+  it('ends one archived before the app kept the day at its last log, and one with no log before its start', () => {
+    const legacy: Activity = { ...run, archivedOn: undefined };
+    expect(withHistoryEnd([legacy], history)[0].end).toBe('2026-10-05');
+    expect(october(withHistoryEnd([legacy], history))).toEqual({ hits: 5, expected: 5, pct: 100 });
+    expect(withHistoryEnd([legacy], [])[0].end).toBe('2026-09-30');
+    expect(monthStats(withHistoryEnd([legacy], []), 2026, 10, '2026-10-21', NO_LOGS).rows).toEqual([]);
+  });
+  it('keeps an end that comes first, and the activities that are not archived, as they are', () => {
+    const ended: Activity = { ...run, end: '2026-10-10' };
+    expect(withHistoryEnd([ended], history)[0]).toBe(ended);
+    const active: Activity = { ...run, archived: false, archivedOn: null };
+    expect(withHistoryEnd([active], history)[0]).toBe(active);
   });
 });
 

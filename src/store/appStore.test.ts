@@ -173,6 +173,28 @@ describe('bringing an activity back from the archive', () => {
   });
 });
 
+describe('the day an activity is archived (TR-115)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    await bootstrapStore(false);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const get = (id: string) => appStore.getState().activities.find((a) => a.id === id);
+
+  it('is today when it is archived, and goes when it is brought back', () => {
+    appStore.upsertActivity({ ...newDraft('run', '2026-10-01'), name: 'Run' });
+    expect(appStore.setArchived('run', true)).toBe(true);
+    expect(get('run')).toMatchObject({ archived: true, archivedOn: appStore.getState().today });
+    expect(appStore.setArchived('run', false)).toBe(true);
+    expect(get('run')).toMatchObject({ archived: false, archivedOn: null });
+  });
+  it('stays the day it was first archived when an archived activity is archived again', () => {
+    appStore.upsertActivity({ ...newDraft('old', '2026-01-01'), name: 'Old', archived: true, archivedOn: '2026-02-01' });
+    appStore.setArchived('old', true);
+    expect(get('old')?.archivedOn).toBe('2026-02-01');
+  });
+});
+
 describe('the log lookup the screens share (TR-78)', () => {
   beforeEach(async () => {
     device.saved = {};

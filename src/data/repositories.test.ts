@@ -1,0 +1,77 @@
+/**
+ * The schema, its migrations and the activity repository on a real SQLite: Node's own (node:sqlite, built in from
+ * Node 22.13), in memory, with foreign keys on as the app opens it. The phone runs the same SQL through expo-sqlite.
+ * Where Node has no SQLite, these are skipped.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Activity } from '../engine/types';
+import { migrate, type Param, type Row, type SqlDriver } from './driver';
+import { ActivityRepository } from './repositories';
+import { MIGRATIONS, SCHEMA_VERSION } from './schema';
+
+const sqlite = await import('node:sqlite').catch(() => null);
+
+/** A new database in memory, behind the driver the repositories take. */
+function open(): SqlDriver {
+  const db = new sqlite!.DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  return {
+    async run(sql: string, params: Param[] = []) { db.prepare(sql).run(...params); },
+    async all<T extends Row = Row>(sql: string, params: Param[] = []) { return db.prepare(sql).all(...params) as T[]; },
+    async exec(sql: string) { db.exec(sql); },
+  };
+}
+const version = async (db: SqlDriver) => (await db.all<{ version: number }>('SELECT version FROM schema_version'))[0]?.version;
+const columns = async (db: SqlDriver, table: string) => (await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
+/** A database as build 1.0.0 left it: schema version 1, with an activity archived back then. */
+async function databaseOf100(): Promise<SqlDriver> {
+  const db = open();
+  await migrate(db, MIGRATIONS.slice(0, 1));
+  await db.run(`INSERT INTO activities (id, name, icon, color, record_type, start, archived) VALUES ('old', 'Old', 'run', 'sky', 'check', '2026-09-01', 1)`);
+  await db.run(`INSERT INTO schedules (activity_id, type) VALUES ('old', 'daily')`);
+  return db;
+}
+
+const run: Activity = { id: 'run', name: 'Run', icon: 'run', color: 'sky', record: 'check', unit: null, minimal: null, start: '2026-10-01', end: null, reminder: null, archived: false, archivedOn: null, freq: { type: 'daily' } };
+
+describe.skipIf(!sqlite)('SQLite schema and activities', () => {
+  it('creates a new database at the current version, with the archive day (TR-115)', async () => {
+    const db = open();
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(2);
+    expect(await version(db)).toBe(2);
+    expect(await columns(db, 'activities')).toContain('archived_on');
+  });
+  it("brings build 1.0.0's database to the current version, keeping what it had, and does it once", async () => {
+    const db = await databaseOf100();
+    expect(await columns(db, 'activities')).not.toContain('archived_on');
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await version(db)).toBe(SCHEMA_VERSION);
+    const [old] = await new ActivityRepository(db).list({ includeArchived: true });
+    // Archived before the app kept the day: none, and the stats end its history at its last log.
+    expect(old).toMatchObject({ id: 'old', archived: true, archivedOn: null, start: '2026-09-01', freq: { type: 'daily' } });
+    expect(await migrate(db)).toBe(SCHEMA_VERSION); // the next launch changes nothing
+  });
+  it('leaves the database as it was when a migration fails halfway, so the next launch can run it again', async () => {
+    const db = await databaseOf100();
+    const broken = [MIGRATIONS[0], { version: 2, statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT', 'NOT SQL'] }];
+    await expect(migrate(db, broken)).rejects.toThrow();
+    expect(await version(db)).toBe(1);
+    expect(await columns(db, 'activities')).not.toContain('archived_on');
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await new ActivityRepository(db).get('old')).toMatchObject({ archived: true, archivedOn: null });
+  });
+  it('saves the archive day with the activity, when it is created and when it changes (TR-115)', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save({ ...run, archived: true, archivedOn: '2026-10-16' });
+    expect(await activities.get('run')).toMatchObject({ archived: true, archivedOn: '2026-10-16' });
+    await activities.save({ ...run, archived: false, archivedOn: null }); // brought back
+    expect(await activities.get('run')).toMatchObject({ archived: false, archivedOn: null });
+    await activities.setArchived('run', true, '2026-11-02');
+    expect(await activities.get('run')).toMatchObject({ archived: true, archivedOn: '2026-11-02' });
+    await activities.setArchived('run', false, '2026-11-03');
+    expect(await activities.get('run')).toMatchObject({ archived: false, archivedOn: null });
+  });
+});

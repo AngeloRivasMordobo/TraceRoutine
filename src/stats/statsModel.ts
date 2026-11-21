@@ -17,6 +17,27 @@ export function loggedDays(logs: Iterable<Log>): number {
   return days.size;
 }
 
+/**
+ * The activities as Stats counts them (TR-115): an archived one's history ends where it stopped, so the days after it
+ * are no longer misses. Its end moves back to the later of its last log and the day before it was archived (a log on
+ * the archive day itself still counts). One archived before the app kept that day ends at its last log, and one with
+ * no log at all has nothing left to count. The others come back as they are. A copy for counting, never saved.
+ */
+export function withHistoryEnd(activities: readonly Activity[], logs: Iterable<Log>): Activity[] {
+  const lastLog = new Map<string, DateKey>();
+  for (const l of logs) {
+    const seen = lastLog.get(l.activityId);
+    if (!seen || isBefore(seen, l.date)) lastLog.set(l.activityId, l.date);
+  }
+  return activities.map((a) => {
+    if (!a.archived) return a;
+    const last = lastLog.get(a.id);
+    const dayBefore = a.archivedOn ? addDays(a.archivedOn, -1) : undefined;
+    const stopped = last && dayBefore ? (isBefore(last, dayBefore) ? dayBefore : last) : (last ?? dayBefore ?? addDays(a.start, -1));
+    return a.end && !isBefore(stopped, a.end) ? a : { ...a, end: stopped };
+  });
+}
+
 export interface MonthRow { activity: Activity; consistency: Consistency; /** Days actually logged as done or minimum, which a flexible rule can push past `consistency.hits`. */ done: number }
 
 export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup): { rows: MonthRow[]; overall: Consistency } {

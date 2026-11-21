@@ -981,6 +981,15 @@ describe('Stats', () => {
     expect(week.html).toMatch(/aria-label="(\d+)%"[^>]*>\1%<\/span>/);
     expect(week.text).toContain('Walk');
   });
+  it('leaves out an activity archived before this month: the days since it was archived are not misses (TR-115)', () => {
+    appStore.upsertActivity({ ...newDraft('Gone', addDays(today(), -60)), name: 'Gone', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: addDays(today(), -40) });
+    for (let i = 41; i <= 48; i++) appStore.setLog('Gone', addDays(today(), -i), 'done');
+    daily('Walk', 3);
+    appStore.setLog('Walk', today(), 'done');
+    const { text } = render(Stats, 'ios', 'en');
+    expect(text).toContain('Walk');
+    expect(text).not.toContain('Gone');
+  });
   it('draws the trend over the soft accent area, its line in the kicker colour of each theme (TR-57)', () => {
     daily('Walk', 21);
     for (let i = 0; i <= 21; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');

@@ -25,6 +25,10 @@ describe('backup formats', () => {
     expect(parseBackup('{"hello":1}')).toEqual({ ok: false, error: 'not_a_backup' });
     expect(parseBackup(JSON.stringify({ version: 99, activities: [], logs: [] }))).toEqual({ ok: false, error: 'newer_version' });
   });
+  it('keeps the day an activity was archived, so a restored history still ends there (TR-115)', () => {
+    const parsed = parseBackup(toBackup([{ ...a, archived: true, archivedOn: '2026-08-20' }], logs, {}));
+    expect(parsed.ok && parsed.backup.activities[0]).toMatchObject({ archived: true, archivedOn: '2026-08-20' });
+  });
   it('drops logs that point to unknown activities or have bad dates', () => {
     const p = parseBackup(JSON.stringify({ version: 1, activities: [a], logs: [...logs, { activityId: 'ghost', date: '2026-08-01', state: 'done' }, { activityId: 'read', date: 'nope', state: 'done' }] }));
     expect(p.ok && p.backup.logs.length).toBe(2);

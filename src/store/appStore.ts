@@ -162,11 +162,14 @@ export const appStore = {
   /**
    * Archive an activity or bring it back. Bringing one back when the active limit is already reached
    * changes nothing and returns false, so the caller can say why; archiving always succeeds.
+   * Archiving keeps the day (`archivedOn`), where the stats end its history (TR-115); bringing it back clears it,
+   * and archiving one that already is keeps the day it was first archived.
    */
   setArchived(id: string, archived: boolean): boolean {
     const a = state.activities.find((x) => x.id === id);
     if (!a) return false;
-    const next = { ...a, archived };
+    const archivedOn = !archived ? null : a.archived ? a.archivedOn ?? null : state.today;
+    const next = { ...a, archived, archivedOn };
     if (passesActiveLimit(state.activities, next, state.today)) return false;
     appStore.upsertActivity(next);
     return true;

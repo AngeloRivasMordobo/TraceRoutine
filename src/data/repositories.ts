@@ -7,7 +7,7 @@ import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
   id: string; name: string; icon: string; color: string; record_type: Activity['record'];
-  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number;
+  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null;
   type: Activity['freq']['type']; n: number | null; days: string | null; times: number | null; anchor: 'calendar' | 'relative';
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
@@ -19,7 +19,7 @@ const ACTIVITY_SELECT = `SELECT a.*, s.type, s.n, s.days, s.times, s.anchor
 function toActivity(r: ActivityRow, steps: StepRow[]): Activity {
   return {
     id: r.id, name: r.name, icon: r.icon, color: r.color, record: r.record_type,
-    unit: r.unit, minimal: r.minimal, start: r.start, end: r.end, reminder: r.reminder, archived: !!r.archived,
+    unit: r.unit, minimal: r.minimal, start: r.start, end: r.end, reminder: r.reminder, archived: !!r.archived, archivedOn: r.archived_on ?? null,
     freq: {
       type: r.type, n: r.n ?? undefined, times: r.times ?? undefined, anchor: r.anchor,
       days: r.days ? (JSON.parse(r.days) as number[]) : undefined,
@@ -47,11 +47,12 @@ export class ActivityRepository {
   async save(a: Activity): Promise<void> {
     const f = a.freq;
     await this.db.run(
-      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET name=excluded.name, icon=excluded.icon, color=excluded.color, record_type=excluded.record_type,
-         unit=excluded.unit, minimal=excluded.minimal, start=excluded.start, end=excluded.end, reminder=excluded.reminder, archived=excluded.archived`,
-      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0],
+         unit=excluded.unit, minimal=excluded.minimal, start=excluded.start, end=excluded.end, reminder=excluded.reminder, archived=excluded.archived,
+         archived_on=excluded.archived_on`,
+      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null],
     );
     await this.db.run(
       `INSERT INTO schedules (activity_id, type, n, days, times, anchor) VALUES (?,?,?,?,?,?)
@@ -64,8 +65,9 @@ export class ActivityRepository {
     }
   }
 
-  setArchived(id: string, archived: boolean): Promise<void> {
-    return this.db.run('UPDATE activities SET archived = ? WHERE id = ?', [archived ? 1 : 0, id]);
+  /** Archives on `on` (the archive day, TR-115) or brings it back, which clears that day. */
+  setArchived(id: string, archived: boolean, on: DateKey | null = null): Promise<void> {
+    return this.db.run('UPDATE activities SET archived = ?, archived_on = ? WHERE id = ?', [archived ? 1 : 0, archived ? on : null, id]);
   }
 
   /** Deletes the activity and, through ON DELETE CASCADE, its schedule, steps and logs. */

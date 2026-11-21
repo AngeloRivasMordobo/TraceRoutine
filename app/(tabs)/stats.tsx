@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, type WeekPoint } from '@/src/stats/statsModel';
+import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
@@ -24,16 +24,19 @@ export default function StatsScreen() {
   const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
   const [selected, setSelected] = useState<string | null>(null);
 
-  const month = useMemo(() => monthStats(activities, y, m, today, L), [activities, y, m, today, L]);
+  const logList = useMemo(() => Object.values(logs), [logs]);
+  // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115).
+  const counted = useMemo(() => withHistoryEnd(activities, logList), [activities, logList]);
+  const month = useMemo(() => monthStats(counted, y, m, today, L), [counted, y, m, today, L]);
   // Kept between renders, like the lookup, so the three below are worked out again only when something changed.
-  const scope = useMemo(() => (selected ? activities.filter((a) => a.id === selected) : activities.filter((a) => !a.archived)), [activities, selected]);
+  const scope = useMemo(() => (selected ? counted.filter((a) => a.id === selected) : counted.filter((a) => !a.archived)), [counted, selected]);
   const best = useMemo(() => bestMonth(scope, today, L), [scope, today, L]);
   const pattern = useMemo(() => weekdayPattern(scope, today, L), [scope, today, L]);
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
   const days = weekdayNames(lang);
   const months = monthNames(lang);
   // No number before a week of logs, as the empty state promises (TR-117): one done day read as 100 %.
-  const early = useMemo(() => loggedDays(Object.values(logs)) < MIN_LOGGED_DAYS, [logs]);
+  const early = useMemo(() => loggedDays(logList) < MIN_LOGGED_DAYS, [logList]);
   const pct = early ? null : month.overall.pct;
   const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
   // Archived activities alone are no activity to log, as on Today and Month.
