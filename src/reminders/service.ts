@@ -1,20 +1,25 @@
 /**
- * Native side of reminders (TR-58 … TR-62): permissions, categories with actions,
- * idempotent scheduling from the planner, and the response listener that records logs.
- * expo-notifications has no scheduled local notifications on web, so every entry point
- * here is inert there: permissions read as denied and scheduling is skipped.
+ * Native side of reminders (TR-58 … TR-62, TR-110, TR-151): permissions, categories with actions, idempotent
+ * scheduling from the planner, and what a tap on a reminder does. expo-notifications has no scheduled local
+ * notifications on web, so every entry point here is inert there: permissions read as denied and scheduling is skipped.
  */
 import * as Notifications from 'expo-notifications';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Linking, Platform, ToastAndroid } from 'react-native';
 import { track } from '../analytics';
 import { todayKey } from '../engine';
 import { t } from '../i18n';
-import { appStore } from '../store/appStore';
+import { appStore, logLookup } from '../store/appStore';
 import { fireDate, planReminders } from './planner';
 import { prePromptButtons } from './prePrompt';
+import { fromListener, responseIntent, type ReminderResponse } from './responses';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
 const CATEGORY = 'activity';
+/**
+ * The TaskManager task that takes Done and Minimum with the app closed or in the background, on Android. It is
+ * defined in src/reminders/backgroundTask.android.ts, which the entry point (index.ts) loads first.
+ */
+export const RESPONSE_TASK = 'reminder-response';
 
 export async function getPermissionState(): Promise<PermissionState> {
   if (Platform.OS === 'web') return 'denied';
@@ -65,6 +70,23 @@ export function openSystemSettings(): Promise<void> {
   return Linking.openSettings();
 }
 
+/**
+ * The tap that launched the app, read once. It reached the native side before the listener existed: on iOS that is
+ * also a Done or Minimum tapped with the app closed, which iOS launches the app in the background for. On Android
+ * the buttons always reach the background task or the listener, and the native side hands its old responses to every
+ * new start of the JavaScript (the background task's included), so only a tap on the body is read from there.
+ */
+function launchResponse(): ReminderResponse | null {
+  try {
+    const last = Notifications.getLastNotificationResponse();
+    Notifications.clearLastNotificationResponse();
+    if (!last || (Platform.OS !== 'ios' && last.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER)) return null;
+    return fromListener(last);
+  } catch {
+    return null; // a native build without it: the listener still gets every tap made while the app runs
+  }
+}
+
 let configured = false;
 export async function configureNotifications(): Promise<void> {
   if (configured) return;
@@ -73,6 +95,9 @@ export async function configureNotifications(): Promise<void> {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
   });
+  Notifications.addNotificationResponseReceivedListener((response) => void handleResponse(fromListener(response)));
+  const launch = launchResponse();
+  const handlingLaunch = launch ? handleResponse(launch) : Promise.resolve();
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('reminders', { name: t('reminders.channel'), importance: Notifications.AndroidImportance.DEFAULT });
   }
@@ -80,18 +105,80 @@ export async function configureNotifications(): Promise<void> {
     { identifier: 'done', buttonTitle: t('reminders.actionDone'), options: { opensAppToForeground: false } },
     { identifier: 'min', buttonTitle: t('reminders.actionMin'), options: { opensAppToForeground: false } },
   ]);
-  Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = response.notification.request.content.data as { activityId?: string; date?: string } | undefined;
-    const action = response.actionIdentifier;
-    if (data?.activityId && data.date && (action === 'done' || action === 'min')) {
-      appStore.setLog(data.activityId, data.date, action);
-      track(action === 'done' ? 'complete' : 'minimum', { source: 'notification' });
+  await handlingLaunch;
+  if (Platform.OS === 'android') {
+    // Native code keeps the registration, so doing it on every launch is harmless. Without it, the buttons
+    // still log while the app runs (the listener); with the app closed they would do nothing.
+    try {
+      await Notifications.registerTaskAsync(RESPONSE_TASK);
+    } catch {
+      // no task manager in this build
     }
-  });
+  }
 }
 
-/** Cancel everything and schedule the current plan. Safe to call often. */
-export async function rescheduleReminders(): Promise<number> {
+/**
+ * Responses already acted on in this run of the JavaScript. On Android, with the app alive, the background task and
+ * the listener both get a button's tap; on iOS, the listener and the launch read can both get the tap that opened
+ * the app. Each key is added before anything is awaited, so the second one always finds it.
+ */
+const handledResponses = new Set<string>();
+
+/**
+ * What a tap on a reminder does, however it reached the app (src/reminders/responses.ts). Resolves once it is all
+ * done: on Android the background task's run ends when it does.
+ */
+export async function handleResponse(r: ReminderResponse | null): Promise<void> {
+  const intent = r && responseIntent(r);
+  if (!r || !intent) return;
+  const key = `${r.identifier}|${r.actionIdentifier}`;
+  if (handledResponses.has(key)) return;
+  handledResponses.add(key);
+  if (intent.kind === 'log') await logFromNotification(r);
+}
+
+/**
+ * Done or Minimum on a reminder (TR-110, TR-151): logs the day without opening the app, with it open, in the
+ * background or closed (src/release/appStoreDeclarations.test.ts reads the setLog call and the two action checks
+ * here). The write and the new plan are awaited, so the day's reminder for that activity is gone before the run
+ * ends. On Android the tapped notification is dismissed (its buttons leave it up) and the system's toast says what
+ * was logged; iOS removes it itself and allows no other word without opening the app.
+ */
+async function logFromNotification({ identifier, data, actionIdentifier: action }: ReminderResponse): Promise<void> {
+  if (!data.activityId || !data.date || !(action === 'done' || action === 'min')) return;
+  const activity = appStore.getState().activities.find((a) => a.id === data.activityId);
+  if (!activity) return; // deleted since the reminder was planned
+  const android = Platform.OS === 'android';
+  const dismiss = android ? Notifications.dismissNotificationAsync(identifier).catch(() => {}) : Promise.resolve();
+  // Already logged that way: Android handed an old tap to a new start of the JavaScript. Nothing to log or say.
+  if (logLookup(appStore.getState().logs)(data.activityId, data.date) === action) return dismiss;
+  await dismiss;
+  await appStore.setLog(data.activityId, data.date, action);
+  track(action === 'done' ? 'complete' : 'minimum', { source: 'notification' });
+  await rescheduleReminders();
+  if (android) ToastAndroid.show(t('reminders.logged', { name: activity.name, state: t(`states.${action}`) }), ToastAndroid.SHORT);
+}
+
+/** The run of `scheduleReminders` that has not started yet, which every call made until it starts shares. */
+let queued: Promise<number> | null = null;
+let lastRun: Promise<unknown> = Promise.resolve();
+
+/**
+ * Cancel everything and schedule the current plan. Safe to call often: runs never overlap (a tap on a reminder, the
+ * store watcher, launch and the return to the foreground can all ask at once), and calls made while one waits share it.
+ */
+export function rescheduleReminders(): Promise<number> {
+  if (queued) return queued;
+  const run = lastRun.then(() => {
+    queued = null;
+    return scheduleReminders();
+  });
+  queued = run;
+  lastRun = run.catch(() => {});
+  return run;
+}
+
+async function scheduleReminders(): Promise<number> {
   if ((await getPermissionState()) !== 'granted') return 0;
   const s = appStore.getState();
   const L = (id: string, date: string) => s.logs[`${id}|${date}`]?.state ?? null;

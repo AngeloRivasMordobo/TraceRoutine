@@ -1,0 +1,315 @@
+/**
+ * Done and Minimum on a reminder (TR-151, TR-110): they log the day without opening the app, once, whichever way
+ * the tap arrives (the listener, the response that launched the app, Android's background task), and the day's
+ * reminder for that activity is planned no more. Only the native modules are replaced: the store, the planner and the
+ * texts are the app's own.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Activity, LogState } from '../engine';
+import type { Persister } from '../data/persistence';
+
+(globalThis as Record<string, unknown>).__DEV__ = false;
+
+const DAY = '2026-11-21';
+const DEFAULT = 'expo.modules.notifications.actions.DEFAULT';
+type Listener = (response: unknown) => void;
+type TaskExecutor = (body: { data: unknown }) => Promise<unknown>;
+
+/** The notifications module as the app sees it: what it was asked to do, and the tap it gives at launch. */
+const native = vi.hoisted(() => ({
+  scheduled: [] as string[],
+  /** Each cancel and schedule in the order asked, to see two plans never interleave. */
+  ops: [] as string[],
+  /** What the permission check waits on, to hold a plan back while it runs. */
+  permissionGate: Promise.resolve(),
+  dismissed: [] as string[],
+  categories: [] as { id: string; titles: string[] }[],
+  tasks: [] as string[],
+  taskFails: false,
+  listeners: [] as Listener[],
+  launch: null as unknown,
+  cleared: 0,
+  defined: {} as Record<string, TaskExecutor>,
+}));
+/** The database: what it holds at launch and each log written to it, which `gate` can hold back. */
+const disk = vi.hoisted(() => ({
+  activities: [] as Activity[],
+  logs: [] as { activityId: string; date: string; state: LogState }[],
+  writes: [] as string[],
+  gate: Promise.resolve(),
+}));
+const analytics = vi.hoisted(() => ({ events: [] as string[] }));
+/** The platform the app runs on, and each Android system toast (`ToastAndroid.show`) by its words. */
+const rn = vi.hoisted(() => ({ OS: 'ios', toasts: [] as string[] }));
+
+// Kept here rather than in the shared stand-ins: a mocked module outlives vi.resetModules(), this state does too.
+vi.mock('react-native', async () => ({
+  ...(await import('../test/nativeStubs')).reactNativeStub,
+  Platform: { get OS() { return rn.OS; }, select: <T,>(o: Record<string, T>): T | undefined => o[rn.OS] ?? o.default },
+  ToastAndroid: { SHORT: 0, LONG: 1, show: (message: string) => { rn.toasts.push(message); } },
+}));
+vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => ['en-US'] }));
+vi.mock('expo-notifications', () => ({
+  DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
+  IosAuthorizationStatus: { PROVISIONAL: 3 },
+  AndroidImportance: { DEFAULT: 3 },
+  SchedulableTriggerInputTypes: { DATE: 'date' },
+  getPermissionsAsync: async () => {
+    await native.permissionGate;
+    return { granted: true, canAskAgain: true };
+  },
+  requestPermissionsAsync: async () => ({ granted: true, canAskAgain: true }),
+  setNotificationHandler: () => {},
+  setNotificationChannelAsync: async () => null,
+  setNotificationCategoryAsync: async (id: string, actions: { buttonTitle: string }[]) => {
+    native.categories.push({ id, titles: actions.map((a) => a.buttonTitle) });
+    return null;
+  },
+  addNotificationResponseReceivedListener: (listener: Listener) => {
+    native.listeners.push(listener);
+    return { remove: () => {} };
+  },
+  getLastNotificationResponse: () => native.launch,
+  clearLastNotificationResponse: () => {
+    native.cleared += 1;
+  },
+  dismissNotificationAsync: async (id: string) => {
+    native.dismissed.push(id);
+  },
+  registerTaskAsync: async (name: string) => {
+    if (native.taskFails) throw new Error('no task manager');
+    native.tasks.push(name);
+    return null;
+  },
+  cancelAllScheduledNotificationsAsync: async () => {
+    native.scheduled = [];
+    native.ops.push('cancel');
+  },
+  scheduleNotificationAsync: async ({ identifier }: { identifier: string }) => {
+    native.scheduled.push(identifier);
+    native.ops.push(identifier);
+    return identifier;
+  },
+}));
+vi.mock('expo-task-manager', () => ({
+  defineTask: (name: string, executor: TaskExecutor) => {
+    native.defined[name] = executor;
+  },
+}));
+vi.mock('../data/persistence', () => {
+  const persister = (): Persister => ({
+    load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0' } }),
+    saveActivity: async () => {},
+    deleteActivity: async () => {},
+    setLog: async (activityId, date, state) => {
+      await disk.gate;
+      disk.writes.push(`${activityId}|${date}|${state}`);
+    },
+    setSetting: async () => {},
+    clearAll: async () => {},
+  });
+  return { createMemoryPersister: persister, createPersister: async () => persister() };
+});
+
+const gym: Activity = { id: 'gym', name: 'Gym', icon: 'barbell', color: 'sky', record: 'check', start: '2026-11-01', end: null, reminder: '09:00', freq: { type: 'daily' } };
+
+/** A tap as the listener (or the launch read) gets it. */
+const tap = (action: string, identifier = `act:gym:${DAY}`, data: object = { activityId: 'gym', date: DAY }) => ({ actionIdentifier: action, notification: { request: { identifier, content: { data } } } });
+
+/** The app as it starts on `os`, at 07:00 on DAY: fresh modules (the service and the store keep state), store loaded or not. */
+async function start(os: 'ios' | 'android', { loaded = true } = {}) {
+  vi.resetModules();
+  rn.OS = os;
+  rn.toasts = [];
+  const { setAnalyticsSink } = await import('../analytics');
+  setAnalyticsSink({ track: (event, props) => analytics.events.push(`${event}:${JSON.stringify(props ?? {})}`) });
+  const store = await import('../store/appStore');
+  const service = await import('./service');
+  const responses = await import('./responses');
+  if (loaded) await store.bootstrapStore(false, os);
+  return { ...store, ...service, ...responses, toasts: rn.toasts };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${DAY}T07:00:00`));
+  Object.assign(native, { scheduled: [], ops: [], permissionGate: Promise.resolve(), dismissed: [], categories: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {} });
+  Object.assign(disk, { activities: [gym], logs: [], writes: [], gate: Promise.resolve() });
+  analytics.events = [];
+});
+afterEach(() => vi.useRealTimers());
+
+describe('Done and Minimum on a reminder (TR-151)', () => {
+  for (const os of ['ios', 'android'] as const) {
+    it(`logs the day, says so once and plans that reminder no more (${os})`, async () => {
+      const app = await start(os);
+      await app.rescheduleReminders();
+      expect(native.scheduled).toContain(`act:gym:${DAY}`);
+      await app.handleResponse(app.fromListener(tap('done')));
+      expect(app.logLookup(app.appStore.getState().logs)('gym', DAY)).toBe('done');
+      expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+      expect(analytics.events.filter((e) => e.startsWith('complete'))).toEqual(['complete:{"source":"notification"}']);
+      // The day's reminder for that activity is gone from the plan; the next days' stay.
+      expect(native.scheduled).not.toContain(`act:gym:${DAY}`);
+      expect(native.scheduled).toContain('act:gym:2026-11-22');
+    });
+  }
+  it('dismisses the notification and shows the system toast on Android only', async () => {
+    const android = await start('android');
+    await android.handleResponse(android.fromListener(tap('min')));
+    expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
+    expect(android.toasts).toEqual(['Gym: minimum']);
+    native.dismissed = [];
+    const ios = await start('ios');
+    await ios.handleResponse(ios.fromListener(tap('done')));
+    expect(native.dismissed).toEqual([]);
+    expect(ios.toasts).toEqual([]);
+  });
+  it('says what was logged in the language of the app', async () => {
+    const app = await start('android');
+    app.appStore.setLang('es');
+    await app.handleResponse(app.fromListener(tap('done')));
+    expect(app.toasts).toEqual(['Gym: hecha']);
+  });
+  it('logs once when the same tap arrives twice (the task and the listener, with the app alive)', async () => {
+    const app = await start('android');
+    const response = app.fromListener(tap('done'));
+    await Promise.all([app.handleResponse(response), app.handleResponse({ ...response })]);
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(app.toasts).toEqual(['Gym: done']);
+    expect(analytics.events.filter((e) => e.startsWith('complete'))).toHaveLength(1);
+  });
+  it('resolves only once the database has the log, so a background run does not end before', async () => {
+    let open = () => {};
+    disk.gate = new Promise<void>((resolve) => (open = resolve));
+    const app = await start('android');
+    let done = false;
+    const handling = app.handleResponse(app.fromListener(tap('done'))).then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    expect(disk.writes).toEqual([]);
+    open();
+    await handling;
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+  });
+  it('does nothing for an activity deleted since the reminder was planned', async () => {
+    const app = await start('android');
+    await app.handleResponse(app.fromListener(tap('done', `act:gone:${DAY}`, { activityId: 'gone', date: DAY })));
+    expect(disk.writes).toEqual([]);
+    expect(app.toasts).toEqual([]);
+    expect(analytics.events).toEqual([]);
+  });
+  it('only dismisses a tap for a day already logged that way (Android hands old taps to a new start)', async () => {
+    disk.logs = [{ activityId: 'gym', date: DAY, state: 'done' }];
+    const app = await start('android');
+    await app.handleResponse(app.fromListener(tap('done')));
+    expect(disk.writes).toEqual([]);
+    expect(app.toasts).toEqual([]);
+    expect(analytics.events).toEqual([]);
+    expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
+  });
+  it('replaces another state of the day with the one tapped', async () => {
+    disk.logs = [{ activityId: 'gym', date: DAY, state: 'min' }];
+    const app = await start('ios');
+    await app.handleResponse(app.fromListener(tap('done')));
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+  });
+});
+
+describe('the background task (Android, TR-151)', () => {
+  it('loads the store when no screen has, then logs', async () => {
+    const app = await start('android', { loaded: false });
+    await import('./backgroundTask.android');
+    const run = native.defined[app.RESPONSE_TASK];
+    expect(run).toBeTypeOf('function');
+    expect(app.appStore.getState().ready).toBe(false);
+    const payload = { actionIdentifier: 'done', notification: { request: { identifier: `act:gym:${DAY}`, content: { dataString: JSON.stringify({ activityId: 'gym', date: DAY }) } } } };
+    await run({ data: payload });
+    expect(app.appStore.getState().ready).toBe(true);
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(app.toasts).toEqual(['Gym: done']);
+    expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
+  });
+  it('takes nothing that is not a tap', async () => {
+    const app = await start('android', { loaded: false });
+    await import('./backgroundTask.android');
+    await native.defined[app.RESPONSE_TASK]({ data: { notification: null, data: { dataString: '{}' } } });
+    expect(app.appStore.getState().ready).toBe(false);
+    expect(disk.writes).toEqual([]);
+  });
+});
+
+describe('configureNotifications', () => {
+  it('registers the background task on Android, and carries on without one', async () => {
+    const android = await start('android');
+    await android.configureNotifications();
+    expect(native.tasks).toEqual([android.RESPONSE_TASK]);
+    native.tasks = [];
+    native.taskFails = true;
+    const failing = await start('android');
+    await expect(failing.configureNotifications()).resolves.toBeUndefined();
+    expect(native.categories).toHaveLength(2);
+    native.taskFails = false;
+    const ios = await start('ios');
+    await ios.configureNotifications();
+    expect(native.tasks).toEqual([]);
+  });
+  it('logs a tap from the listener', async () => {
+    const app = await start('ios');
+    await app.configureNotifications();
+    native.listeners.forEach((listener) => listener(tap('done')));
+    await vi.waitFor(() => expect(disk.writes).toEqual([`gym|${DAY}|done`]));
+  });
+  it('on iOS, logs the Done that launched the app once, then clears it', async () => {
+    native.launch = tap('done');
+    const app = await start('ios');
+    await app.configureNotifications();
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(native.cleared).toBe(1);
+    // The listener can get the same tap: still one log.
+    native.listeners.forEach((listener) => listener(tap('done')));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(analytics.events.filter((e) => e.startsWith('complete'))).toHaveLength(1);
+  });
+  it('on Android, leaves a Done read at launch alone: the task or the listener had it', async () => {
+    native.launch = tap('done');
+    const app = await start('android');
+    await app.configureNotifications();
+    expect(disk.writes).toEqual([]);
+    expect(app.toasts).toEqual([]);
+    expect(native.cleared).toBe(1);
+  });
+  it('takes no launch tap when the native side has none', async () => {
+    native.launch = tap(DEFAULT);
+    const app = await start('ios');
+    await app.configureNotifications();
+    expect(disk.writes).toEqual([]);
+  });
+});
+
+describe('rescheduleReminders', () => {
+  it('shares one plan among the calls made before it starts', async () => {
+    const app = await start('ios');
+    const calls = [app.rescheduleReminders(), app.rescheduleReminders(), app.rescheduleReminders()];
+    expect(new Set(calls).size).toBe(1);
+    expect(await calls[0]).toBeGreaterThan(0);
+    expect(native.ops.filter((op) => op === 'cancel')).toHaveLength(1);
+  });
+  it('never runs two plans at once: a call made while one runs waits for it, then plans again', async () => {
+    const app = await start('ios');
+    let open = () => {};
+    native.permissionGate = new Promise<void>((resolve) => (open = resolve));
+    const first = app.rescheduleReminders();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the first plan has started and waits on the permission
+    const second = app.rescheduleReminders();
+    expect(second).not.toBe(first);
+    expect(app.rescheduleReminders()).toBe(second);
+    open();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toBe(b);
+    const plan = native.ops.slice(0, a + 1);
+    expect(plan[0]).toBe('cancel');
+    expect(native.ops).toEqual([...plan, ...plan]);
+  });
+});

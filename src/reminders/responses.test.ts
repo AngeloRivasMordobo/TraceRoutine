@@ -1,0 +1,57 @@
+/**
+ * What a tap on a reminder asks for (TR-110, TR-151), from the listener and from Android's background task, whose
+ * payload carries the data as a JSON string.
+ */
+import { describe, expect, it } from 'vitest';
+import { fromListener, fromTaskPayload, responseIntent, type ReminderResponse } from './responses';
+
+const DAY = '2026-11-21';
+const DEFAULT = 'expo.modules.notifications.actions.DEFAULT';
+const listener = (actionIdentifier: string, identifier: string, data: unknown) => ({ actionIdentifier, notification: { request: { identifier, content: { data } } } });
+/** As Android's native side serialises a response for the task: the data as `dataString`. */
+const taskPayload = (actionIdentifier: string, identifier: string, content: Record<string, unknown>) => ({ actionIdentifier, notification: { request: { identifier, trigger: { type: 'date' }, content: { title: 'Gym is due today', ...content } }, date: 0 } });
+
+describe('reading a tap on a reminder', () => {
+  it('reads the listener response: the notification, the button and its data', () => {
+    expect(fromListener(listener('done', `act:gym:${DAY}`, { activityId: 'gym', date: DAY }))).toEqual({ identifier: `act:gym:${DAY}`, actionIdentifier: 'done', data: { activityId: 'gym', date: DAY } });
+  });
+  it("reads the background task's payload, with the data as a JSON string", () => {
+    const payload = taskPayload('min', `act:gym:${DAY}`, { dataString: JSON.stringify({ activityId: 'gym', date: DAY }) });
+    expect(fromTaskPayload(payload)).toEqual({ identifier: `act:gym:${DAY}`, actionIdentifier: 'min', data: { activityId: 'gym', date: DAY } });
+  });
+  it('reads a payload whose data came as an object too', () => {
+    expect(fromTaskPayload(taskPayload('done', `act:gym:${DAY}`, { data: { activityId: 'gym', date: DAY } }))?.data).toEqual({ activityId: 'gym', date: DAY });
+  });
+  it("falls back to the notification's id when the data did not come through", () => {
+    expect(fromTaskPayload(taskPayload('done', `act:a_x1:${DAY}`, {}))?.data).toEqual({ activityId: 'a_x1', date: DAY });
+    expect(fromTaskPayload(taskPayload('done', `act:a:b:${DAY}`, { dataString: '{not json' }))?.data).toEqual({ activityId: 'a:b', date: DAY });
+    expect(fromListener(listener('done', `act:gym:${DAY}`, null)).data).toEqual({ activityId: 'gym', date: DAY });
+    expect(fromListener(listener(DEFAULT, `sum:${DAY}`, {})).data).toEqual({ summary: true, date: DAY });
+  });
+  it('reads the morning summary as a summary, with no activity', () => {
+    expect(fromListener(listener(DEFAULT, `sum:${DAY}`, { summary: true, date: DAY })).data).toEqual({ summary: true, date: DAY });
+  });
+  it('takes no date that is not a day', () => {
+    expect(fromListener(listener('done', 'act:gym:soon', { activityId: 'gym', date: 'tomorrow' })).data).toEqual({});
+  });
+  it('gives nothing for a task payload that is no tap (a push carries no action)', () => {
+    expect(fromTaskPayload({ notification: null, data: { dataString: '{}' } })).toBeNull();
+    expect(fromTaskPayload({ actionIdentifier: 'done', notification: { request: {} } })).toBeNull();
+    expect(fromTaskPayload(null)).toBeNull();
+    expect(fromTaskPayload('done')).toBeNull();
+  });
+});
+
+describe('what a tap on a reminder asks for', () => {
+  const tap = (actionIdentifier: string, data: ReminderResponse['data']): ReminderResponse => ({ identifier: `act:gym:${DAY}`, actionIdentifier, data });
+
+  it('logs the day as done or as the minimum, from their buttons', () => {
+    expect(responseIntent(tap('done', { activityId: 'gym', date: DAY }))).toEqual({ kind: 'log', activityId: 'gym', date: DAY, state: 'done' });
+    expect(responseIntent(tap('min', { activityId: 'gym', date: DAY }))).toEqual({ kind: 'log', activityId: 'gym', date: DAY, state: 'min' });
+  });
+  it('logs nothing without the activity and its day, or from a button the app does not have', () => {
+    expect(responseIntent(tap('done', { summary: true, date: DAY }))).toBeNull();
+    expect(responseIntent(tap('done', {}))).toBeNull();
+    expect(responseIntent(tap('skip', { activityId: 'gym', date: DAY }))).toBeNull();
+  });
+});

@@ -428,6 +428,7 @@
     "summaryBody": "{names}",
     "actionDone": "Done",
     "actionMin": "Minimum",
+    "logged": "{name}: {state}",
     "channel": "Reminders",
     "prePromptTitle": "One heads-up, only on due days",
     "prePromptBody": "We notify you once per activity and only on the days it's due. No nagging.",

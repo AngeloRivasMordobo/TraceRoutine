@@ -10,7 +10,7 @@ import { initPostHog } from '@/src/analytics/posthog';
 import { initSentry, wrapRoot } from '@/src/analytics/sentry';
 import { watchStoreForAnalytics } from '@/src/analytics/watch';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
-import { appStore, bootstrapStore, useAppStore } from '@/src/store/appStore';
+import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -32,7 +32,8 @@ function RootLayout() {
   useEffect(() => {
     let stopWatching: (() => void) | undefined;
     let stopAnalytics: (() => void) | undefined;
-    void bootstrapStore(__DEV__, Platform.OS).then(async () => {
+    // Shared with a reminder's background task, which may have loaded the store first (TR-151).
+    void ensureStore(__DEV__, Platform.OS).then(async () => {
       initPostHog(); // no-op without EXPO_PUBLIC_POSTHOG_KEY; the store already applied the opt-out
       stopAnalytics = watchStoreForAnalytics();
       await configureNotifications();

@@ -428,6 +428,7 @@
     "summaryBody": "{names}",
     "actionDone": "Hecha",
     "actionMin": "Mínima",
+    "logged": "{name}: {state}",
     "channel": "Recordatorios",
     "prePromptTitle": "Un aviso, solo los días que toca",
     "prePromptBody": "Te avisamos una vez por actividad y solo los días que toca. Sin insistir.",

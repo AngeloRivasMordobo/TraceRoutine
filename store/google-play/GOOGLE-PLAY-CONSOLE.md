@@ -34,6 +34,8 @@ Estados: `declarado AAAA-MM-DD` · `publicado AAAA-MM-DD` · **(verificar)**: to
 
 **Próximo build (1.0.1, todavía sin subir): el permiso VIBRATE.** TR-40 añade `expo-haptics` (la vibración ligera al marcar una actividad como hecha o la mínima en Hoy), y su manifiesto declara `android.permission.VIBRATE`. Es un permiso normal: Android lo concede al instalar, sin aviso, y Play Console no pide declararlo (solo los sensibles o restringidos tienen formulario en Contenido de la app). La plantilla de Android de Expo ya lo incluye y `app.json` no tiene `android.permissions`, así que el AAB 1.0.0 (versionCode 2) probablemente ya lo declaraba (verificar en Play Console → Explorador de app bundles → la versión → Permisos). Seguridad de los datos no cambia: vibrar no recopila ni envía nada. En App Store Connect tampoco cambia nada: iOS no pide permiso para la vibración.
 
+**Próximo build (1.0.1): `expo-task-manager`, sin permisos nuevos.** TR-151 lo añade para que "Hecha" y "Mínima" de un recordatorio registren el día con la app cerrada o en segundo plano. Su manifiesto solo añade un receptor no exportado (`TaskBroadcastReceiver`) y un servicio de trabajos (`TaskJobService`, que exige `BIND_JOB_SERVICE` a quien lo llame): ningún `uses-permission`. El receptor escucha también el reinicio del teléfono, con el `RECEIVE_BOOT_COMPLETED` que `expo-notifications` ya declaraba, así que la lista de permisos del AAB no cambia (verificar en el Explorador de app bundles cuando se suba). Seguridad de los datos tampoco: la tarea solo escribe en la base de datos del teléfono y no envía nada. En iOS el módulo no se enlaza (`package.json`, `expo.autolinking.ios.exclude`), y en App Store Connect no cambia nada.
+
 ## 3. Contenido de la app (Política y programas → Contenido de la app)
 
 | Declaración | Valor | Lo hace verdad | Estado |
@@ -91,3 +93,4 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | 2026-10-21 | Se crea este registro a partir de las notas del envío. No se ha leído nada de Play Console, por eso todo está en (verificar). | 2 |
 | 2026-10-22 | El conflicto 1 se actualiza: App Store Connect ya tiene introducido "Health or wellness topics" = No (21 de octubre de 2026). Nada cambia en Play Console. | 2 |
 | 2026-11-21 | Se anota en §2 el permiso VIBRATE que trae `expo-haptics` (TR-40) para la 1.0.1. Nada cambia en Play Console. | 2 |
+| 2026-11-21 | Se anota en §2 que `expo-task-manager` (TR-151) llega en la 1.0.1 sin permisos nuevos. Nada cambia en Play Console. | 2 |

@@ -4,7 +4,7 @@ import { addDays, isDue, pendingSince } from '../engine';
 import type { Persister } from '../data/persistence';
 import { getLang } from '../i18n';
 import { newDraft } from '../ui/editor/editorModel';
-import { appStore, bootstrapStore, logLookup } from './appStore';
+import { appStore, bootstrapStore, ensureStore, logLookup } from './appStore';
 
 // __DEV__ is a React Native global; tests run in node.
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -17,6 +17,9 @@ const device = vi.hoisted(() => ({
   saved: {} as Record<string, string>,
   /** Each log write that reached the persister, as the database would get it. */
   logWrites: [] as { date: string; state: string | null; extra?: Record<string, unknown> }[],
+  /** How many times the database was read, and whether the next read fails. */
+  loads: 0,
+  failNextLoad: false,
 }));
 
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
@@ -24,7 +27,14 @@ vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
 // launch the way the database does, so calling bootstrapStore() again is the next launch.
 vi.mock('../data/persistence', () => {
   const disk = (): Persister => ({
-    load: async () => ({ activities: [], logs: [], settings: { ...device.saved } }),
+    load: async () => {
+      device.loads += 1;
+      if (device.failNextLoad) {
+        device.failNextLoad = false;
+        throw new Error('database locked');
+      }
+      return { activities: [], logs: [], settings: { ...device.saved } };
+    },
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
@@ -344,5 +354,21 @@ describe('a tap on a Month cell (TR-44, TR-51)', () => {
     appStore.setLog('run', day, 'done', { value: 0 });
     appStore.cycleLog('run', day);
     expect(log()).toMatchObject({ state: 'min', value: 0 });
+  });
+});
+
+describe('the first load, shared (TR-151)', () => {
+  // A reminder's Done with the app closed can start the JavaScript before any screen, and opening the app then brings
+  // the screens up in the same run: they get the load the task started rather than reading the database again.
+  it('is read once for every caller, and tried again after a load that failed', async () => {
+    device.loads = 0;
+    device.failNextLoad = true;
+    await expect(ensureStore(false)).rejects.toThrow('database locked');
+    const [task, screens] = [ensureStore(false), ensureStore(false, 'android')];
+    expect(screens).toBe(task);
+    await screens;
+    expect(appStore.getState().ready).toBe(true);
+    await ensureStore(false);
+    expect(device.loads).toBe(2);
   });
 });

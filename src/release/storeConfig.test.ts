@@ -73,6 +73,34 @@ describe('iOS app config', () => {
   });
 });
 
+describe('Reminder buttons with the app closed (TR-151)', () => {
+  type Prebuild = { exp: { _internal?: { autolinkedModules?: string[] } } };
+  type Introspected = { ios?: { infoPlist?: Record<string, unknown> } };
+  const { getPrebuildConfigAsync } = require('@expo/prebuild-config') as { getPrebuildConfigAsync: (projectRoot: string, options: Record<string, unknown>) => Promise<Prebuild> };
+  const { compileModsAsync } = require('expo/config-plugins') as { compileModsAsync: (config: object, options: Record<string, unknown>) => Promise<Introspected> };
+
+  it('links expo-task-manager on Android only, so the iOS Info.plist gains no background mode', async () => {
+    // Prebuild applies expo-task-manager's plugin to every platform that links it, and the plugin adds the "fetch"
+    // background mode to the iOS Info.plist. package.json (expo.autolinking.ios.exclude) keeps it, and the app loader
+    // only it uses, off iOS: iOS needs no task, and its binary stays as App Review saw it. This is the Info.plist
+    // `expo prebuild --platform ios` writes (EAS runs prebuild per platform), worked out without writing any file.
+    const iosPrebuild = await getPrebuildConfigAsync(root, { platforms: ['ios'], bundleIdentifier: ios.bundleIdentifier });
+    expect(iosPrebuild.exp._internal?.autolinkedModules).not.toContain('expo-task-manager');
+    expect(iosPrebuild.exp._internal?.autolinkedModules).not.toContain('unimodules-app-loader');
+    const plist = (await compileModsAsync(iosPrebuild.exp, { projectRoot: root, platforms: ['ios'], introspect: true, assertMissingModProviders: false })).ios?.infoPlist;
+    expect(plist?.CFBundleLocalizations).toEqual(['en', 'es']); // the iOS steps did run
+    expect(plist?.UIBackgroundModes).toBeUndefined();
+    const androidPrebuild = await getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package });
+    expect(androidPrebuild.exp._internal?.autolinkedModules).toContain('expo-task-manager');
+  });
+  it('defines the task before Expo Router starts: the entry point imports it first', () => {
+    // A Done tapped with the app closed starts the JavaScript with no screen, and TaskManager drops a task it cannot find.
+    expect((JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { main?: string }).main).toBe('index.ts');
+    const imports = [...readFileSync(join(root, 'index.ts'), 'utf8').matchAll(/^import '([^']+)';$/gm)].map((m) => m[1]);
+    expect(imports).toEqual(['./src/reminders/backgroundTask', 'expo-router/entry']);
+  });
+});
+
 describe('Colours in app.json', () => {
   it('are the dark theme tokens: the launch grounds are its ground and the notification tint its accent', () => {
     // JSON cannot import src/ui/tokens.ts and the colour lint (TR-149) only reads code, so this keeps them in step.
