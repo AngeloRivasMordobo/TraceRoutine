@@ -8,6 +8,7 @@ What TR-78 asks for, what the code does about it, what has been measured and wha
 | --- | --- |
 | Cold start | Under 2 s on a mid-range Android (reference: a two-year-old Samsung Galaxy A) and under 1.5 s on a three-year-old iPhone |
 | Month grid | No dropped frames while scrolling and tapping cells with 10 activities × 31 days |
+| Month grid render | Under 50 ms for 7 activities × 31 days (TR-48) |
 | Download size | Under 40 MB on both stores |
 | Battery | No background work beyond rescheduling the daily reminders |
 | Build | Hermes on; optimised images and fonts; no charting library |
@@ -87,9 +88,13 @@ To check locally, run the same two commands (`dist/` is gitignored).
 | Month grid, 5 activities, Android | `adb shell dumpsys gfxinfo app.traceroutine reset`. Then scroll the grid, change months and tap cells for 10 s. Then `adb shell dumpsys gfxinfo app.traceroutine` and read "Janky frames" | 0 janky frames | | | | | |
 | Month grid, 10 activities, Android | The same, after importing a JSON backup that has 10 activities ("Import backup" › "Replace everything") | 0 janky frames | | | | | |
 | Month grid, 10 activities, iPhone | Instruments › Animation Hitches, same gestures | No hitches | | | | | |
+| Month grid render, 7 activities, Android (TR-48) | Import a JSON backup that has 7 activities and a year of logs ("Import backup" › "Replace everything"). Use a release build with the grid timer (see below). Tap 5 past cells, then change months 5 times with ‹ ›. Read the lines with `adb logcat -s ReactNativeJS`. Take the median of the taps and of the month changes | < 50 ms for each | | | | | |
+| Month grid render, 7 activities, iPhone (TR-48) | The same backup, build and gestures. Read the lines in Console.app, with the iPhone connected and Action › Include Info Messages on, searching for "grid ms" | < 50 ms for each | | | | | |
 | Download size, Google Play | Play Console › App bundle explorer › download size of the release | < 40 MB | | | | | |
 | Download size, App Store | App Store Connect › TestFlight › the build › App Store file sizes | < 40 MB | | | | | |
 | Background work | Android: `adb shell dumpsys alarm` and `adb shell dumpsys jobscheduler` list only the reminders. iPhone: Settings › Battery after a day with reminders on | Reminders only | | | | | |
+
+The grid timer for the TR-48 rows is temporary and never committed. In `MonthGrid` (`src/ui/month/MonthGrid.tsx`), add `const t0 = performance.now()` as its first line and `useLayoutEffect(() => console.log('grid ms', performance.now() - t0))` after its last hook, with `useLayoutEffect` imported from `react`. It runs from the start of the render, which builds the grid, to the moment React has committed the new cells. A release build needs these two calls: `console.time` prints nothing there, and React's Profiler reports only in a profiling build.
 
 ## Changes
 
