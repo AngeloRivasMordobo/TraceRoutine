@@ -1,16 +1,25 @@
 /**
- * The app's one toast (TR-132): shown for the canvas's 2.6 s, replaced by the next one, said once to a screen reader.
+ * The app's one toast (TR-132): shown for the canvas's 2.6 s, replaced by the next one, said once to a screen reader,
+ * on iOS once the screen it closes has gone.
  */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const rn = vi.hoisted(() => ({ said: [] as string[], fails: false }));
+/** What the screen reader was told, and how: at once, or queued behind what VoiceOver is reading. */
+const rn = vi.hoisted(() => ({ OS: 'android', said: [] as string[], queued: [] as boolean[], fails: false }));
 vi.mock('react-native', () => ({
+  Platform: { get OS() { return rn.OS; } },
   AccessibilityInfo: {
     announceForAccessibility: (message: string) => {
       if (rn.fails) throw new Error('No screen reader here');
       rn.said.push(message);
+      rn.queued.push(false);
+    },
+    announceForAccessibilityWithOptions: (message: string, options: { queue?: boolean }) => {
+      if (rn.fails) throw new Error('No screen reader here');
+      rn.said.push(message);
+      rn.queued.push(!!options.queue);
     },
   },
 }));
@@ -23,7 +32,9 @@ const load = async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  rn.OS = 'android';
   rn.said = [];
+  rn.queued = [];
   rn.fails = false;
 });
 afterEach(() => vi.useRealTimers());
@@ -74,10 +85,41 @@ describe('the toast', () => {
     expect(() => hideToast()).not.toThrow(); // nothing on screen
   });
   it('is still shown when there is no screen reader to tell', async () => {
-    const { currentToast, showToast } = await load();
+    const { ANNOUNCE_DELAY_MS, currentToast, showToast } = await load();
     rn.fails = true;
     expect(() => showToast('Activity created')).not.toThrow();
     expect(currentToast()).toBe('Activity created');
+    rn.OS = 'ios';
+    showToast('Changes saved');
+    expect(() => vi.advanceTimersByTime(ANNOUNCE_DELAY_MS)).not.toThrow();
+    expect(currentToast()).toBe('Changes saved');
+  });
+  it('is said on iOS once the screen it closes has gone, queued behind what VoiceOver reads there', async () => {
+    const { ANNOUNCE_DELAY_MS, currentToast, showToast } = await load();
+    rn.OS = 'ios';
+    expect(ANNOUNCE_DELAY_MS).toBe(750); // past the half second a sheet or the editor takes to close
+    showToast('Changes saved');
+    expect(currentToast()).toBe('Changes saved'); // drawn at once
+    vi.advanceTimersByTime(ANNOUNCE_DELAY_MS - 1);
+    expect(rn.said).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(rn.said).toEqual(['Changes saved']);
+    expect(rn.queued).toEqual([true]);
+  });
+  it('says only the last of two toasts shown before iOS said the first', async () => {
+    const { ANNOUNCE_DELAY_MS, showToast } = await load();
+    rn.OS = 'ios';
+    showToast('Due Thursday');
+    vi.advanceTimersByTime(300);
+    showToast('Off day on Friday');
+    vi.advanceTimersByTime(ANNOUNCE_DELAY_MS);
+    expect(rn.said).toEqual(['Off day on Friday']);
+  });
+  it('is said at once elsewhere, as before', async () => {
+    const { showToast } = await load();
+    showToast('Data deleted');
+    expect(rn.said).toEqual(['Data deleted']);
+    expect(rn.queued).toEqual([false]);
   });
   it('gives a screen the toast on screen, with a new id each time, even for the same words', async () => {
     const { showToast, useToast } = await load();

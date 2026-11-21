@@ -210,6 +210,7 @@ export const reactNativeStub = {
     isReduceMotionEnabled: async () => false,
     addEventListener: () => ({ remove: () => {} }),
     announceForAccessibility: () => {},
+    announceForAccessibilityWithOptions: () => {},
   },
   PanResponder: { create: () => ({ panHandlers: {} }) },
   KeyboardAvoidingView: host('div'),

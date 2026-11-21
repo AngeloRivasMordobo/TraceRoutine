@@ -8,10 +8,17 @@
  * region, or it would be read once per mounted tab. Screens call `showToast` rather than keeping a toast of their own.
  */
 import { useSyncExternalStore } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 /** How long a toast stays: the canvas's 2.6 s. */
 export const TOAST_MS = 2600;
+/**
+ * How long iOS waits before VoiceOver says a toast. A toast is often shown as its screen closes (the editor's Save,
+ * Delete all data's sheet); when the closing ends, about half a second later, VoiceOver reads the screen underneath
+ * and cuts off what it was saying, so the toast went unheard. It is said after that, queued behind what VoiceOver is
+ * reading. The toast is drawn at once all the same.
+ */
+export const ANNOUNCE_DELAY_MS = 750;
 
 export interface Toast {
   /** A new toast gets a new id, even with the same words. */
@@ -21,20 +28,36 @@ export interface Toast {
 
 let current: Toast | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let announcing: ReturnType<typeof setTimeout> | undefined;
 let lastId = 0;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
+
+/**
+ * Has the screen reader say `message`: on iOS once its screen has finished closing (`ANNOUNCE_DELAY_MS`), at once
+ * elsewhere. A toast that replaces one not yet said is the only one said.
+ */
+function announce(message: string): void {
+  clearTimeout(announcing);
+  announcing = undefined;
+  const say = () => {
+    try {
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
+      else AccessibilityInfo.announceForAccessibility(message);
+    } catch {
+      // No screen reader to tell (the web build, a test): the toast is still drawn.
+    }
+  };
+  if (Platform.OS === 'ios') announcing = setTimeout(say, ANNOUNCE_DELAY_MS);
+  else say();
+}
 
 /** Shows `message` for `ms`, in place of any toast on screen, and has the screen reader say it. */
 export function showToast(message: string, ms = TOAST_MS): void {
   clearTimeout(timer);
   current = { id: ++lastId, message };
   emit();
-  try {
-    AccessibilityInfo.announceForAccessibility(message);
-  } catch {
-    // No screen reader to tell (the web build, a test): the toast is still drawn.
-  }
+  announce(message);
   timer = setTimeout(hideToast, ms);
 }
 
