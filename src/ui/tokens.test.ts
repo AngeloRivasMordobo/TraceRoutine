@@ -42,13 +42,16 @@ describe.each([['dark', dark], ['light', light]] as const)('%s theme text contra
   it('keeps the text of an accent tag readable on its tint', () => {
     expect(contrast(th.accentTagText, th.accentTint)).toBeGreaterThanOrEqual(4.5);
   });
+  it("keeps Stats' trend line (the kicker colour) visible on the ground: 3:1, what WCAG asks of a graphic (TR-57)", () => {
+    expect(contrast(th.kicker, th.bg)).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe('dark theme, as the design draws it', () => {
   it('keeps the colours the screens used before they went through the theme', () => {
     expect(dark.accentTint).toBe(accentRamp[800]); // selected pill in Settings
     expect(dark.accentText).toBe(accentRamp[300]); // active tab, "+", percentages
-    expect(dark.kicker).toBe(accentRamp[400]);
+    expect(dark.kicker).toBe(accentRamp[400]); // the kicker and the trend line in Stats
     expect(dark.accentTagText).toBe(accentRamp[100]);
   });
 });

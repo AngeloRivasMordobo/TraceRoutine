@@ -1,7 +1,8 @@
 /**
  * Stand-ins for the React Native modules the screens import, so a screen can be rendered to static
  * markup in Node (react-dom/server) and a test can read what it shows and press what it offers.
- * Host components keep their children; native-only pieces (SVG) render nothing. Only for tests:
+ * Host components keep their children; of the native-only SVG, only a polyline draws (with its points and
+ * colours), inside an `svg` that keeps its children. Only for tests:
  * `vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub)`.
  */
 import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
@@ -214,4 +215,8 @@ export const reactNativeStub = {
 };
 
 const nothing = () => null;
-export const svgStub = { default: nothing, Svg: nothing, Circle: nothing, Defs: nothing, LinearGradient: nothing, Rect: nothing, Stop: nothing, Path: nothing, G: nothing, Polyline: nothing };
+/** An SVG keeps its children, so a test can read the lines of a chart. */
+const svg = ({ children }: Props) => createElement('svg', null, children);
+/** A polyline (Stats' trend, TR-57), with its points and colours written out. */
+const polyline = ({ points, fill, stroke }: { points?: string; fill?: string; stroke?: string }) => createElement('polyline', { points, fill, stroke });
+export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: nothing, LinearGradient: nothing, Rect: nothing, Stop: nothing, Path: nothing, G: nothing, Polyline: polyline };

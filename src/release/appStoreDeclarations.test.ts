@@ -736,14 +736,20 @@ const CHECKS: Record<Key, Check> = {
   trendAfterWeeks: {
     verify: same(() => {
       const days = firstDay((a) => weeklyTrend([a], STATS_TODAY, EVERY_DAY_DONE).enough);
-      const weeks = days === null ? null : weeklyTrend([dailySince(days)], STATS_TODAY, EVERY_DAY_DONE).points.filter((p) => p.pct !== null).length;
+      const weeks = days === null ? null : weeklyTrend([dailySince(days)], STATS_TODAY, EVERY_DAY_DONE).points.filter((p) => p.logged && p.pct !== null).length;
       const stringsWithAnotherNumber = LANGS.filter((l) => weeks === null || !statsString(l, 'tooEarlyTrend').toLowerCase().includes(numberWord(l, weeks)));
+      // "of logs": weeks that only had something due must not make it show, as they did in build 1.0.0 (1) (fallo 7).
+      const shownWithNoLogs = weeklyTrend([dailySince(21)], STATS_TODAY, NO_LOGS).enough;
+      const problems = {
+        ...(shownWithNoLogs ? { shownWithNoLogs } : {}),
+        ...(stringsWithAnotherNumber.length ? { stringsWithAnotherNumber: stringsWithAnotherNumber.map((l) => `stats.tooEarlyTrend (${l})`) } : {}),
+      };
       return {
-        now: stringsWithAnotherNumber.length ? { weeks, stringsWithAnotherNumber: stringsWithAnotherNumber.map((l) => `stats.tooEarlyTrend (${l})`) } : weeks,
-        evidence: 'weeklyTrend in src/stats/statsModel.ts run on a daily activity: how many weeks with a due day it takes for the trend to show (MIN_WEEKS_FOR_TREND), and stats.tooEarlyTrend in src/i18n/*.json, which says it in words',
+        now: Object.keys(problems).length ? { weeks, ...problems } : weeks,
+        evidence: 'weeklyTrend in src/stats/statsModel.ts run on a daily activity with every day done: how many weeks with a log it takes for the trend to show (MIN_WEEKS_FOR_TREND), and on one with no logs, where it must not show; stats.tooEarlyTrend in src/i18n/*.json says the number in words',
       };
     }),
-    asc: 'App Review Information → Notes (step 3: "after two weeks of logs") with the next version. The trend shows with no logs at all (fallo 7 of "Fallos conocidos").',
+    asc: 'App Review Information → Notes (step 3: "after two weeks of logs") with the next version. Build 1.0.0 (1) showed the trend with no logs at all, once two weeks had a due day (fallo 7, fixed in the code for 1.0.1: "Historial" of the record).',
     also: 'the LISTING.md review Notes and stats.tooEarlyTrend in src/i18n/*.json ("Two weeks of logs and the trend will appear.").',
   },
   frequencyTypes: {
@@ -1363,7 +1369,6 @@ function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Wh
     { fallo: 4, where: 'enDescription', phrase: "Stats shows the month's consistency and each activity's", holdsNow: perWeekFullAtMonthStart, check: 'consistency() of a 3-times-a-week activity done every week, over a month that starts on a Thursday, must be 100%' },
     { fallo: 5, where: 'enDescription', phrase: 'Pending first.', holdsNow: !todayListsDueToday || pendingFirstInDueToday, check: todayListsDueToday ? 'dueToday in src/engine/rules.ts keeps the order the activities were created in' : 'app/(tabs)/index.tsx no longer lists dueToday(…) as it comes: check the order and update this entry' },
     { fallo: 6, where: 'notes', phrase: `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`, holdsNow: shown.best <= d.patternsAfterScheduledDays && shown.worst <= d.patternsAfterScheduledDays, check: `weekdayPatternShownAfterDays: Stats names the best weekday after ${shown.best} due days and the day you miss most after ${shown.worst}` },
-    { fallo: 7, where: 'notes', phrase: `after ${NUMBER_WORDS[d.trendAfterWeeks] ?? d.trendAfterWeeks} weeks of logs`, holdsNow: !weeklyTrend([dailySince(21)], STATS_TODAY, NO_LOGS).enough, check: 'weeklyTrend shows the trend with no logs at all, once two weeks have a due day' },
   ];
 }
 

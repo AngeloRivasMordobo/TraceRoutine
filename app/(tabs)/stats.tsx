@@ -4,16 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from '@/src/stats/statsModel';
+import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { useTheme } from '@/src/ui/theme';
 import { accentRamp, activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
-
-const TREND_W = 312;
-const TREND_H = 72;
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -128,7 +125,7 @@ export default function StatsScreen() {
               {trend.enough ? (
                 <>
                   <View accessible accessibilityLabel={trendSummary(trend, lang)}>
-                    <TrendLine points={trend.points.map((p) => p.pct)} />
+                    <TrendLine points={trend.points} />
                   </View>
                   <View style={styles.axis}>
                     <Text style={[styles.axisText, { color: th.faint }]}>{t('stats.trendAgo')}</Text>
@@ -148,19 +145,19 @@ export default function StatsScreen() {
   );
 }
 
-/** The design draws the 12-week trend as a line over a soft area of the same accent. */
-function TrendLine({ points }: { points: (number | null)[] }) {
-  const vals = points.map((p) => p ?? 0);
-  if (vals.length < 2) return null;
-  // Inset so the round cap is never clipped; the band keeps the honest 0-100 domain.
-  const x = (i: number) => 6 + i * (300 / (vals.length - 1));
-  const y = (v: number) => 66 - (Math.max(0, Math.min(100, v)) / 100) * 58;
-  const xy = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  const area = [`6,70`, ...xy, `306,70`].join(' ');
+/**
+ * The design draws the 12-week trend as a line over a soft area of the same accent. The line takes the kicker's colour:
+ * accent-400 on the dark ground, as the canvas draws both, and accent-700 on the light one, where accent-400 read at
+ * 1.7:1 (TR-57).
+ */
+function TrendLine({ points }: { points: WeekPoint[] }) {
+  const th = useTheme();
+  const shape = trendPolylines(points);
+  if (!shape) return null;
   return (
-    <Svg width="100%" height={TREND_H} viewBox={`0 0 ${TREND_W} ${TREND_H}`} preserveAspectRatio="none">
-      <Polyline points={area} fill={rgba(accentRamp[500], 0.12)} stroke="none" />
-      <Polyline points={xy.join(' ')} fill="none" stroke={accentRamp[400]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+    <Svg width="100%" height={TREND_BOX.height} viewBox={`0 0 ${TREND_BOX.width} ${TREND_BOX.height}`} preserveAspectRatio="none">
+      <Polyline points={shape.area} fill={rgba(accentRamp[500], 0.12)} stroke="none" />
+      <Polyline points={shape.line} fill="none" stroke={th.kicker} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
     </Svg>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, type Activity, type Log, type LogLookup, type LogState } from '../engine';
-import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from './statsModel';
+import { addDays, NO_LOGS, type Activity, type Log, type LogLookup, type LogState } from '../engine';
+import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, trendPolylines, weekdayPattern, weeklyTrend } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -56,6 +56,53 @@ describe('stats model', () => {
     expect(t.last).toBe(100);
     expect(t.first).not.toBeNull();
     expect(t.bestWeek).not.toBeNull();
+  });
+});
+
+describe('the 12-week trend (TR-57)', () => {
+  // TODAY is a Thursday: its week starts on Monday 2026-08-24, the one before on 2026-08-17.
+  const a = daily('a', -20); // due every day since Friday 2026-08-07: four weeks with something due
+  it('shows after two weeks with a log, not after two weeks with something due', () => {
+    expect(weeklyTrend([a], TODAY, NO_LOGS).enough).toBe(false);
+    const thisWeekOnly = weeklyTrend([a], TODAY, logs((_, d) => (d >= '2026-08-24' && d <= TODAY ? 'done' : null)));
+    expect(thisWeekOnly.points.filter((p) => p.logged).map((p) => p.weekStart)).toEqual(['2026-08-24']);
+    expect(thisWeekOnly.enough).toBe(false);
+    // A skip is a log too.
+    expect(weeklyTrend([a], TODAY, logs((_, d) => (d === '2026-08-18' || d === '2026-08-25' ? 'skip' : null))).enough).toBe(true);
+  });
+  it('does not count a log outside the activity\'s dates, or a week with a log and nothing due', () => {
+    const late = daily('late', -2); // its start moved after days it had logged
+    expect(weeklyTrend([late], TODAY, logs((_, d) => (d < TODAY ? 'done' : null))).points.filter((p) => p.logged)).toHaveLength(1);
+    const perWeek: Activity = { ...daily('flex', -20), freq: { type: 'perWeek', times: 2 } };
+    // Skipped once in last week and once this week: this week has nothing due yet, so no number.
+    const skips = weeklyTrend([perWeek], TODAY, logs((_, d) => (d === '2026-08-18' || d === '2026-08-25' ? 'skip' : null)));
+    expect(skips.points.at(-1)).toMatchObject({ logged: true, pct: null });
+    expect(skips.enough).toBe(false);
+  });
+
+  const week = (pct: number | null) => ({ pct });
+  const xs = (line: string) => line.split(' ').map((p) => Number(p.split(',')[0]));
+  it('runs 12 full weeks from x 6 to 306, 0 % at y 66 and 100 % at y 8, over an area closed at y 70', () => {
+    const shape = trendPolylines(Array.from({ length: 12 }, (_, i) => week(i === 11 ? 100 : 0)));
+    expect(shape?.line.split(' ')).toHaveLength(12);
+    expect(shape?.line.startsWith('6.0,66.0 ')).toBe(true);
+    expect(shape?.line.endsWith(' 306.0,8.0')).toBe(true);
+    expect(shape?.area).toBe(`6.0,70 ${shape?.line} 306.0,70`);
+  });
+  it('leaves out the weeks with no number, each week keeping its own x', () => {
+    // Two weeks before the start, a week with nothing due in the middle, and this week with nothing due yet.
+    const shape = trendPolylines([null, null, 80, 90, null, 70, 60, 50, 60, 70, 80, null].map(week));
+    expect(xs(shape?.line ?? '')).toEqual([2, 3, 5, 6, 7, 8, 9, 10].map((i) => Number((6 + (i * 300) / 11).toFixed(1))));
+    // The area starts and ends under the first and last drawn weeks, not at the edges of the box.
+    expect(shape?.area.startsWith(`${(6 + 600 / 11).toFixed(1)},70 `)).toBe(true);
+    expect(shape?.area.endsWith(` ${(6 + 3000 / 11).toFixed(1)},70`)).toBe(true);
+    expect(shape?.line).not.toContain(',66.0'); // no week drawn as 0 %
+  });
+  it('draws nothing below two weeks with a number', () => {
+    expect(trendPolylines([])).toBeNull();
+    expect(trendPolylines(Array.from({ length: 12 }, () => week(null)))).toBeNull();
+    expect(trendPolylines([...Array.from({ length: 11 }, () => week(null)), week(100)])).toBeNull();
+    expect(trendPolylines([week(0), week(0)])?.line).toBe('6.0,66.0 306.0,66.0'); // two weeks at 0 % are a line
   });
 });
 

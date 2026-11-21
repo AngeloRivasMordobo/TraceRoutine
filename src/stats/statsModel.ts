@@ -2,7 +2,7 @@
  * Pure statistics (TR-55 … TR-57): month consistency, best month, weekday pattern, 12-week trend.
  * Every number comes from the engine's definition of expected/hit, so Stats and the grid always agree.
  */
-import { addDays, aggregate, consistency, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup } from '../engine';
+import { addDays, aggregate, consistency, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
@@ -29,11 +29,15 @@ export function monthStats(activities: Activity[], y: number, m: number, today: 
 
 /** Every day in the window up to today that carries a done or minimum log. */
 function doneDays(activity: Activity, first: DateKey, last: DateKey, today: DateKey, L: LogLookup): number {
-  // Same window `consistency` counts over: inside the activity's own dates, never past today.
+  return daysWith(activity, first, last, today, L, isHit);
+}
+
+/** The days of [first, last] whose log `counts`, in the window `consistency` counts over: the activity's own dates, never past today. */
+function daysWith(activity: Activity, first: DateKey, last: DateKey, today: DateKey, L: LogLookup, counts: (state: LogState | null) => boolean): number {
   const from = isBefore(first, activity.start) ? activity.start : first;
   const to = activity.end && isBefore(activity.end, last) ? activity.end : last;
   let n = 0;
-  for (let d = from; !isBefore(to, d) && !isBefore(today, d); d = addDays(d, 1)) if (isHit(L(activity.id, d))) n++;
+  for (let d = from; !isBefore(to, d) && !isBefore(today, d); d = addDays(d, 1)) if (counts(L(activity.id, d))) n++;
   return n;
 }
 
@@ -82,21 +86,51 @@ export function weekdayPattern(activities: Activity[], today: DateKey, L: LogLoo
   return { perDay, best: enough && ranked.length ? ranked[0].i : null, worst: enough && ranked.length > 1 ? ranked[ranked.length - 1].i : null, enough, dueDays };
 }
 
-export interface WeekPoint { weekStart: DateKey; pct: number | null; partial: boolean; expected: number }
+export interface WeekPoint {
+  weekStart: DateKey;
+  pct: number | null;
+  partial: boolean;
+  expected: number;
+  /** Some activity in scope has a log this week (done, the minimum or a skip), inside its own dates and up to today. */
+  logged: boolean;
+}
 
-/** Overall consistency per week for the last `weeks` weeks (oldest first); the current week is marked partial. */
+/**
+ * Overall consistency per week for the last `weeks` weeks (oldest first); the current week is marked partial.
+ * The trend shows once `MIN_WEEKS_FOR_TREND` weeks have a log and a number, as "Two weeks of logs and the trend will
+ * appear" says: weeks that only had something due (missed, or before anything was logged) do not make it show (TR-57).
+ */
 export function weeklyTrend(activities: Activity[], today: DateKey, L: LogLookup, weeks = 12): { points: WeekPoint[]; enough: boolean; first: number | null; last: number | null; bestWeek: DateKey | null } {
   const thisMonday = startOfWeek(today);
   const points: WeekPoint[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
     const w = addDays(thisMonday, -7 * i);
     const c = aggregate(activities.map((a) => consistency(a, w, addDays(w, 6), today, L)));
-    points.push({ weekStart: w, pct: c.pct, partial: i === 0, expected: c.expected });
+    const logged = activities.some((a) => daysWith(a, w, addDays(w, 6), today, L, (state) => state !== null) > 0);
+    points.push({ weekStart: w, pct: c.pct, partial: i === 0, expected: c.expected, logged });
   }
   const withData = points.filter((p) => p.pct !== null);
-  const enough = withData.length >= MIN_WEEKS_FOR_TREND;
+  const enough = withData.filter((p) => p.logged).length >= MIN_WEEKS_FOR_TREND;
   const best = withData.reduce<WeekPoint | null>((acc, p) => (!acc || (p.pct ?? 0) > (acc.pct ?? 0) ? p : acc), null);
   return { points, enough, first: withData[0]?.pct ?? null, last: withData[withData.length - 1]?.pct ?? null, bestWeek: best?.weekStart ?? null };
+}
+
+/** The canvas's trend box: a 312 × 72 view box, 0 % at y 66 and 100 % at y 8, the area closed at y 70. */
+export const TREND_BOX = { width: 312, height: 72 } as const;
+
+/**
+ * The trend's line and the area under it, as SVG points on `TREND_BOX` (TR-57). The weeks run from x 6 to 306, inset
+ * so the round caps are never clipped, and the band keeps the honest 0–100 domain. Only weeks with a number are
+ * drawn, each at its own week's x: a week with nothing due used to be drawn as 0 %. Null below two such weeks, since
+ * one point is no line.
+ */
+export function trendPolylines(points: readonly { pct: number | null }[]): { line: string; area: string } | null {
+  const x = (i: number) => (points.length > 1 ? 6 + i * (300 / (points.length - 1)) : 6).toFixed(1);
+  const y = (pct: number) => (66 - (Math.max(0, Math.min(100, pct)) / 100) * 58).toFixed(1);
+  const drawn = points.flatMap((p, i) => (p.pct === null ? [] : [{ x: x(i), y: y(p.pct) }]));
+  if (drawn.length < 2) return null;
+  const line = drawn.map((p) => `${p.x},${p.y}`).join(' ');
+  return { line, area: `${drawn[0].x},70 ${line} ${drawn[drawn.length - 1].x},70` };
 }
 
 /**

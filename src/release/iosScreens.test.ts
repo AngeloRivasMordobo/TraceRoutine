@@ -20,7 +20,7 @@ import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, dark, light, mix, neutral, space } from '../ui/tokens';
+import { accentRamp, dark, light, mix, neutral, rgba, space } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -961,5 +961,15 @@ describe('Stats', () => {
     expect(week.text).not.toContain(t('stats.tooEarly', undefined, 'en'));
     expect(week.html).toMatch(/aria-label="(\d+)%"[^>]*>\1%<\/span>/);
     expect(week.text).toContain('Walk');
+  });
+  it('draws the trend over the soft accent area, its line in the kicker colour of each theme (TR-57)', () => {
+    daily('Walk', 21);
+    for (let i = 0; i <= 21; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const { html } = render(Stats, 'ios', 'en', mode);
+      const lines = [...html.matchAll(/<polyline points="[^"]+" fill="([^"]+)" stroke="([^"]+)"/g)].map((m) => [m[1], m[2]]);
+      expect(lines, mode).toEqual([[rgba(accentRamp[500], 0.12), 'none'], ['none', th.kicker]]);
+    }
+    expect(dark.kicker).toBe(accentRamp[400]); // the canvas's line, unchanged in the dark theme
   });
 });

@@ -79,7 +79,7 @@ export interface Theme {
   accentLine: string;
   /** Accent-coloured text on the ground: a deep ramp step, never the base accent (Nocturne readme). */
   accentText: string;
-  /** The screen kicker above each title: accent-400 on the dark ground, as the canvas draws it. */
+  /** The screen kicker above each title, and the line of Stats' trend: accent-400 on the dark ground, as the canvas draws both. */
   kicker: string;
   /** Text on an accent-toned tag, which sits on `accentTint`. */
   accentTagText: string;
