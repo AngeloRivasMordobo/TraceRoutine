@@ -58,6 +58,15 @@ export async function createSqlitePersister(): Promise<Persister> {
   const activities = new ActivityRepository(driver);
   const logs = new LogRepository(driver);
   const settings = new SettingsRepository(driver);
+  // One write at a time on the app's one connection (TR-66). A statement sent while an import's transaction is open
+  // runs inside it, so a tick or a delete made during a failed import was rolled back with it, while the screen
+  // still showed it. A write now waits until the one before it has finished: committed or rolled back.
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(write: () => Promise<T>): Promise<T> => {
+    const done = queue.then(() => write());
+    queue = done.catch(() => {});
+    return done;
+  };
   return {
     async load() {
       const rows = await driver.all<{ key: string; value: string }>('SELECT key, value FROM settings');
@@ -67,12 +76,12 @@ export async function createSqlitePersister(): Promise<Persister> {
         settings: Object.fromEntries(rows.map((r) => [r.key, r.value])),
       };
     },
-    saveActivity: (a) => activities.save(a),
-    deleteActivity: (id) => activities.delete(id),
-    setLog: (activityId, date, state, extra) => logs.set(activityId, date, state, extra),
-    setSetting: (key, value) => settings.set(key, value),
-    clearAll: () => settings.clearAll(),
-    importAll: (w) => writeImport(driver, w),
+    saveActivity: (a) => inTurn(() => activities.save(a)),
+    deleteActivity: (id) => inTurn(() => activities.delete(id)),
+    setLog: (activityId, date, state, extra) => inTurn(() => logs.set(activityId, date, state, extra)),
+    setSetting: (key, value) => inTurn(() => settings.set(key, value)),
+    clearAll: () => inTurn(() => settings.clearAll()),
+    importAll: (w) => inTurn(() => writeImport(driver, w)),
   };
 }
 
