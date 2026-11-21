@@ -73,7 +73,8 @@ export function openSystemSettings(): Promise<void> {
 }
 
 /**
- * The tap that launched the app, read once. It reached the native side before the listener existed: on iOS that is
+ * The tap that launched the app, read once: on iOS as soon as this file runs (below), on Android when the app
+ * configures its notifications. It reached the native side before the listener existed: on iOS that is
  * also a Done or Minimum tapped with the app closed, which iOS launches the app in the background for. On Android
  * the buttons always reach the background task or the listener, and the native side hands its old responses to every
  * new start of the JavaScript (the background task's included), so only a tap on the body is read from there.
@@ -87,6 +88,26 @@ function launchResponse(): ReminderResponse | null {
   } catch {
     return null; // a native build without it: the listener still gets every tap made while the app runs
   }
+}
+
+/**
+ * Taps heard before the app has loaded its data, which `configureNotifications` hands to `handleResponse` (TR-151).
+ * On iOS the listener starts, and the tap that launched the app is read, as soon as this file runs (the entry point,
+ * index.ts, loads it first). iOS keeps only the latest tap for `getLastNotificationResponse` and tells only the
+ * listeners there are at that moment, so a second tap while the data was loading used to take the first one's place,
+ * and the first was lost. Android is left as it was: its buttons reach the background task with the app closed, and
+ * its native side hands its old taps to every new start of the JavaScript.
+ */
+const early: ReminderResponse[] = [];
+let respond: ((r: ReminderResponse) => void) | null = null;
+if (Platform.OS === 'ios') {
+  Notifications.addNotificationResponseReceivedListener((response) => {
+    const r = fromListener(response);
+    if (respond) respond(r);
+    else early.push(r);
+  });
+  const launch = launchResponse();
+  if (launch) early.push(launch);
 }
 
 /**
@@ -113,9 +134,9 @@ export async function configureNotifications(): Promise<void> {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
   });
-  Notifications.addNotificationResponseReceivedListener((response) => void handleResponse(fromListener(response)));
-  const launch = launchResponse();
-  const handlingLaunch = launch ? handleResponse(launch) : Promise.resolve();
+  if (Platform.OS === 'ios') respond = (r) => void handleResponse(r);
+  else Notifications.addNotificationResponseReceivedListener((response) => void handleResponse(fromListener(response)));
+  const handlingLaunch = Promise.all([...early.splice(0), Platform.OS === 'ios' ? null : launchResponse()].map((r) => handleResponse(r)));
   let lang = appStore.getState().lang;
   appStore.subscribe(() => {
     if (appStore.getState().lang === lang) return;

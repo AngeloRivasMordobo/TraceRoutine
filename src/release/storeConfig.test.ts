@@ -93,11 +93,12 @@ describe('Reminder buttons with the app closed (TR-151)', () => {
     const androidPrebuild = await getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package });
     expect(androidPrebuild.exp._internal?.autolinkedModules).toContain('expo-task-manager');
   });
-  it('defines the task before Expo Router starts: the entry point imports it first', () => {
+  it('defines the task, and starts the reminders service, before Expo Router starts: the entry point imports them first', () => {
     // A Done tapped with the app closed starts the JavaScript with no screen, and TaskManager drops a task it cannot find.
+    // On iOS the service listens for taps from the moment it loads; Expo Router would load it only to build its routes.
     expect((JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { main?: string }).main).toBe('index.ts');
     const imports = [...readFileSync(join(root, 'index.ts'), 'utf8').matchAll(/^import '([^']+)';$/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['./src/reminders/backgroundTask', 'expo-router/entry']);
+    expect(imports).toEqual(['./src/reminders/backgroundTask', './src/reminders/service', 'expo-router/entry']);
   });
 });
 

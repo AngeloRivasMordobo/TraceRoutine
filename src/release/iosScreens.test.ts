@@ -78,9 +78,13 @@ vi.mock('@react-native-community/datetimepicker', () => ({
 }));
 vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => null }));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
-// been asked yet, and saying yes to its alert grants the permission.
+// been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
+// moment it loads; no reminder has been tapped.
 const notifications = vi.hoisted(() => ({ granted: false, asked: 0 }));
 vi.mock('expo-notifications', () => ({
+  addNotificationResponseReceivedListener: () => ({ remove: () => {} }),
+  getLastNotificationResponse: () => null,
+  clearLastNotificationResponse: () => {},
   getPermissionsAsync: async () => ({ granted: notifications.granted, canAskAgain: true }),
   requestPermissionsAsync: async () => { notifications.asked += 1; notifications.granted = true; return { granted: true, canAskAgain: true }; },
   IosAuthorizationStatus: { PROVISIONAL: 3 },

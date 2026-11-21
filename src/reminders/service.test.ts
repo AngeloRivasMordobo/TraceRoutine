@@ -323,6 +323,43 @@ describe('configureNotifications', () => {
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
     expect(analytics.events.filter((e) => e.startsWith('complete'))).toHaveLength(1);
   });
+  describe('on iOS, taps that come before the data has loaded (TR-151)', () => {
+    // iOS keeps one tap for getLastNotificationResponse, the latest, and tells only the listeners there are at
+    // that moment: Gym's Done launched the app, and a second tap reaches the app while it is still loading its data.
+    const read = (action: string) => tap(action, `act:read:${DAY}`, { activityId: 'read', date: DAY });
+    async function launchThen(second: ReturnType<typeof tap>) {
+      disk.activities = [gym, { ...gym, id: 'read', name: 'Read', reminder: '09:30' }];
+      native.launch = tap('done');
+      const app = await start('ios', { loaded: false });
+      native.launch = second;
+      native.listeners.forEach((listener) => listener(second));
+      expect(disk.writes).toEqual([]); // nothing is logged before the data has loaded
+      await app.ensureStore(false, 'ios');
+      await app.configureNotifications();
+      return app;
+    }
+    it('logs a Done tapped then, as well as the one that launched the app', async () => {
+      const app = await launchThen(read('done'));
+      expect(disk.writes.sort()).toEqual([`gym|${DAY}|done`, `read|${DAY}|done`]);
+      expect(analytics.events.filter((e) => e.startsWith('complete'))).toHaveLength(2);
+      // The listener can get the same tap again: still one log each.
+      native.listeners.forEach((listener) => listener(read('done')));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(app.logLookup(app.appStore.getState().logs)('read', DAY)).toBe('done');
+      expect(disk.writes).toHaveLength(2);
+    });
+    it('keeps the Done that launched the app when a tap on another reminder then opens it', async () => {
+      const app = await launchThen(read(DEFAULT));
+      expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+      expect(app.takeOpenRequest()).toEqual({ focus: 'read' });
+    });
+  });
+  it('on Android, listens only once configured: its native side hands old taps to every new start', async () => {
+    native.launch = tap('done');
+    await start('android', { loaded: false });
+    expect(native.listeners).toEqual([]);
+    expect(native.cleared).toBe(0);
+  });
   it('on Android, leaves a Done read at launch alone: the task or the listener had it', async () => {
     native.launch = tap('done');
     const app = await start('android');
