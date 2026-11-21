@@ -796,6 +796,19 @@ describe('A skipped row on Today', () => {
     expect(render(Today, 'ios', 'en').text).toContain('Walk skipped the next one is tomorrow · tap the circle to undo');
     expect(render(Today, 'android', 'es').text).toContain('Walk omitida el siguiente es mañana · toca el círculo para deshacer');
   });
+  it('lets that line wrap as far as the text size needs, so how to undo is never cut off (TR-128, TR-75)', () => {
+    // At 130 % on a 360-point phone the "times a week" line takes three lines, and a cap of two cut off "undo".
+    // A row that is not skipped keeps its two lines.
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('yoga', today), name: 'Yoga', freq: { type: 'daily' } });
+    for (const lang of LANGS) {
+      const { html } = render(Today, 'android', lang);
+      const skipped = t('today.skippedNext', { when: formatRelativeDay(addDays(today, 1), today, lang) }, lang);
+      expect(html).toContain(`<span data-color="${dark.subtle}">${skipped}</span>`);
+      expect(html).toContain(`<span data-number-of-lines="2" data-color="${dark.subtle}">${freqLabel({ type: 'daily' }, lang)}</span>`);
+    }
+    appStore.deleteActivity('yoga');
+  });
 });
 
 describe('A skipped cycle that waits until you do it', () => {

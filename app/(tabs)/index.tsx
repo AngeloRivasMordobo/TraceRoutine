@@ -298,7 +298,9 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
                 </View>
               )}
             </View>
-            <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={2}>
+            {/* A skipped row's line ends with how to undo, so it wraps as far as the text size needs: at 130 % on a
+                360-point phone it takes three lines, and a cap of two cut "undo" off (TR-128, TR-75). */}
+            <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={st === 'skip' ? undefined : 2}>
               {st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st)}
             </Text>
           </Pressable>
