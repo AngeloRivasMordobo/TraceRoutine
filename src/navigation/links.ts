@@ -26,6 +26,18 @@ export function resolveSystemPath(url: string): string {
   return Object.prototype.hasOwnProperty.call(ALIASES, name) ? ALIASES[name] + m[2] : url;
 }
 
+/**
+ * The id of an editor route, for the root Stack (`dangerouslySingular` in app/_layout.tsx): a new activity's editor
+ * has one, an edit none. traceroutine://new while an activity is being edited opens a new activity's editor over it,
+ * and closing that one goes back to the edit as it was. Without the id the link landed on the edit itself and swapped
+ * its params for the link's (TR-144). A new activity's editor already open, the "+"'s or the first activity's, stays
+ * the only one. An edit keeps no id, as before: a route found by its id under another screen is moved up to the top,
+ * which expo-router warns can freeze the native stack.
+ */
+export function editorScreenId(_screen: string, params: Readonly<Record<string, string | string[] | undefined>>): string | undefined {
+  return typeof params.id === 'string' && params.id !== '' ? undefined : 'new';
+}
+
 /** The four tabs of the bottom bar, by route name. The "+" between them opens the editor; it is no tab to reopen on. */
 export const TABS = ['index', 'month', 'stats', 'settings'] as const;
 export type TabKey = (typeof TABS)[number];

@@ -1,10 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CommonActions, StackActions, StackRouter, type ParamListBase, type RouterConfigOptions, type StackNavigationState } from 'expo-router/build/react-navigation/routers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../../app/+native-intent';
 import { requestToday, takeOpenRequest } from '../reminders/openRequest';
-import { ALIASES, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
+import { ALIASES, editorScreenId, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -64,6 +65,56 @@ describe('app/+native-intent', () => {
     expect(tabToRestore('stats')).toBe('stats');
     redirectSystemPath({ path: 'traceroutine://today', initial: true });
     expect(tabToRestore('stats')).toBeNull();
+  });
+});
+
+describe('traceroutine://new while the editor is open (TR-144)', () => {
+  // The root Stack of app/_layout.tsx. expo-router turns a screen's `dangerouslySingular` into its getId
+  // (build/useScreens.js), and its own copy of this router (build/layouts/StackClient.js, which does not load in Node)
+  // finds a route by that id the same way. The link reaches the Stack as this navigate, its query as the params.
+  type Stack = StackNavigationState<ParamListBase>;
+  const routeNames = ['onboarding', '(tabs)', 'first-activity', 'editor'];
+  const router = StackRouter({});
+  const ids: RouterConfigOptions['routeGetIdList'] = { editor: (o) => editorScreenId('editor', o.params || {}) };
+  const stack = (...routes: { key: string; name: string; params?: Record<string, string> }[]): Stack =>
+    ({ stale: false, type: 'stack', key: 'root', index: routes.length - 1, routeNames, routes, preloadedRoutes: [] });
+  const tabs = { key: 'tabs', name: '(tabs)' };
+  const editor = (params?: Record<string, string>) => ({ key: 'editor', name: 'editor', params });
+  const link = (state: Stack, query?: Record<string, string>, routeGetIdList = ids) =>
+    router.getStateForAction(state, CommonActions.navigate({ name: 'editor', params: query, path: '/editor' }), { routeNames, routeParamList: {}, routeGetIdList }) as Stack;
+  /** Each route's key and params; a route the link added shows as 'added'. */
+  const shown = (state: Stack) => state.routes.map((r) => ({ key: r.key.startsWith('editor-') ? 'added' : r.key, params: r.params }));
+
+  it("opens a new activity's editor over an edit, and leaves the edit under it as it was", () => {
+    const walk = stack(tabs, editor({ id: 'walk' }));
+    // With no editor ids, the link took the edit over and dropped its id.
+    expect(shown(link(walk, undefined, {}))).toEqual([{ key: 'tabs', params: undefined }, { key: 'editor', params: undefined }]);
+    const next = link(walk);
+    expect(shown(next)).toEqual([{ key: 'tabs', params: undefined }, { key: 'editor', params: { id: 'walk' } }, { key: 'added', params: undefined }]);
+    expect(next.index).toBe(2);
+    expect(shown(link(walk, { name: 'Read' }))[2]).toEqual({ key: 'added', params: { name: 'Read' } }); // traceroutine://new?name=Read
+  });
+  it('opens that new editor once, however many links follow', () => {
+    const once = link(stack(tabs, editor({ id: 'walk' })));
+    expect(link(once).routes.map((r) => r.key)).toEqual(once.routes.map((r) => r.key));
+  });
+  it("keeps a new activity's editor, the \"+\"'s or the first activity's, as the only one", () => {
+    expect(shown(link(stack(tabs, editor()), { name: 'Read' }))).toEqual([{ key: 'tabs', params: undefined }, { key: 'editor', params: { name: 'Read' } }]);
+    // The first activity's editor can be the only route; the screen keeps the params it opened with (app/editor.tsx).
+    expect(link(stack(editor({ first: '1', preset: 'daily', name: 'Read' }))).routes.map((r) => r.key)).toEqual(['editor']);
+  });
+  it("gives a new activity's editor its id, and an edit none, whatever the activity's id", () => {
+    for (const id of ['walk', 'new']) expect(editorScreenId('editor', { id }), id).toBeUndefined();
+    for (const params of [{}, { id: '' }, { id: ['a', 'b'] }, { first: '1', name: 'Read' }]) expect(editorScreenId('editor', params), JSON.stringify(params)).toBe('new');
+  });
+  it('never moves an edit up from under another screen: expo-router warns that can freeze the native stack', () => {
+    // A copy of the tabs over Walk's editor, and Walk opened again from it: a second editor, Walk's first one left where it is.
+    const below = stack(tabs, editor({ id: 'walk' }), { key: 'tabs2', name: '(tabs)' });
+    const next = router.getStateForAction(below, StackActions.push('editor', { id: 'walk' }), { routeNames, routeParamList: {}, routeGetIdList: ids }) as Stack;
+    expect(shown(next).map((r) => r.key)).toEqual(['tabs', 'editor', 'tabs2', 'added']);
+  });
+  it('is how the root Stack tells its editors apart', () => {
+    expect(readFileSync(join(root, 'app/_layout.tsx'), 'utf8')).toMatch(/<Stack\.Screen name="editor" dangerouslySingular=\{editorScreenId\}/);
   });
 });
 

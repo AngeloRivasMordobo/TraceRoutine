@@ -9,6 +9,7 @@ import 'react-native-reanimated';
 import { initPostHog } from '@/src/analytics/posthog';
 import { initSentry, wrapRoot } from '@/src/analytics/sentry';
 import { watchStoreForAnalytics } from '@/src/analytics/watch';
+import { editorScreenId } from '@/src/navigation/links';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
 import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
@@ -87,7 +88,8 @@ function RootStack() {
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="first-activity" />
-          <Stack.Screen name="editor" options={{ presentation: 'modal' }} />
+          {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
+          <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
         </Stack.Protected>
       </Stack>
     </>

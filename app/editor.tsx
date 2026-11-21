@@ -64,9 +64,10 @@ const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[3] / 2, rig
 /** Activity editor (TR-31 … TR-38). Everything the preview shows comes from the engine. */
 export default function EditorScreen() {
   const params = useLocalSearchParams<{ id?: string; first?: string; preset?: string; icon?: string; color?: string; name?: string; end?: string }>();
-  // traceroutine://new while the editor is open comes to this same screen: expo-router keeps it and swaps its params
-  // for the link's (none). The editor stays what it opened as, so an edit never turns into a create that would take
-  // the edited activity's id, and its history with it (TR-144).
+  // traceroutine://new while a new activity's editor is open (the "+"'s or the first activity's) comes to this same
+  // screen: expo-router keeps it and swaps its params for the link's. The editor stays what it opened as, so the first
+  // activity's still leads to Month. Over an edit the link opens a new editor on top (editorScreenId); one that did
+  // reach an edit would still leave it an edit, never a create that takes the edited activity's id and history (TR-144).
   const [opened] = useState(params);
   const { id, first: firstParam, preset: presetParam, icon, color: colorParam, name: nameParam, end: endParam } = opened;
   const existing = useActivity(id);

@@ -545,9 +545,9 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
 });
 
 describe('A link that comes while the editor is open (TR-144)', () => {
-  // traceroutine://new over an open editor reaches this same screen, which expo-router keeps with the link's params:
-  // none. The editor stays the one it opened as, so an edit never becomes a create that takes the edited activity's
-  // id, and its history with it.
+  // traceroutine://new over a new activity's editor reaches this same screen, which expo-router keeps with the link's
+  // params. Over an edit the link opens a new editor on top instead (src/navigation/links.test.ts); one that did reach
+  // the edit would still leave it an edit, never a create that takes the edited activity's id, and its history with it.
   const events: string[] = [];
   beforeAll(() => setAnalyticsSink({ track: (event) => { events.push(event); } }));
   afterAll(() => setAnalyticsSink({ track: () => {} }));
