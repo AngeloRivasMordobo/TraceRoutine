@@ -22,6 +22,9 @@ const device = vi.hoisted(() => ({
   failNextLoad: false,
   /** Whether the next import fails, as SQLite fails one it refuses: nothing of it written. */
   failNextImport: false,
+  /** The settings the last import wrote in its one transaction, and the key of each setting written on its own. */
+  imported: undefined as Record<string, string> | undefined,
+  settingWrites: [] as string[],
 }));
 
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
@@ -40,13 +43,14 @@ vi.mock('../data/persistence', () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
-    setSetting: async (key, value) => { device.saved[key] = value; },
+    setSetting: async (key, value) => { device.settingWrites.push(key); device.saved[key] = value; },
     clearAll: async () => { device.saved = {}; },
     importAll: async ({ wipe, settings }) => {
       if (device.failNextImport) {
         device.failNextImport = false;
         throw new Error('NOT NULL constraint failed: activities.icon');
       }
+      device.imported = { ...settings };
       if (wipe) device.saved = {};
       Object.assign(device.saved, settings);
     },
@@ -184,12 +188,20 @@ describe('a backup import the database refuses (TR-66)', () => {
       expect(appStore.getState().morningSummary).toBe(false);
     });
   }
-  it('writes the language with what it keeps after a Replace, in the same write', async () => {
-    device.tags = ['es-MX'];
-    await bootstrapStore(false);
-    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
-    expect(device.saved).toMatchObject({ lang: 'es', onboarded: '1', seeded: '1' });
-  });
+  // A Replace's wipe and what it keeps, the language included (on iOS with the device language it was saved against),
+  // go in the import's one write, never in a write of their own.
+  for (const os of ['android', 'ios'] as const) {
+    it(`writes the language with what it keeps after a Replace, in the same write (${os})`, async () => {
+      device.tags = ['es-MX'];
+      await bootstrapStore(false, os);
+      device.imported = undefined;
+      device.settingWrites = [];
+      await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+      expect(device.settingWrites).toEqual([]); // nothing written outside the import's transaction
+      expect(device.imported).toMatchObject({ lang: 'es', ...(os === 'ios' ? { deviceLang: 'es' } : {}), onboarded: '1', seeded: '1' });
+      expect(device.saved).toMatchObject({ lang: 'es', onboarded: '1', seeded: '1' });
+    });
+  }
 });
 
 describe('the tab the app reopens on (TR-146)', () => {
