@@ -5,7 +5,7 @@
  * are replaced: the store, the planner and the texts are the app's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Activity, LogState } from '../engine';
+import { addDays, type Activity, type LogState } from '../engine';
 import type { Persister } from '../data/persistence';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -358,6 +358,12 @@ describe('the morning summary (TR-153)', () => {
 });
 
 describe('rescheduleReminders', () => {
+  it('leaves each planned notification scheduled once after ten reschedules in a row (TR-59)', async () => {
+    const app = await start('android');
+    for (let i = 0; i < 10; i++) await app.rescheduleReminders();
+    // Gym every day at 09:00, from today (07:00) for the planner's 14 days.
+    expect(native.scheduled).toEqual(Array.from({ length: 14 }, (_, i) => `act:gym:${addDays(DAY, i)}`));
+  });
   it('shares one plan among the calls made before it starts', async () => {
     const app = await start('ios');
     const calls = [app.rescheduleReminders(), app.rescheduleReminders(), app.rescheduleReminders()];
