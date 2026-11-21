@@ -2,8 +2,8 @@
  * Pure editor logic (TR-31 … TR-38): drafts, validation, anchor examples,
  * duration shortcuts and the preview summary. No React here so it is testable.
  */
-import { addDays, cycleLetters, cycleStep, daysBetween, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type LogLookup } from '../../engine';
-import { defaultRule, validateRule } from '../../engine/presets';
+import { addDays, cycleLetters, cycleStep, daysBetween, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type FrequencyType, type LogLookup } from '../../engine';
+import { DEFAULT_CYCLE_STEPS, defaultRule, validateRule } from '../../engine/presets';
 
 /** `endDate`: the end is not a real date (2026-02-30); `end`: it is one, but before the start. */
 export type DraftError = 'name' | 'days' | 'cycle' | 'end' | 'endDate' | 'start' | 'unit' | 'time' | 'everyN' | 'perWeek';
@@ -145,6 +145,25 @@ export function previewSummary(a: Activity, y: number, m: number, today: DateKey
   }
   const dueToday = !flexible && isDue(a, today, PL);
   return { count, dueToday, next: flexible ? null : nextDue(a, today, PL), flexible, dueDays, flexDays, letters };
+}
+
+/** The English steps every rule starts with (`defaultRule`), as stored: SQLite gives `rest: false` back for a step that is not a rest. */
+function hasDefaultSteps(rule: FrequencyRule): boolean {
+  const steps = rule.steps;
+  if (!steps) return true;
+  return steps.length === DEFAULT_CYCLE_STEPS.length && steps.every((s, i) => s.label === DEFAULT_CYCLE_STEPS[i].label && !!s.rest === !!DEFAULT_CYCLE_STEPS[i].rest);
+}
+
+/**
+ * The rule with another frequency type. Every other parameter stays, so going back loses nothing. A rule that turns
+ * into a cycle while it still has the default steps takes `steps`, the ones in the app's language: the defaults are
+ * English, so with the app in Spanish "Ciclo" showed Push · Pull · Legs · Rest (fallo 2 of the App Store record,
+ * TR-33). Steps someone wrote are kept as they are.
+ */
+export function withType(rule: FrequencyRule, type: FrequencyType, steps: CycleStep[]): FrequencyRule {
+  if (rule.type === type) return rule;
+  if (type === 'cycle' && hasDefaultSteps(rule)) return { ...rule, type, steps: steps.map((s) => ({ ...s })) };
+  return { ...rule, type };
 }
 
 export function addCycleStep(rule: FrequencyRule, label: string, rest = false): FrequencyRule {

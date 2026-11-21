@@ -22,6 +22,8 @@ type Props = {
   placeholder?: string;
   /** How many characters a text field takes. */
   maxLength?: number;
+  /** A scroll view that scrolls sideways. */
+  horizontal?: boolean;
   style?: unknown;
 };
 
@@ -54,7 +56,7 @@ function textOf(node: ReactNode): string {
 }
 
 const host = (tag: string) =>
-  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, style }: Props) {
+  function Host({ children, accessibilityLabel, value, keyboardShouldPersistTaps, keyboardDismissMode, keyboardType, autoCorrect, placeholder, maxLength, horizontal, style }: Props) {
     return createElement(
       tag,
       {
@@ -66,6 +68,7 @@ const host = (tag: string) =>
         'data-auto-correct': attr(autoCorrect),
         'data-placeholder': attr(placeholder),
         'data-max-length': attr(maxLength),
+        'data-horizontal': attr(horizontal),
         ...colours(style),
       },
       children,

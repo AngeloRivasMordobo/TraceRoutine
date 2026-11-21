@@ -152,6 +152,13 @@ describe('Editor on iOS', () => {
   it('keeps "never a paid feature" on Android', () => {
     expect(render(Editor, 'android', 'en').text).toContain(t('freq.neverPaid', undefined, 'en'));
   });
+  for (const os of ['ios', 'android'] as const) {
+    it(`wraps the presets onto more lines, as the canvas does, instead of a row that scrolls sideways (TR-33, ${os})`, () => {
+      const { html, text } = render(Editor, os, 'es');
+      expect(text).toContain(['daily', 'everyOtherDay', 'mwf', 'threePerWeek', 'everyN', 'weekends', 'pushPullLegs'].map((p) => t(`presets.${p}`, undefined, 'es')).join(' '));
+      expect(html).not.toContain('data-horizontal');
+    });
+  }
 });
 
 describe('Creating a sixth activity', () => {

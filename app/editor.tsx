@@ -23,7 +23,7 @@ import { formatMonthYear, formatRelativeDay, localizedCycleSteps, t, tCount, wee
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper } from '@/src/ui/controls';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, newDraft, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { ActivityIcon, ICON_KEYS, UIIcon } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -248,11 +248,13 @@ export default function EditorScreen() {
           <View style={[styles.rule, { borderTopColor: th.surface2 }]} />
           <Text style={[styles.sectionHeading, { color: th.accentText }]}>{t('editor.frequency')}</Text>
           {!!freqHelp && <Help>{t(freqHelp)}</Help>}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
+          {/* The canvas wraps the presets onto a second line. A row that scrolled sideways cut the last ones off
+              at the screen's edge, with nothing to say there were more (TR-33). */}
+          <View style={styles.rowGap}>
             {PRESET_IDS.map((p) => (
               <Chip key={p} label={t(`presets.${p}`)} on={preset === p} onPress={() => patchFreq((r) => applyPreset(r, p, { cycleSteps: localizedCycleSteps(lang) }))} />
             ))}
-          </ScrollView>
+          </View>
           <View style={{ marginTop: space[3] }}>
             <Seg<FrequencyType>
               options={[
@@ -263,7 +265,7 @@ export default function EditorScreen() {
                 { value: 'cycle', label: t('editor.typeCycle') },
               ]}
               value={f.type}
-              onChange={(v) => patchFreq((r) => ({ ...r, type: v }))}
+              onChange={(v) => patchFreq((r) => withType(r, v, localizedCycleSteps(lang)))}
             />
           </View>
 

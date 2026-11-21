@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
-import { defaultRule } from '../../engine/presets';
-import { LANGS, t } from '../../i18n';
+import { activePreset, addDays, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
+import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
+import { LANGS, localizedCycleSteps, t } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, isValidTime, newDraft, previewSummary, removeCycleStep, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -155,6 +155,34 @@ describe('editor model', () => {
           }
         }
       }
+    });
+  });
+  describe('switching the type to Cycle (TR-33)', () => {
+    const es = localizedCycleSteps('es');
+    it("starts a new cycle with the steps in the app's language, not the English defaults", () => {
+      const draft = newDraft('x', TODAY); // every other day, with the default (English) steps underneath
+      const cycle = withType(draft.freq, 'cycle', es);
+      expect(cycle.type).toBe('cycle');
+      expect(cycle.steps).toEqual([{ label: 'Empuje' }, { label: 'Jalón' }, { label: 'Pierna' }, { label: 'Descanso', rest: true }]);
+      expect(cycle.n).toBe(2); // the other parameters stay, so going back loses nothing
+      expect(activePreset(cycle)).toBe('pushPullLegs');
+      expect(withType(draft.freq, 'cycle', localizedCycleSteps('en')).steps).toEqual(DEFAULT_CYCLE_STEPS);
+    });
+    it('also when the defaults come back from the database, with rest: false on the other steps', () => {
+      const stored = { ...defaultRule(), type: 'daily' as const, steps: DEFAULT_CYCLE_STEPS.map((s) => ({ ...s, rest: !!s.rest })) };
+      expect(withType(stored, 'cycle', es).steps?.map((s) => s.label)).toEqual(['Empuje', 'Jalón', 'Pierna', 'Descanso']);
+    });
+    it('keeps steps someone wrote, and copies the ones it is given', () => {
+      const custom = { ...defaultRule(), type: 'daily' as const, steps: [{ label: 'Push' }, { label: 'Legs' }, { label: 'Rest', rest: true }] };
+      expect(withType(custom, 'cycle', es).steps).toBe(custom.steps);
+      const cycle = withType(defaultRule(), 'cycle', es);
+      expect(cycle.steps?.[0]).not.toBe(es[0]);
+    });
+    it('leaves the steps alone for the other types, and the rule as it is when the type does not change', () => {
+      const r = defaultRule();
+      for (const type of ['daily', 'weekdays', 'perWeek'] as const) expect(withType(r, type, es)).toEqual({ ...r, type });
+      const cycle = { ...r, type: 'cycle' as const };
+      expect(withType(cycle, 'cycle', es)).toBe(cycle);
     });
   });
   it('edits cycle steps and weekdays immutably', () => {
