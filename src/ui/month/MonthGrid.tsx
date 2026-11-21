@@ -13,6 +13,7 @@ import type { Activity, CellState, DateKey } from '../../engine';
 import { formatShortDate, freqLabel, t } from '../../i18n';
 import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
 import { Cell } from '../Cell';
+import { haptic } from '../haptics';
 import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { useTheme } from '../theme';
@@ -24,6 +25,8 @@ const GAP = 1.5;
 const WEEK_GAP = 3.5;
 const CELL = 9.5;
 const H_PAD = space[6];
+/** How far past a cell a tap still lands on it, where no other day is in the way. */
+const SLOP = 6;
 
 export function MonthGrid({ y, m }: { y: number; m: number }) {
   const th = useTheme();
@@ -39,6 +42,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const onCell = useCallback((a: Activity, date: DateKey) => {
     // The store's cycle keeps a logged value through done and the minimum (TR-44).
     const next = appStore.cycleLog(a.id, date);
+    haptic.tick(); // a light tick on every step of the cycle (TR-51)
     if (date !== today) track('edit_past', { state: next ?? 'empty' });
   }, [today]);
 
@@ -48,6 +52,10 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const gaps = (n - 1) * GAP + weekBreaks * (WEEK_GAP - GAP);
   const size = Math.min(CELL, Math.max(6, (width - H_PAD * 2 - gaps) / n));
   const gapAfter = (i: number) => (i === n - 1 ? 0 : grid.days[i].isWeekEnd ? WEEK_GAP : GAP);
+  // A cell takes taps over itself and the gap after it, so no two days share a point (TR-51, TR-155). With a slop of
+  // 6 on every side, cells 1.5 apart overlapped and the next day won: a tap on the right half of a cell changed the
+  // day after it. The two ends of a row keep their 6, with no day beside them.
+  const hitSlop = (i: number) => ({ top: SLOP, bottom: SLOP, left: i === 0 ? SLOP : 0, right: i === n - 1 ? SLOP : gapAfter(i) });
 
   const legendStates: CellState[] = ['done', 'min', 'skip', 'pending', 'missed', 'none'];
 
@@ -90,6 +98,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                         color={hue}
                         size={size}
                         isToday={c.isToday}
+                        hitSlop={hitSlop(i)}
                         disabled={!c.editable}
                         accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.letter ? ` · ${c.letter}` : ''}`}
                         onPress={c.editable ? () => onCell(activity, c.date) : undefined}

@@ -90,6 +90,7 @@ let Settings: ComponentType;
 let Editor: ComponentType;
 let Today: ComponentType;
 let Stats: ComponentType;
+let Month: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -109,6 +110,7 @@ beforeAll(async () => {
   Editor = (await import('../../app/editor')).default;
   Today = (await import('../../app/(tabs)/index')).default;
   Stats = (await import('../../app/(tabs)/stats')).default;
+  Month = (await import('../../app/(tabs)/month')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -909,6 +911,56 @@ describe("Month's day sheet", () => {
     appStore.setLog('stroll', day(), 'min');
     expect(render(sheet(), 'ios', 'en').text).not.toContain('min:'); // no minimum written down: nothing to name
   });
+  it('plays the light tick of a tap on the cell when it saves (TR-51)', () => {
+    appStore.setLog('stroll', day(), 'min');
+    render(sheet(), 'android', 'en');
+    press(t('today.confirm', undefined, 'en'));
+    expect(stored()).toMatchObject({ state: 'min' });
+    expect(haptics.played).toEqual(['selection']);
+  });
+});
+
+describe("Month's cells (TR-51, TR-155)", () => {
+  // The cells are 9.5 points, 1.5 apart. Each took taps 6 points past every side, so neighbours overlapped and the
+  // next day won: a tap on the right half of a cell changed the day after it. A cell now takes taps over itself and
+  // the gap after it. A tap steps the day through done → minimum → skipped → empty, with a light tick each time.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00')); // a Thursday; August 2026 starts on a Saturday
+    appStore.refreshToday();
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+  });
+  afterAll(() => {
+    appStore.deleteActivity('walk');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  /** Walk's day cells, day 1 first. */
+  const cells = () => pressables.filter((p) => p.label.startsWith('Walk, '));
+
+  it('takes taps over each day and the gap after it, never over the next day', () => {
+    render(Month, 'ios', 'en');
+    const sundays = [2, 9, 16, 23, 30];
+    const slops = cells().map((p) => p.hitSlop);
+    expect(slops).toHaveLength(27); // up to today: the future takes no tap
+    slops.forEach((slop, i) => {
+      const day = i + 1;
+      // The row's ends keep 6 on their open side.
+      expect(slop, `Aug ${day}`).toEqual({ top: 6, bottom: 6, left: day === 1 ? 6 : 0, right: day === 31 ? 6 : sundays.includes(day) ? 3.5 : 1.5 });
+    });
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`steps a day through done, the minimum, skipped and empty, with a light tick each time (${os})`, () => {
+      const states: (string | null)[] = [];
+      for (let i = 0; i < 4; i++) {
+        render(Month, os, 'en');
+        press(cells()[25].label); // August 26
+        states.push(logLookup(appStore.getState().logs)('walk', '2026-08-26'));
+      }
+      expect(states).toEqual(['done', 'min', 'skip', null]);
+      expect(haptics.played).toEqual(['selection', 'selection', 'selection', 'selection']);
+    });
+  }
 });
 
 describe('A bottom sheet and the navigation bar', () => {

@@ -11,6 +11,7 @@ import { lastValue } from '../stats/statsModel';
 import { appStore, useAppStore, useLog } from '../store/appStore';
 import { Button } from './components';
 import { Chip, Help, Input, Sheet } from './controls';
+import { haptic } from './haptics';
 import { useTheme } from './theme';
 import { space } from './tokens';
 
@@ -46,6 +47,8 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
     // value sheet, a skip for another reason) the day keeps the note it had: setLog passes it on.
     const words = otherWords || dayNote ? { note: note.trim() || null } : {};
     appStore.setLog(activity.id, date, state, { value: Number.isFinite(n as number) ? n : null, reason: state === 'skip' ? reason : null, ...words });
+    // Month's day sheet feels like a tap on the cell (TR-51); Today's sheets leave the feel to the row (onDone).
+    if (mode === 'full') haptic.tick();
     if (state === 'done' || state === 'min') onDone?.();
     if (state === 'skip') track('skip', { reason: reason ?? 'none' });
     else if (mode === 'full') track('edit_past', { state: state ?? 'empty' });

@@ -6,7 +6,7 @@
  * and a day that is not scheduled is a faint hairline. Today carries an accent ring.
  * Shapes still differ per state so the grid reads without color.
  */
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type Insets } from 'react-native';
 import type { CellState } from '../engine';
 import { useTheme } from './theme';
 import { accentRamp, font, neutral, radius, rgba } from './tokens';
@@ -22,13 +22,15 @@ interface Props {
   accessibilityLabel?: string;
   onPress?: () => void;
   onLongPress?: () => void;
+  /** How far past the cell a tap still lands on it: 6 on each side, unless the cells beside it need their own (TR-51). */
+  hitSlop?: number | Insets;
 }
 
 /** Tint strengths taken from the canvas: soft 14%, flexible 8%, half-cell ground 14%. */
 const SOFT = 0.14;
 const FLEX = 0.08;
 
-export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress }: Props) {
+export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress, hitSlop = 6 }: Props) {
   const th = useTheme();
   const r = Math.max(2, Math.round(size * 0.3));
   const base = {
@@ -88,7 +90,7 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      hitSlop={6}
+      hitSlop={hitSlop}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}

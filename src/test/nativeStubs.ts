@@ -33,6 +33,8 @@ type Props = {
   horizontal?: boolean;
   /** How a KeyboardAvoidingView makes room for the keyboard. */
   behavior?: string;
+  /** How far past a control a tap still lands on it. */
+  hitSlop?: unknown;
   style?: unknown;
 };
 
@@ -119,7 +121,7 @@ export const platform = { OS: 'ios' as string, select: <T,>(o: Record<string, T>
 
 /**
  * Every Pressable of the last renders, by its label (or its text), with its handlers, its style (unpressed,
- * flattened) and the screen reader's actions on it.
+ * flattened), its hit slop and the screen reader's actions on it.
  */
 export const pressables: {
   label: string;
@@ -127,6 +129,7 @@ export const pressables: {
   onLongPress?: () => unknown;
   disabled: boolean;
   style: Record<string, unknown>;
+  hitSlop?: unknown;
   actions: { name: string; label?: string }[];
   onAccessibilityAction?: Props['onAccessibilityAction'];
 }[] = [];
@@ -171,8 +174,8 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
+  Pressable: function Pressable({ children, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, style }: Props) {
+    pressables.push({ label: accessibilityLabel ?? textOf(children), onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
     return createElement('button', { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), ...colours(style) }, children);
   },
   ScrollView: host('div'),
