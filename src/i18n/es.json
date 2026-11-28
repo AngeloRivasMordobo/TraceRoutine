@@ -185,8 +185,8 @@
     "minimalSuggestRead": "1 página",
     "minimalSuggestMeditate": "3 respiraciones",
     "minimalSuggestion": "Usar «{text}» como mínima",
-    "offSchedule": "Con esta frecuencia, {n} días que registraste ya no tocan. Siguen en tu historial.",
-    "offScheduleOne": "Con esta frecuencia, 1 día que registraste ya no toca. Sigue en tu historial."
+    "offSchedule": "Con estos cambios, {n} días que registraste ya no tocan. Siguen en tu historial.",
+    "offScheduleOne": "Con estos cambios, 1 día que registraste ya no toca. Sigue en tu historial."
   },
   "month": {
     "overall": "Constancia global",

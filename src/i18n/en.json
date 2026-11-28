@@ -185,8 +185,8 @@
     "minimalSuggestRead": "1 page",
     "minimalSuggestMeditate": "3 breaths",
     "minimalSuggestion": "Use “{text}” as the minimum",
-    "offSchedule": "With this frequency, {n} days you logged are now off days. They stay in your history.",
-    "offScheduleOne": "With this frequency, 1 day you logged is now an off day. It stays in your history."
+    "offSchedule": "With these changes, {n} days you logged are now off days. They stay in your history.",
+    "offScheduleOne": "With these changes, 1 day you logged is now an off day. It stays in your history."
   },
   "month": {
     "overall": "Overall consistency",

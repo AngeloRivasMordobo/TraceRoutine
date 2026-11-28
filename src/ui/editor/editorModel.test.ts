@@ -251,10 +251,11 @@ describe('editor model', () => {
       expect(offScheduleDays(before, { ...before, freq: { ...before.freq, type: 'weekdays', days: [] } }, dates, L)).toEqual([]);
     });
     it('words the notice for one day and for several, in both languages', () => {
-      expect(tCount('editor.offSchedule', 1, {}, 'en')).toBe('With this frequency, 1 day you logged is now an off day. It stays in your history.');
-      expect(tCount('editor.offSchedule', 2, {}, 'en')).toBe('With this frequency, 2 days you logged are now off days. They stay in your history.');
-      expect(tCount('editor.offSchedule', 1, {}, 'es')).toBe('Con esta frecuencia, 1 día que registraste ya no toca. Sigue en tu historial.');
-      expect(tCount('editor.offSchedule', 3, {}, 'es')).toBe('Con esta frecuencia, 3 días que registraste ya no tocan. Siguen en tu historial.');
+      // "With these changes": the dates move logged days off the schedule too, not the frequency alone (TR-131).
+      expect(tCount('editor.offSchedule', 1, {}, 'en')).toBe('With these changes, 1 day you logged is now an off day. It stays in your history.');
+      expect(tCount('editor.offSchedule', 2, {}, 'en')).toBe('With these changes, 2 days you logged are now off days. They stay in your history.');
+      expect(tCount('editor.offSchedule', 1, {}, 'es')).toBe('Con estos cambios, 1 día que registraste ya no toca. Sigue en tu historial.');
+      expect(tCount('editor.offSchedule', 3, {}, 'es')).toBe('Con estos cambios, 3 días que registraste ya no tocan. Siguen en tu historial.');
     });
   });
   it('offers a minimum from whole words of the name, in either language (TR-138)', () => {
