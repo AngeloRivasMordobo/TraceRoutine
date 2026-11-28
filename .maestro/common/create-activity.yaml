@@ -1,5 +1,6 @@
 # A new activity from the "+" (TR-76): its name, one of the editor's presets, then Create, which lands on Month.
-#   NAME    what to type as its name (ASCII: Android's text input types nothing else)
+#   NAME    its name: one word of the device keyboard's English, since Return after any other word lets autocorrect
+#           change it (and ASCII: Android's text input types nothing else)
 #   PRESET  the preset's id, as src/engine/presets.ts names it (daily, everyOtherDay, mwf, threePerWeek, everyN,
 #           weekends, pushPullLegs)
 appId: app.traceroutine

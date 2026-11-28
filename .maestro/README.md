@@ -65,4 +65,6 @@ The flows find the app's controls by their test ids (`testID`, which changes not
 says with its words in the flow's language, a regex character escaped (`'¿Borrar todos los datos\?'`): Maestro reads
 a text as a regular expression. `src/release/e2eFlows.test.ts` reads every flow as Maestro does and fails when a text
 or an id is not one the app shows at that step, drawing the screens in the state each flow reaches. When a flow
-reaches a new state, add it to that flow's walk there. Type only ASCII: Android's text input takes nothing else.
+reaches a new state, add it to that flow's walk there. Type one ASCII word at a time: Android's text input takes
+nothing else, and a space or Return after a word lets the device keyboard's autocorrect change it, so a name that
+is followed by Return is an English word (Yoga, Piano…).

@@ -256,15 +256,15 @@ const DAY = '2026-08-26';
 const SAMPLE_ES = `traceroutine://qa/seed?today=${DAY}&lang=es`;
 
 /** The words flow 5 types for "Other", and flow 2's activities: the name it types, the preset it picks, the row Month then shows. */
-const SKIP_WORDS = 'Se fue la luz';
+const SKIP_WORDS = 'Lluvia';
 const PRESET_ROWS: [string, string, string][] = [
-  ['Meditar', 'daily', 'Meditar, Todos los días'],
-  ['Correr', 'everyOtherDay', 'Correr, Día por medio'],
-  ['Fisioterapia', 'mwf', 'Fisioterapia, Lun · Mié · Vie'],
-  ['Leer', 'threePerWeek', 'Leer, 3 veces por semana'],
-  ['Regar', 'everyN', 'Regar, Cada 3 días'],
-  ['Limpiar', 'weekends', 'Limpiar, Sáb · Dom'],
-  ['Gimnasio', 'pushPullLegs', 'Gimnasio, Ciclo: Empuje › Jalón › Pierna › descanso'],
+  ['Yoga', 'daily', 'Yoga, Todos los días'],
+  ['Piano', 'everyOtherDay', 'Piano, Día por medio'],
+  ['Pilates', 'mwf', 'Pilates, Lun · Mié · Vie'],
+  ['Golf', 'threePerWeek', 'Golf, 3 veces por semana'],
+  ['Karate', 'everyN', 'Karate, Cada 3 días'],
+  ['Surf', 'weekends', 'Surf, Sáb · Dom'],
+  ['Gym', 'pushPullLegs', 'Gym, Ciclo: Empuje › Jalón › Pierna › descanso'],
 ];
 
 /**
@@ -728,10 +728,14 @@ describe('the end-to-end flows (TR-76)', () => {
     }
     expect(problems).toEqual([]);
   });
-  it('type only ASCII, which Android takes from Maestro', () => {
+  it("type only one ASCII word at a time, which Android takes from Maestro and the keyboard's autocorrect leaves alone", () => {
+    // A space after a word lets the keyboard correct it, and so does Return after a name (create-activity.yaml):
+    // names are words of the emulator's and the simulator's English keyboard.
+    const english = ['Yoga', 'Piano', 'Pilates', 'Golf', 'Karate', 'Surf', 'Gym'];
     for (const key of flows.keys()) {
-      for (const { text, ctx } of lookFor(key as FlowKey).typed) expect(text, ctx.where).toMatch(/^[\x20-\x7e]+$/);
+      for (const { text, ctx } of lookFor(key as FlowKey).typed) expect(text, ctx.where).toMatch(/^[\x21-\x7e]+$/);
     }
+    expect(PRESET_ROWS.map(([name]) => name)).toEqual(english);
   });
   it('keep their shared steps in .maestro/common, which Maestro runs only from the flows', () => {
     const config = readMaestroConfig();

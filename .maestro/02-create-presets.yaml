@@ -14,10 +14,10 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Meditar
+      NAME: Yoga
       PRESET: daily
 - runFlow: common/reminder-prompt.yaml
-- assertVisible: Meditar, Todos los días
+- assertVisible: Yoga, Todos los días
 
 - runFlow:
     file: common/seed.yaml
@@ -27,9 +27,9 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Correr
+      NAME: Piano
       PRESET: everyOtherDay
-- assertVisible: Correr, Día por medio
+- assertVisible: Piano, Día por medio
 
 - runFlow:
     file: common/seed.yaml
@@ -39,9 +39,9 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Fisioterapia
+      NAME: Pilates
       PRESET: mwf
-- assertVisible: Fisioterapia, Lun · Mié · Vie
+- assertVisible: Pilates, Lun · Mié · Vie
 
 - runFlow:
     file: common/seed.yaml
@@ -51,9 +51,9 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Leer
+      NAME: Golf
       PRESET: threePerWeek
-- assertVisible: Leer, 3 veces por semana
+- assertVisible: Golf, 3 veces por semana
 
 - runFlow:
     file: common/seed.yaml
@@ -63,9 +63,9 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Regar
+      NAME: Karate
       PRESET: everyN
-- assertVisible: Regar, Cada 3 días
+- assertVisible: Karate, Cada 3 días
 
 - runFlow:
     file: common/seed.yaml
@@ -75,9 +75,9 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Limpiar
+      NAME: Surf
       PRESET: weekends
-- assertVisible: Limpiar, Sáb · Dom
+- assertVisible: Surf, Sáb · Dom
 
 - runFlow:
     file: common/seed.yaml
@@ -87,6 +87,6 @@ tags:
 - runFlow:
     file: common/create-activity.yaml
     env:
-      NAME: Gimnasio
+      NAME: Gym
       PRESET: pushPullLegs
-- assertVisible: 'Gimnasio, Ciclo: Empuje › Jalón › Pierna › descanso'
+- assertVisible: 'Gym, Ciclo: Empuje › Jalón › Pierna › descanso'

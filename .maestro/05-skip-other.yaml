@@ -17,7 +17,7 @@ name: Skip with a reason
     id: log-reason-other
 - tapOn:
     id: log-other-words
-- inputText: Se fue la luz
+- inputText: Lluvia
 - tapOn:
     id: log-confirm
 - assertVisible: 'Regar plantas: omitida, toca para deshacer'
@@ -34,7 +34,7 @@ name: Skip with a reason
 - assertVisible:
     id: log-reason-other
     selected: true
-- assertVisible: Se fue la luz
+- assertVisible: Lluvia
 - tapOn:
     id: log-confirm
 - assertVisible: 'Regar plantas, 26 ago: omitida'
