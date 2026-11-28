@@ -1466,12 +1466,15 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
       phrases: [['notes', `Your best weekday needs ${d.patternsAfterScheduledDays} scheduled days and a weekday due ${d.patternsAfterWeekdayDueTimes} times, and the day you miss most needs a second one, done less often than the best`]],
     },
     {
-      claim: `statsAfterCalendarDays (${d.statsAfterCalendarDays}): Stats shows its numbers from that calendar day, counting the first log's (TR-117)`,
-      holds: true,
+      // Measured against build 1.0.0 (1), the one people update from: its Stats showed a percentage as soon as a day was
+      // due, from the first day, although stats.tooEarly said "A week of logs and your numbers will appear.". The rule
+      // of 7 days with a log that came before the calendar week (2026-11-21 to 2026-11-27) was in no build.
+      claim: `statsAfterCalendarDays (${d.statsAfterCalendarDays}): Stats shows its numbers from that calendar day, counting the first log's, so not after a single day as build 1.0.0 (1) did (TR-117)`,
+      holds: d.statsAfterCalendarDays > 1,
       phrases: [
-        ['enWhatsNew', `Stats now shows your numbers ${waitInWords('en', d.statsAfterCalendarDays)} after your first log, even if you don't log every day`],
-        ['mxWhatsNew', `Estadísticas ahora muestra tus números ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro, aunque no registres todos los días`],
-        ['esWhatsNew', `Estadísticas ahora muestra tus números ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro, aunque no registres todos los días`],
+        ['enWhatsNew', `Stats no longer shows a percentage after a single day: your numbers appear ${waitInWords('en', d.statsAfterCalendarDays)} after your first log`],
+        ['mxWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro`],
+        ['esWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro`],
       ],
     },
     {
