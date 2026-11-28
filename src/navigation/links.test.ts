@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CommonActions, StackActions, StackRouter, type ParamListBase, type RouterConfigOptions, type StackNavigationState } from 'expo-router/build/react-navigation/routers';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../../app/+native-intent';
 import { requestToday, takeOpenRequest } from '../reminders/openRequest';
-import { ALIASES, editorScreenId, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore } from './links';
+import { ALIASES, editorScreenId, holdDraft, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore, type Draft } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -115,6 +115,190 @@ describe('traceroutine://new while the editor is open (TR-144)', () => {
   });
   it('is how the root Stack tells its editors apart', () => {
     expect(readFileSync(join(root, 'app/_layout.tsx'), 'utf8')).toMatch(/<Stack\.Screen name="editor" dangerouslySingular=\{editorScreenId\}/);
+  });
+});
+
+describe('a link that comes while an editor has unsaved changes (TR-158)', () => {
+  // A link that opens a tab reaches the root Stack as the tabs' screen in its route's params, and the Stack takes them
+  // in as it draws (useNavigationBuilder), with no beforeRemove: the editor went, changes and all, on both platforms.
+  // app/+native-intent.tsx now holds such a link back while an editor has changes, until the question back asks.
+
+  /** An editor with unsaved changes, held as app/editor.tsx holds them; its question waits for `answer`. */
+  type Open = { draft: Draft; log: string[]; answer: (discard: boolean) => void; release: () => void };
+  const open: Open[] = [];
+  function editor(name = 'editor', ask?: () => Promise<boolean>): Open {
+    const log: string[] = [];
+    const replies: ((discard: boolean) => void)[] = [];
+    let leaving = false;
+    const draft: Draft = {
+      unsaved: () => !leaving,
+      ask: ask ?? (() => {
+        log.push(`${name} asks`);
+        return new Promise<boolean>((reply) => replies.push(reply));
+      }),
+      discard: () => {
+        log.push(`${name} lets go`);
+        leaving = true;
+      },
+      close: () => log.push(`${name} closes the editors`),
+    };
+    const held = { draft, log, answer: (discard: boolean) => replies.shift()?.(discard), release: holdDraft(draft) };
+    open.push(held);
+    return held;
+  }
+  /** Each link while the app is open, as expo-router's linking hands it over. */
+  const link = (url: string) => redirectSystemPath({ path: url, initial: false });
+  /** Let the answers and the links they let on settle. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  afterEach(async () => {
+    for (const e of open) e.answer(false); // no question is left waiting for the next case
+    await settled();
+    for (const e of open.splice(0)) e.release();
+  });
+
+  it('lets a link on at once while no editor has unsaved changes', () => {
+    expect(link('traceroutine://today')).toBe('/');
+    const saved = editor();
+    saved.draft.discard(); // saved, or let go: the editor is closing
+    expect(link('traceroutine://today')).toBe('/');
+    expect(link('traceroutine://month')).toBe('traceroutine://month');
+    expect(saved.log).toEqual(['editor lets go']);
+  });
+  it('holds a link that opens a tab, and drops it on "Keep editing"', async () => {
+    const edit = editor();
+    const today = link('traceroutine://today');
+    expect(today).toBeInstanceOf(Promise);
+    expect(edit.log).toEqual(['editor asks']);
+    edit.answer(false);
+    expect(await today).toBeNull(); // the app stays on the editor, changes and all
+    expect(edit.log).toEqual(['editor asks']);
+    expect(edit.draft.unsaved()).toBe(true);
+    void link('traceroutine://month'); // the next link asks again
+    expect(edit.log).toEqual(['editor asks', 'editor asks']);
+  });
+  it('on "Discard", lets the changes go and closes the editor before the link goes on', async () => {
+    const edit = editor();
+    const today = Promise.resolve(link('traceroutine://today')).then((path) => {
+      edit.log.push(`then ${path}`);
+      return path;
+    });
+    edit.answer(true);
+    expect(await today).toBe('/');
+    expect(edit.log).toEqual(['editor asks', 'editor lets go', 'editor closes the editors', 'then /']);
+  });
+  it('holds every link but the editor\'s own: a tab, a screen the app has not and the bare scheme alike', async () => {
+    for (const [url, path] of [
+      ['traceroutine://today', '/'],
+      ['traceroutine://month', 'traceroutine://month'],
+      ['traceroutine:///stats?from=widget', 'traceroutine:///stats?from=widget'],
+      ['traceroutine://settings', 'traceroutine://settings'],
+      ['traceroutine://', 'traceroutine://'],
+      ['traceroutine://somewhere-else', 'traceroutine://somewhere-else'], // a screen over the editor, whose "Go to Today" closes it
+    ]) {
+      const edit = editor();
+      const next = link(url);
+      expect(next, url).toBeInstanceOf(Promise);
+      edit.answer(true);
+      expect(await next, url).toBe(path);
+      edit.release();
+    }
+  });
+  it("asks nothing for the editor's own link: traceroutine://new closes nothing (TR-144)", () => {
+    const edit = editor();
+    expect(link('traceroutine://new')).toBe('/editor');
+    expect(link('traceroutine:///new?name=Read')).toBe('/editor?name=Read');
+    expect(edit.log).toEqual([]);
+  });
+  it('asks the editor on top once for two open editors, and lets both go on "Discard"', async () => {
+    // traceroutine://new over an edit with changes, then changes in the new one too.
+    const edit = editor('edit');
+    const created = editor('new');
+    const today = link('traceroutine://today');
+    expect([...edit.log, ...created.log]).toEqual(['new asks']);
+    created.answer(true);
+    expect(await today).toBe('/');
+    expect(edit.log).toEqual(['edit lets go']);
+    expect(created.log).toEqual(['new asks', 'new lets go', 'new closes the editors']);
+  });
+  it('asks the edit under a new editor that has no changes, and it closes them both', async () => {
+    const edit = editor('edit');
+    const today = link('traceroutine://today');
+    expect(edit.log).toEqual(['edit asks']);
+    edit.answer(true);
+    expect(await today).toBe('/');
+    expect(edit.log).toEqual(['edit asks', 'edit lets go', 'edit closes the editors']);
+  });
+  it('asks once while more links come, and lets the newest on', async () => {
+    const edit = editor();
+    const today = link('traceroutine://today');
+    const month = link('traceroutine://month');
+    expect(await today).toBeNull(); // the newer link took its place
+    expect(edit.log).toEqual(['editor asks']);
+    edit.answer(true);
+    expect(await month).toBe('traceroutine://month');
+    expect(edit.log).toEqual(['editor asks', 'editor lets go', 'editor closes the editors']);
+  });
+  it('holds the Today that a link it cannot read opens, too', async () => {
+    const edit = editor();
+    const unreadable = { toString: () => { throw new Error('unreadable'); } } as unknown as string;
+    const next = link(unreadable);
+    expect(edit.log).toEqual(['editor asks']);
+    edit.answer(true);
+    expect(await next).toBe('/');
+  });
+  it('lets the link on as before when the question cannot be put, letting nothing go', async () => {
+    for (const ask of [() => Promise.reject(new Error('no alert')), () => { throw new Error('no alert'); }]) {
+      const edit = editor('editor', ask);
+      expect(await link('traceroutine://month')).toBe('traceroutine://month');
+      expect(edit.log).toEqual([]);
+      expect(edit.draft.unsaved()).toBe(true);
+      edit.release();
+    }
+  });
+  it('holds nothing at launch, when there is no editor yet', () => {
+    editor();
+    expect(redirectSystemPath({ path: 'traceroutine://today', initial: true })).toBe('/');
+  });
+  it('holds nothing once the editor has closed', () => {
+    const edit = editor();
+    edit.release();
+    expect(link('traceroutine://today')).toBe('/');
+    expect(edit.log).toEqual([]);
+  });
+
+  // What the editor's "close" does to the root Stack (navigation.popTo('(tabs)', undefined, { merge: true })), and
+  // why the link needs it: with nothing under the editor, the link put the tabs over it and left it there.
+  const routeNames = ['onboarding', '(tabs)', 'first-activity', 'editor', '+not-found'];
+  const router = StackRouter({});
+  const options = { routeNames, routeParamList: {}, routeGetIdList: { editor: (o: { params?: object }) => editorScreenId('editor', (o.params ?? {}) as Record<string, string>) } };
+  type Stack = StackNavigationState<ParamListBase>;
+  const stack = (...routes: { key: string; name: string; params?: object }[]): Stack =>
+    ({ stale: false, type: 'stack', key: 'root', index: routes.length - 1, routeNames, routes, preloadedRoutes: [] });
+  const tabs = { key: 'tabs', name: '(tabs)', params: { screen: 'stats' } };
+  const close = (state: Stack) => router.getStateForAction(state, StackActions.popTo('(tabs)', undefined, { merge: true }), options) as Stack;
+  /** A link to a tab as the root Stack takes it in: navigate to the tabs, popping what is over them. */
+  const toTab = (state: Stack) => router.getStateForAction(state, CommonActions.navigate({ name: '(tabs)', params: { screen: 'month' }, pop: true }), options) as Stack;
+
+  it('closes every editor over the tabs, and leaves the tabs as they were', () => {
+    for (const over of [[{ key: 'edit', name: 'editor', params: { id: 'walk' } }], [{ key: 'edit', name: 'editor', params: { id: 'walk' } }, { key: 'new', name: 'editor' }]]) {
+      const next = close(stack(tabs, ...over));
+      expect(next.routes).toEqual([tabs]);
+      expect(next.routes[0]).toBe(tabs); // the same route, its params kept
+    }
+  });
+  it('puts the tabs in place of an editor with nothing under it, which a link alone left under them', () => {
+    const alone = stack({ key: 'first', name: 'editor', params: { first: '1' } });
+    expect(toTab(alone).routes.map((r) => r.name)).toEqual(['editor', '(tabs)']); // the "discarded" draft, still under the tabs
+    const closed = close(alone);
+    expect(closed.routes.map((r) => r.name)).toEqual(['(tabs)']);
+    expect(toTab(closed).routes.map((r) => r.name)).toEqual(['(tabs)']);
+  });
+  it("is held by the editor while it has changes, with its back's question", () => {
+    const screen = readFileSync(join(root, 'app/editor.tsx'), 'utf8');
+    const why = 'app/editor.tsx holds its changes against links while it has any (TR-158): find where it does now and update this test';
+    expect(screen, why).toMatch(/useEffect\(\(\) => \(touched \? holdDraft\(hold\) : undefined\), \[touched, hold\]\);/);
+    expect(screen, why).toMatch(/ask: \(\) => new Promise<boolean>\(\(answer\) => askDiscard\(\(\) => answer\(true\), \(\) => answer\(false\)\)\),/);
+    expect(screen, why).toMatch(/close: \(\) => navigation\.popTo\('\(tabs\)', undefined, \{ merge: true \}\),/);
   });
 });
 

@@ -1,7 +1,8 @@
 /**
- * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new, and the tab the app
- * reopens on (TR-146). Pure TypeScript, no React Native: `app/+native-intent.tsx` applies it to every URL that
- * opens the app, the tabs layout restores the tab with it, and Vitest tests it.
+ * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new, the editors' unsaved
+ * changes a link must not take away (TR-158), and the tab the app reopens on (TR-146). Pure TypeScript, no React
+ * Native: `app/+native-intent.tsx` applies it to every URL that opens the app, the editor holds its changes with it,
+ * the tabs layout restores the tab with it, and Vitest tests it.
  */
 import { peekOpenRequest } from '../reminders/openRequest';
 
@@ -24,6 +25,82 @@ export function resolveSystemPath(url: string): string {
   if (!m) return url;
   const name = m[1].replace(/^\/+|\/+$/g, '').toLowerCase();
   return Object.prototype.hasOwnProperty.call(ALIASES, name) ? ALIASES[name] + m[2] : url;
+}
+
+/**
+ * An editor with unsaved changes (TR-158), as `openLink` sees it: app/editor.tsx holds one with `holdDraft` from the
+ * first change until it closes.
+ */
+export interface Draft {
+  /** Whether its changes are still unsaved: false once they are saved or let go, as the editor closes. */
+  unsaved(): boolean;
+  /** Puts the question the editor's back asks, "You have unsaved changes": true for Discard, false for Keep editing. */
+  ask(): Promise<boolean>;
+  /** Discard: the changes are let go, so nothing asks again as the editor closes. */
+  discard(): void;
+  /** Closes every editor, back to the tabs (or into them, with nothing under the editor), once each has let go. */
+  close(): void;
+}
+
+/** The editors holding unsaved changes, the one opened last at the end. */
+const drafts: Draft[] = [];
+
+/** Holds an editor's changes against the links that come while the app is open, until the function returned is called. */
+export function holdDraft(draft: Draft): () => void {
+  drafts.push(draft);
+  return () => {
+    const i = drafts.indexOf(draft);
+    if (i >= 0) drafts.splice(i, 1);
+  };
+}
+
+/** traceroutine://new's route, its query or fragment kept: the editor, which a link reaches without closing it (TR-144). */
+const opensEditor = (path: string) => path === ALIASES.new || path.startsWith(`${ALIASES.new}?`) || path.startsWith(`${ALIASES.new}#`);
+
+/** The link waiting for the answer to an editor's question, and how it goes on: with its path, or dropped (null). */
+let waiting: { path: string; settle: (path: string | null) => void } | null = null;
+
+/**
+ * The path for a link that comes while the app is open: `resolveSystemPath`'s, at once. While an editor has unsaved
+ * changes, every link but the editor's own (traceroutine://new) would take them away: one that opens a tab closes the
+ * editor as the tabs come up, before any of the editor's guards hears of it, and one the app has no screen for covers it
+ * with a screen whose "Go to Today" closes it (TR-158). Such a link waits for the question the editor's back asks:
+ * "Keep editing" drops it (null), so the app stays on the editor; "Discard" lets every editor's changes go, closes
+ * them, and lets the link on, which then opens what it names over the tabs. A link that comes while the question is up
+ * waits for the same answer, and only the newest goes on. If the question cannot be put, the link goes on as before.
+ */
+export function openLink(url: string): string | Promise<string | null> {
+  let path: string;
+  try {
+    path = resolveSystemPath(url);
+  } catch {
+    path = '/'; // a URL that cannot be read opens Today (app/+native-intent.tsx), which would close the editor too
+  }
+  const asker = drafts.findLast((d) => d.unsaved());
+  if (!asker || opensEditor(path)) return path;
+  return new Promise<string | null>((settle) => {
+    const asking = waiting !== null;
+    waiting?.settle(null);
+    waiting = { path, settle };
+    if (asking) return;
+    /** Discard (true), Keep editing (false), or no answer at all (null): the link goes on as it would have. */
+    const reply = (discard: boolean | null) => {
+      const link = waiting;
+      waiting = null;
+      if (!link) return;
+      if (discard) {
+        const held = drafts.filter((d) => d.unsaved());
+        for (const d of held) d.discard();
+        held.at(-1)?.close();
+      }
+      link.settle(discard === false ? null : link.path);
+    };
+    try {
+      asker.ask().then(reply, () => reply(null));
+    } catch {
+      reply(null);
+    }
+  });
 }
 
 /**

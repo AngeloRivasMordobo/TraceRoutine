@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
+import { holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
@@ -166,12 +167,28 @@ export default function EditorScreen() {
   }, [router]);
   /** A button of the limit alert: close the editor and open where it leads. */
   const leaveTo = useCallback((to: NonNullable<LimitRoute>) => { dismiss(); router.push(to); }, [dismiss, router]);
-  const askDiscard = useCallback(() => {
+  /** "You have unsaved changes": Keep editing stays (`keep`), Discard runs `discard`, by default closing the editor. */
+  const askDiscard = useCallback((discard: () => void = dismiss, keep?: () => void) => {
     Alert.alert(t('editor.unsaved'), undefined, [
-      { text: t('editor.keepEditing'), style: 'cancel' },
-      { text: t('editor.discard'), style: 'destructive', onPress: dismiss },
-    ]);
+      { text: t('editor.keepEditing'), style: 'cancel', onPress: keep },
+      { text: t('editor.discard'), style: 'destructive', onPress: discard },
+    ], keep ? { onDismiss: keep } : undefined);
   }, [dismiss]);
+
+  // A link that comes while the app is open closed the editor, changes and all, when it opened a tab: the tabs come up
+  // without the navigator's beforeRemove, on both platforms (TR-158). From the first change, the editor holds its
+  // changes against links (src/navigation/links.ts, app/+native-intent.tsx): such a link waits for this same question,
+  // and only Discard lets it on, once every editor has let its changes go and closed back to the tabs.
+  const hold = useMemo<Draft>(
+    () => ({
+      unsaved: () => !leaving.current,
+      ask: () => new Promise<boolean>((answer) => askDiscard(() => answer(true), () => answer(false))),
+      discard: () => { leaving.current = true; },
+      close: () => navigation.popTo('(tabs)', undefined, { merge: true }),
+    }),
+    [askDiscard, navigation],
+  );
+  useEffect(() => (touched ? holdDraft(hold) : undefined), [touched, hold]);
 
   // iOS presents the editor as a sheet that a swipe down closes, and that swipe threw a draft away without
   // the question the back button asks. Once something has changed, the sheet holds on (it springs back)
@@ -220,6 +237,7 @@ export default function EditorScreen() {
       return alertActiveLimit(leaveTo);
     }
     appStore.upsertActivity(next);
+    leaving.current = true; // saved: nothing is left to lose, so nothing asks again as the editor closes (TR-158)
     haptic.saved(); // a soft tap as the activity is saved (TR-37)
     if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1' });
     // A reminder only fires once the system allows notifications: the first time, explain and ask here (TR-58).
