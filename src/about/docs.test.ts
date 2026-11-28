@@ -203,6 +203,26 @@ describe("the iOS runbook's changes of the code (docs/RELEASE-IOS.md §0)", () =
       wholeWeeks ? 'October averages 28 September, a day of its first whole week: the row has to tell QA so' : 'October no longer averages the days of its whole weeks: rewrite the row',
     ).toBe(wholeWeeks);
   });
+
+  it('says only a Merge keeps the day an activity the phone had archived was archived, and a Replace dates it the import day (TR-161)', () => {
+    // On the phone 'old' was archived on 1 March 2026; the backup has five others active and 'old' active, so the limit
+    // leaves it no place. importSnapshot hands importWithinLimit the phone's activities on a Merge and none on a Replace,
+    // which replaces the phone's data, the day 'old' was archived with it.
+    const wired = read('src/store/appStore.ts').includes("return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);");
+    expect(wired, "importSnapshot no longer hands importWithinLimit the phone's activities on a Merge only: update this check and the rows").toBe(true);
+    const today = '2026-11-28';
+    const backup = [...['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => daily(id)), daily('old')];
+    const archivedOn = (here: Activity[]) => importWithinLimit(here, backup, today).activities.find((a) => a.id === 'old')?.archivedOn;
+    expect(archivedOn([daily('old', { archived: true, archivedOn: '2026-03-01' })]), 'a Merge keeps the phone\'s day: rewrite the rows').toBe('2026-03-01');
+    expect(archivedOn([]), 'a Replace dates it the import day: rewrite the rows').toBe(today);
+    const row = change('TR-161', 'Importar respaldo');
+    expect(row, 'the TR-161 row of §0, on the import').toBeTruthy();
+    expect(row, 'the row tells QA that only "Combinar" keeps the day').toContain('con "Combinar", una de ellas que el teléfono ya tenía archivada conserva la fecha en que se archivó');
+    expect(row, 'and what "Reemplazar todo" does').toContain('(con "Reemplazar todo" llega con la fecha de la importación, como las demás)');
+    const decision = read('docs/backlog.md').split('\n').find((line) => line.startsWith('- **An import over the limit** (TR-161)')) ?? '';
+    expect(decision, 'the "An import over the limit" decision of docs/backlog.md').toContain('on a Merge, one the phone already had archived keeps the day it was archived');
+    expect(decision, 'the same decision, on a Replace').toContain('a Replace dates it the import day, like the rest');
+  });
 });
 
 describe('the limit on an import, in the docs (TR-161)', () => {

@@ -302,6 +302,15 @@ describe('a backup import and the limit of 5 active activities (TR-161)', () => 
     expect(device.importedActivities?.filter((a) => a.archived).map((a) => [a.id, a.archivedOn])).toEqual([['old', '2026-03-01'], ['older', null]]);
     expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'h5']);
   });
+  it('Replace: one archived on the phone that the file has active and the limit leaves no place for comes in on the import day, like the rest', async () => {
+    // A Replace takes the phone's data away, the day it archived that activity with it.
+    onPhone(make('old', { archived: true, archivedOn: '2026-03-01' }));
+    const snap = file([...['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => make(id)), make('old')]);
+    expect(appStore.archivedByImport(snap, 'replace')).toBe(1);
+    expect(await appStore.importSnapshot(snap, 'replace')).toBe(1);
+    expect(get('old')).toMatchObject({ archived: true, archivedOn: today() });
+    expect(activeIds()).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
+  });
   it('Merge into a phone already over the limit (an import of build 1.0.0) archives nothing there and brings nothing more in active', async () => {
     onPhone(...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((id) => make(id)));
     expect(await appStore.importSnapshot(file([make('b1')]), 'merge')).toBe(1);

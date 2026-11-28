@@ -314,8 +314,8 @@ export const appStore = {
    * The database takes all of it or, when it refuses any part, none of it, the wipe included (TR-66), and the screens
    * change only once it has: a failed import throws and leaves the data, on the phone and on screen, as it was.
    * It applies the limit of 5 active activities as creating one does (TR-161): those it has no place for come in
-   * archived on the day (one the phone has archived already keeps the day it was), with their whole history, in the
-   * same write. Resolves to how many did.
+   * archived on the day (on a Merge, one the phone has archived already keeps the day it was), with their whole
+   * history, in the same write. Resolves to how many did.
    */
   async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<number> {
     const { activities: incoming, archived } = importedActivities(snap, mode);
