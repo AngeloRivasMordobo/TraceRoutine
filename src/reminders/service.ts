@@ -225,7 +225,9 @@ async function scheduleReminders(): Promise<number> {
   const s = appStore.getState();
   const L = (id: string, date: string) => s.logs[`${id}|${date}`]?.state ?? null;
   const now = new Date();
-  const plan = planReminders(s.activities, todayKey(now), L, {
+  // A QA build's seed link pins "today" (TR-76): the plan starts there, so the seeded days' reminders, long past, never
+  // come during an end-to-end run. Everywhere else it starts on the clock's day.
+  const plan = planReminders(s.activities, appStore.pinnedToday() ?? todayKey(now), L, {
     morningSummary: s.morningSummary,
     morningTime: s.morningTime,
     now: { date: todayKey(now), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` },

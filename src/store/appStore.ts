@@ -10,6 +10,7 @@ import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
 import { isTab, type TabKey } from '../navigation/links';
+import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
@@ -54,6 +55,11 @@ let followSystemLang = false;
  * first draw, and a change tells no listener, since every store change reschedules the reminders.
  */
 let lastTab: TabKey = 'index';
+/**
+ * The day a QA build's seed link pinned "today" to (TR-76, `seedForQa`), until the app is relaunched: it lives in
+ * memory only. Never set in any other build, where "today" follows the clock.
+ */
+let pinnedToday: DateKey | null = null;
 
 /** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
 function langSettings(lang: Lang): Record<string, string> {
@@ -142,8 +148,49 @@ export const appStore = {
     return () => listeners.delete(l);
   },
   refreshToday() {
-    const today = todayKey();
+    const today = pinnedToday ?? todayKey();
     if (today !== state.today) emit({ today });
+  },
+  /** The day "today" is pinned to by a QA build's seed link (TR-76), or null: it follows the clock. */
+  pinnedToday(): DateKey | null {
+    return pinnedToday;
+  },
+  /**
+   * QA builds only (TR-76, src/qa.ts): the end-to-end tests' fixed start, from traceroutine://qa/seed
+   * (src/navigation/qaSeed.ts). Everything is replaced in one write, as a backup's Replace is (TR-66): the sample
+   * activities and their logs, dated from the seed's day (src/store/sample.ts), none, or none and the onboarding as on
+   * a first launch, in the seed's language, with the other settings as on a new install; the privacy choice stays, as
+   * Delete all data keeps it. The screens change once it is written, and "today" is then pinned to the seed's day
+   * until the app is relaunched: refreshToday, and so the midnight timer, keep it, and the reminders are planned from
+   * it. A failed write changes nothing. Any other build ignores it.
+   */
+  async seedForQa(seed: QaSeed): Promise<void> {
+    if (!QA_BUILD) return;
+    const onboarded = seed.data !== 'first-launch';
+    const activities = seed.data === 'sample' ? sampleActivities(seed.today, seed.lang) : [];
+    const logs = seed.data === 'sample' ? sampleLogs(activities, seed.today) : [];
+    const settings: Record<string, string> = {
+      ...langSettings(seed.lang),
+      seeded: '1',
+      analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      ...(onboarded ? { onboarded: '1' } : {}),
+    };
+    await persister.importAll({ wipe: true, settings, activities, logs });
+    pinnedToday = seed.today;
+    lastTab = 'index';
+    setI18nLang(seed.lang);
+    emit({
+      today: seed.today,
+      lang: seed.lang,
+      themeMode: 'dark',
+      onboarded,
+      hintDismissed: false,
+      morningSummary: true,
+      morningTime: '08:00',
+      proInterest: false,
+      activities,
+      logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+    });
   },
   setLang(lang: Lang) {
     setI18nLang(lang);

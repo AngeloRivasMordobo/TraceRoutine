@@ -3,7 +3,8 @@
  * foreground, so with the app open and on screen past midnight Today, Month and Stats stayed on the day before, and a
  * tap at 00:05 logged it. Now a timer moves the store to the new day just after local midnight while the app is in the
  * foreground, and each return to the foreground moves it to the day it is (midnight, travel), as before. Either is a
- * store change, which plans the reminders again (`watchStoreForReminders`).
+ * store change, which plans the reminders again (`watchStoreForReminders`). A day a QA build's seed link pinned stays
+ * (TR-76): `refreshToday` keeps it.
  */
 import { appStore } from './appStore';
 
