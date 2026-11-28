@@ -1,9 +1,10 @@
 /**
  * The process docs say what the code and the board do. docs/metrics.md (TR-89) defines every success metric from the
  * events src/analytics really sends, with the properties it lets through, so a renamed event or a dropped property
- * fails here before a dashboard silently counts nothing.
+ * fails here before a dashboard silently counts nothing. docs/backlog.md records TR-90's seven design decisions with
+ * their owner, date and evidence that still exists, and no doc waits for the interviews TR-85 closed as superseded.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -81,5 +82,49 @@ describe('success metrics (docs/metrics.md, TR-89)', () => {
     const noProOnIos = "iOS has no Pro card (`showsPro('ios')` is `false`)";
     if (showsPro('ios')) expect(doc, 'iOS shows the Pro card now: rewrite "Interest in Pro"').not.toContain(noProOnIos);
     else expect(doc).toContain(noProOnIos);
+  });
+});
+
+describe('design decisions (TR-90) and the interviews (TR-85)', () => {
+  const backlog = read('docs/backlog.md');
+  /** What TR-90 asked, in its order, and the tickets it said each answer affects. */
+  const ASKED: [string, string[]][] = [
+    ['cell style', ['TR-49']],
+    ["Today's layout", ['TR-39', 'TR-40']],
+    ["grid's orientation", ['TR-48']],
+    ['minimum', ['TR-41', 'TR-47']],
+    ['editor', ['TR-33', 'TR-98']],
+    ["side of Today's check", ['TR-40']],
+    ['logo', ['TR-72']],
+  ];
+
+  it('records each of the seven decisions with what was decided, its owner, its date and evidence that exists', () => {
+    const rows = tableAfter(backlog, '### The design decisions of TR-90 (closed 2026-11-27)');
+    expect(rows.map((row) => row[0])).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    rows.forEach(([n, asked, decided, owner, evidence, tickets]) => {
+      const [topic, affects] = ASKED[Number(n) - 1];
+      expect(asked, `row ${n}`).toContain(topic);
+      expect(decided, `row ${n}: the decision, in bold`).toMatch(/^\*\*[^*]+\*\*/);
+      expect(owner, `row ${n}: owner, date and the commit that built it`).toMatch(/^Angelo, 2026-11-27\. Built \d{4}-\d{2}-\d{2} \(`[0-9a-f]{7}`\)/);
+      for (const key of affects) expect(tickets, `row ${n}`).toContain(key);
+      const files = ticks(evidence).filter((tok) => tok.includes('/'));
+      expect(files.length, `row ${n}: evidence in the repo`).toBeGreaterThan(0);
+      for (const file of files) expect(existsSync(join(root, file)), `row ${n}: ${file}`).toBe(true);
+      // a name in the code is in one of the row's files; a screenshot is in both App Store sets
+      for (const name of ticks(evidence).filter((tok) => /^[a-z]+[A-Z]\w*$/.test(tok))) {
+        expect(files.some((file) => read(file).includes(name)), `row ${n}: ${name}`).toBe(true);
+      }
+      for (const shot of ticks(evidence).filter((tok) => /^\d\d-[a-z-]+$/.test(tok))) {
+        for (const locale of ['en-US', 'es-MX']) expect(existsSync(join(root, 'store/app-store/screenshots', locale, `${shot}.png`)), `row ${n}: ${shot}`).toBe(true);
+      }
+    });
+  });
+
+  it('waits for the interviews nowhere: TR-85 was closed as superseded', () => {
+    for (const file of ['docs/backlog.md', 'docs/how-we-work.md', 'README.md']) {
+      expect(read(file), file).not.toMatch(/closed with the (?:interview|findings)|interview findings|does not start until TR-90|starts only after TR-90/i);
+    }
+    expect(backlog).toContain('Angelo closed TR-85 as superseded');
+    expect(read('docs/how-we-work.md')).toContain('the interviews (TR-85) were closed as superseded');
   });
 });

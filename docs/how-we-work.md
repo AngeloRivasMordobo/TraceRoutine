@@ -15,6 +15,6 @@
 
 **Definition of done**: acceptance criteria met · `npm run lint`, `npm run typecheck`, `npm test` green · reviewed on a real device (iOS and Android) · every visible string in `es.json` and `en.json`.
 
-**Gate**: Wave 2 does not start until TR-90 (design decisions) is closed with the interview findings (TR-85).
+**Design decisions**: TR-90's are recorded in [`backlog.md`](backlog.md) with their owner, date and evidence, closed on 2026-11-27 as built; the interviews (TR-85) were closed as superseded. Changing one is a ticket of its own (the alternatives wait in TR-98).
 
 **Ritual**: end-of-sprint review with a demo on a phone; 15-minute weekly look at the metrics dashboard once the beta starts (TR-89).
