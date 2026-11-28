@@ -1823,6 +1823,37 @@ describe('A Today row for a screen reader (TR-75)', () => {
   };
   /** The check's label, read just before the row's. */
   const check = () => pressables.find((p) => p.actions.some((a) => a.name === 'minimum'))?.label;
+  /**
+   * Where a screen reader stops on a screen, in order, read from its markup as React Native exposes it: a control (a
+   * button, a field) is one stop, read by its label or its text, and a text outside a control is one of its own; a view
+   * is no stop, but what it holds is read, unless it hides itself from the screen reader of `os`
+   * (accessibilityElementsHidden on iOS, importantForAccessibility "no-hide-descendants" on Android), as a text can.
+   */
+  const stops = (html: string, os: 'ios' | 'android'): string[] => {
+    const hides = os === 'ios' ? 'data-elements-hidden="true"' : 'data-important-for-accessibility="no-hide-descendants"';
+    const decode = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const read: string[] = [];
+    const open: { hidden: boolean; stop?: { label?: string; text: string } }[] = [];
+    const end = (e: (typeof open)[number]) => {
+      const words = e.stop && !e.hidden && !open.some((o) => o.hidden) ? (e.stop.label ?? e.stop.text).trim() : '';
+      if (words) read.push(decode(words));
+    };
+    for (const [, close, name, attrs, self, text] of html.matchAll(/<(\/?)(\w+)([^>]*?)(\/?)>|([^<]+)/g)) {
+      if (text !== undefined) {
+        const stop = open.find((e) => e.stop)?.stop;
+        if (stop && !open.some((e) => e.hidden)) stop.text += text;
+      } else if (close) {
+        const e = open.pop();
+        if (e) end(e);
+      } else {
+        const control = !open.some((e) => e.stop) && ['button', 'input', 'span'].includes(name);
+        const e = { hidden: attrs.includes(hides), stop: control ? { label: /aria-label="([^"]*)"/.exec(attrs)?.[1], text: '' } : undefined };
+        if (self) end(e);
+        else open.push(e);
+      }
+    }
+    return read;
+  };
   beforeAll(() => appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk', minimal: 'Walk 10 min' })); // every other day, from today
   afterEach(() => appStore.setLog('walk', today(), null));
   afterAll(() => appStore.deleteActivity('walk'));
@@ -1866,6 +1897,23 @@ describe('A Today row for a screen reader (TR-75)', () => {
       const check = pressables.find((p) => p.label === 'Walk: mark as done');
       expect(check?.actions.map((a) => a.name)).toEqual(['minimum', 'skip']);
       expect(row('en').onPress).toBeTypeOf('function');
+    });
+    it(`reads a row as its check and then the row, never the swipe's "SKIP" drawn under it (${os})`, () => {
+      // The label is seen only as the row slides. Read, it was one more stop before every row's check, naming a gesture
+      // a screen-reader user does not make, who skips with the check's Skip action or the row's menu.
+      for (const state of [null, 'skip'] as const) {
+        appStore.setLog('walk', today(), state);
+        for (const lang of LANGS) {
+          const { html } = render(Today, os, lang);
+          const label = t('today.skip', undefined, lang).toUpperCase();
+          expect(html, 'still drawn under the row').toContain(`>${label}</span>`);
+          const read = stops(html, os);
+          const at = read.indexOf(check() ?? '');
+          expect(at, `${lang}, ${state}`).toBeGreaterThan(-1);
+          expect(read.slice(at, at + 2)).toEqual([check(), row(lang).label]);
+          expect(read, `${lang}, ${state}`).not.toContain(label);
+        }
+      }
     });
   }
 });

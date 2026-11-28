@@ -286,7 +286,9 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
 
   return (
     <View style={[styles.rowWrap, { backgroundColor: th.surface2 }]}>
-      <Text style={[styles.skipHint, { color: th.muted }]}>{t('today.skip').toUpperCase()}</Text>
+      {/* The swipe's label, drawn under the row and seen only as it slides. A screen reader skips it: it names a gesture
+          a screen-reader user does not make, who skips with the check's Skip action or the row's menu (TR-75). */}
+      <Text style={[styles.skipHint, { color: th.muted }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{t('today.skip').toUpperCase()}</Text>
       <Animated.View style={{ transform: [{ translateX: tx }] }} {...pan.panHandlers}>
         <View
           style={[
