@@ -12,7 +12,7 @@ describe('stats model', () => {
   it('month stats match the engine and skip archived activities without data', () => {
     const a = daily('a', -10);
     const L = logs((_, d) => (d < TODAY ? 'done' : null));
-    const s = monthStats([a, { ...daily('old', -100), archived: true, end: T(-60) }], 2026, 8, TODAY, L);
+    const s = monthStats([a, { ...daily('old', -100), archived: true, end: T(-60) }], 2026, 8, TODAY, L, []);
     expect(s.rows.map((r) => r.activity.id)).toEqual(['a']);
     expect(s.overall).toEqual({ hits: 10, expected: 10, pct: 100 });
   });
@@ -21,11 +21,11 @@ describe('stats model', () => {
     // Done every day: a 1×/week rule caps hits, the raw count does not. The count starts at
     // the activity's own start (Aug 7), not at the first of the month.
     const L = logs((_, d) => (d <= TODAY ? 'done' : null));
-    const s = monthStats([flex], 2026, 8, TODAY, L);
+    const s = monthStats([flex], 2026, 8, TODAY, L, []);
     expect(s.rows[0].done).toBe(21);
     expect(s.rows[0].done).toBeGreaterThan(s.rows[0].consistency.hits);
     // Logged on the 10th and the 20th, but the activity only starts on the 17th.
-    const partial = monthStats([daily('a', -10)], 2026, 8, TODAY, logs((_, d) => (d < TODAY && d.endsWith('0') ? 'min' : null)));
+    const partial = monthStats([daily('a', -10)], 2026, 8, TODAY, logs((_, d) => (d < TODAY && d.endsWith('0') ? 'min' : null)), []);
     expect(partial.rows[0].done).toBe(1);
   });
   it('finds the best month among months with enough expected days', () => {
@@ -160,16 +160,16 @@ describe("an archived activity's history ends where it stopped (TR-115)", () => 
   const run: Activity = { ...daily('run', 0), start: '2026-10-01', archived: true, archivedOn: '2026-10-16' };
   const history: Log[] = ['01', '02', '03', '04', '05'].map((d) => ({ activityId: 'run', date: `2026-10-${d}`, state: 'done' }));
   const L = logs((id, d) => (id === 'run' && history.some((l) => l.date === d) ? 'done' : null));
-  const october = (activities: Activity[], today = '2026-10-21') => monthStats(activities, 2026, 10, today, L).rows[0]?.consistency;
+  const october = (activities: Activity[], today = '2026-10-21') => monthStats(activities, 2026, 10, today, L, history).rows[0]?.consistency;
 
   it('reads 5 of 15 in October once archived on the 16th, and is not listed in November', () => {
     const counted = withHistoryEnd([run], history);
     expect(counted[0].end).toBe('2026-10-15');
     expect(october(counted)).toEqual({ hits: 5, expected: 15, pct: 33 });
-    expect(monthStats(counted, 2026, 11, '2026-11-10', L).rows).toEqual([]);
+    expect(monthStats(counted, 2026, 11, '2026-11-10', L, history).rows).toEqual([]);
     // Without its archive day, every day after it was a miss.
     expect(october([run])).toEqual({ hits: 5, expected: 20, pct: 25 });
-    expect(monthStats([run], 2026, 11, '2026-11-10', L).rows).toHaveLength(1);
+    expect(monthStats([run], 2026, 11, '2026-11-10', L, history).rows).toHaveLength(1);
   });
   it('keeps a log on the archive day itself', () => {
     expect(withHistoryEnd([run], [...history, { activityId: 'run', date: '2026-10-16', state: 'min' }])[0].end).toBe('2026-10-16');
@@ -179,7 +179,7 @@ describe("an archived activity's history ends where it stopped (TR-115)", () => 
     expect(withHistoryEnd([legacy], history)[0].end).toBe('2026-10-05');
     expect(october(withHistoryEnd([legacy], history))).toEqual({ hits: 5, expected: 5, pct: 100 });
     expect(withHistoryEnd([legacy], [])[0].end).toBe('2026-09-30');
-    expect(monthStats(withHistoryEnd([legacy], []), 2026, 10, '2026-10-21', NO_LOGS).rows).toEqual([]);
+    expect(monthStats(withHistoryEnd([legacy], []), 2026, 10, '2026-10-21', NO_LOGS, []).rows).toEqual([]);
   });
   it('keeps an end that comes first, and the activities that are not archived, as they are', () => {
     const ended: Activity = { ...run, end: '2026-10-10' };
@@ -209,7 +209,7 @@ describe('archived activities are out of every total (TR-115, TR-53, TR-55)', ()
   const counted = withHistoryEnd(stored, history);
 
   it('reads 67 % for October on Stats and on Month, where counting TwoWeek made Stats read 76 %', () => {
-    const october = monthStats(counted, 2026, 10, today, L);
+    const october = monthStats(counted, 2026, 10, today, L, history);
     expect(october.rows.map((r) => [r.activity.id, r.consistency.hits, r.consistency.expected])).toEqual([
       ['Train', 1, 1],
       ['TrendQA', 7, 7],
@@ -223,15 +223,15 @@ describe('archived activities are out of every total (TR-115, TR-53, TR-55)', ()
     expect(buildMonthGrid(stored, 2026, 10, today, L).overall).toEqual(october.overall);
   });
   it('still lists the archived activity, with its own number, in the months it was active', () => {
-    const row = monthStats(counted, 2026, 10, today, L).rows.find((r) => r.activity.id === 'TwoWeek');
+    const row = monthStats(counted, 2026, 10, today, L, history).rows.find((r) => r.activity.id === 'TwoWeek');
     expect(row).toMatchObject({ consistency: { hits: 5, expected: 5, pct: 100 }, done: 5 });
-    expect(monthStats(counted, 2026, 11, '2026-11-10', L).rows.map((r) => r.activity.id)).not.toContain('TwoWeek');
+    expect(monthStats(counted, 2026, 11, '2026-11-10', L, history).rows.map((r) => r.activity.id)).not.toContain('TwoWeek');
   });
   it('gives Stats and Month the same number for every month, archived or brought back', () => {
     const back = stored.map((a) => (a.id === 'TwoWeek' ? { ...a, archived: false, archivedOn: null } : a));
     for (const activities of [stored, back]) {
       for (let m = 6; m <= 12; m++) {
-        const stats = monthStats(withHistoryEnd(activities, history), 2026, m, today, L).overall;
+        const stats = monthStats(withHistoryEnd(activities, history), 2026, m, today, L, history).overall;
         expect(monthOverall(activities, 2026, m, today, L), `month ${m}`).toEqual(stats);
         expect(buildMonthGrid(activities, 2026, m, today, L).overall, `month ${m}`).toEqual(stats);
       }
@@ -327,5 +327,41 @@ describe('the last value, suggested in the log sheet (TR-44)', () => {
     expect(lastValue(history, 'swim', TODAY)).toBe(99);
     expect(lastValue(history, 'run', T(-5))).toBeNull();
     expect(lastValue([], 'run', TODAY)).toBeNull();
+  });
+});
+
+describe("the month's average value of minutes or an amount (TR-44)", () => {
+  const log = (date: string, state: LogState, value?: number | null, activityId = 'read'): Log => ({ activityId, date, state, value });
+  const read: Activity = { ...daily('read', -60), record: 'amount', unit: 'pages' };
+  /** Each row's average for August, its logs read from `list` as the store reads them. */
+  const averages = (activities: Activity[], list: Log[], today = TODAY) =>
+    Object.fromEntries(monthStats(activities, 2026, 8, today, logs((id, d) => list.find((l) => l.activityId === id && l.date === d)?.state ?? null), list).rows.map((r) => [r.activity.id, r.average]));
+
+  it('averages the done and minimum logs of the month that carry a number, 0 included', () => {
+    const list = [
+      log('2026-08-03', 'done', 10),
+      log('2026-08-04', 'min', 0), // 0 is a value
+      log('2026-08-05', 'done', 14.5),
+      log('2026-08-06', 'done', null), // done with "No value"
+      log('2026-08-07', 'done'),
+      log('2026-08-08', 'skip', 9), // a skip has no value, even one left over
+      log('2026-07-31', 'done', 100), // another month
+      log(T(1), 'done', 100), // after today
+      log('2026-08-10', 'done', 50, 'swim'), // another activity
+    ];
+    expect(averages([read], list).read).toBeCloseTo((10 + 0 + 14.5) / 3);
+    // In any order, and the same for minutes.
+    expect(averages([{ ...read, record: 'minutes', unit: null }], [...list].reverse()).read).toBeCloseTo(24.5 / 3);
+  });
+  it("leaves out a log outside the activity's dates", () => {
+    const list = [log('2026-08-03', 'done', 10), log('2026-08-12', 'done', 20), log('2026-08-25', 'done', 90)];
+    // Its start moved to the 5th and its end to the 20th, after those days were logged.
+    expect(averages([{ ...read, start: '2026-08-05', end: '2026-08-20' }], list).read).toBe(20);
+  });
+  it('gives nothing when no log of the month carries a value, and nothing to a check', () => {
+    expect(averages([read], [log('2026-08-03', 'done', null), log('2026-08-04', 'skip')]).read).toBeNull();
+    expect(averages([read], []).read).toBeNull();
+    // A check that once logged an amount (an edit, or a backup) shows none.
+    expect(averages([{ ...read, record: 'check' }], [log('2026-08-03', 'done', 10)]).read).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
-import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
+import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
@@ -41,7 +41,7 @@ export default function StatsScreen() {
   // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115). It keeps its
   // own row, but no total counts it: the month's number is Month's (TR-53).
   const counted = useMemo(() => withHistoryEnd(activities, logList), [activities, logList]);
-  const month = useMemo(() => monthStats(counted, y, m, today, L), [counted, y, m, today, L]);
+  const month = useMemo(() => monthStats(counted, y, m, today, L, logList), [counted, y, m, today, L, logList]);
   // Kept between renders, like the lookup, so the three below are worked out again only when something changed.
   const scope = useMemo(() => statsScope(counted, selected), [counted, selected]);
   const best = useMemo(() => bestMonth(scope, today, L), [scope, today, L]);
@@ -102,9 +102,9 @@ export default function StatsScreen() {
         ) : (
           <>
             <View style={styles.bars}>
-              {month.rows.map(({ activity: a, consistency: c, done }) => {
+              {month.rows.map(({ activity: a, consistency: c, done, average }) => {
                 const on = selected === a.id;
-                return <BarRow key={a.id} activity={a} pct={c.pct} done={done} on={on} onPress={() => setSelected(on ? null : a.id)} />;
+                return <BarRow key={a.id} activity={a} pct={c.pct} done={done} average={average} on={on} onPress={() => setSelected(on ? null : a.id)} />;
               })}
             </View>
 
@@ -150,29 +150,37 @@ export default function StatsScreen() {
 }
 
 /**
- * An activity's row of the month: its name, how many times and its number over a meter in its colour. A tap shows
- * the patterns and the trend of that activity alone. Pressed or hovered it takes a secondary control's tint, which the
- * canvas leaves out, mixed into the chosen row's own ground; keyboard focus rings it inside, as the rows touch (TR-150).
+ * An activity's row of the month: its name, how many times and its number over a meter in its colour. A Minutes or An
+ * amount activity adds the month's average after how many times ("· avg 12 pages", TR-44), written as the value sheet
+ * writes a value. A tap shows the patterns and the trend of that activity alone. Pressed or hovered it takes a
+ * secondary control's tint, which the canvas leaves out, mixed into the chosen row's own ground; keyboard focus rings it
+ * inside, as the rows touch (TR-150).
  */
-function BarRow({ activity: a, pct, done, on, onPress }: { activity: Activity; pct: number | null; done: number; on: boolean; onPress: () => void }) {
+function BarRow({ activity: a, pct, done, average, on, onPress }: { activity: Activity; pct: number | null; done: number; average: number | null; on: boolean; onPress: () => void }) {
   const th = useTheme();
   const color = activityColor(a.color, th);
   const ui = usePressState();
   // The chosen row's ground: its hue at 8 % over the screen's ground, opaque so a press can mix its tint into it.
   const ground = on ? mix(th.bg, color, 0.08) : undefined;
+  const name = `${a.name}${a.archived ? ` · ${t('stats.archived')}` : ''}`;
+  const times = tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done);
+  const unit = a.record === 'minutes' ? t('today.minutesUnit') : a.unit;
+  const value = average === null ? null : `${formatNumber(average)}${unit ? ` ${unit}` : ''}`;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      // What the row shows, as Month names its rows, with the average in full words ("average 12 pages").
+      accessibilityLabel={[name, times, value && t('stats.averageLabel', { value }), pct === null ? null : `${pct}%`].filter(Boolean).join(', ')}
       accessibilityState={{ selected: on }}
       {...ui.handlers}
       style={[styles.barRow, on && { borderColor: rgba(color, 0.4) }, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground }, ui.focused && focusRing(th, true)]}>
       <View style={styles.barTop}>
         <ActivityIcon name={a.icon} color={color} size={13} />
         <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>
-          {a.name}{a.archived ? ` · ${t('stats.archived')}` : ''}
+          {name}
         </Text>
-        <Text style={[styles.barDetail, { color: th.subtle }]}>{tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done)}</Text>
+        <Text style={[styles.barDetail, { color: th.subtle }]}>{value === null ? times : `${times} · ${t('stats.average', { value })}`}</Text>
         <Text style={[styles.barPct, { color }]}>{pct === null ? '–' : `${pct}%`}</Text>
       </View>
       <View style={[styles.track, { backgroundColor: th.surface2 }]}>
@@ -218,8 +226,9 @@ const styles = StyleSheet.create({
   bars: { marginTop: space[6], gap: 0 },
   barRow: { borderWidth: 1, borderColor: 'transparent', borderRadius: radius.md, padding: space[2] },
   barTop: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: space[1] },
-  barName: { flex: 1, fontFamily: font.medium, fontSize: font.size.label },
-  barDetail: { fontFamily: font.family, fontSize: font.size.meta },
+  // The name keeps 35 % of the row: a longer detail (an average, a larger text size) wraps rather than hide it.
+  barName: { flex: 1, minWidth: '35%', fontFamily: font.medium, fontSize: font.size.label },
+  barDetail: { flexShrink: 1, textAlign: 'right', fontFamily: font.family, fontSize: font.size.meta },
   barPct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.xs, width: 40, textAlign: 'right' },
   track: { height: 5, borderRadius: 3, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },

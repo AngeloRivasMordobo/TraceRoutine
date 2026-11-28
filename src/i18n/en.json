@@ -237,7 +237,9 @@
     "times": "{n} times",
     "timesOne": "1 time",
     "sessions": "{n} sessions",
-    "sessionsOne": "1 session"
+    "sessionsOne": "1 session",
+    "average": "avg {value}",
+    "averageLabel": "average {value}"
   },
   "settings": {
     "title": "Settings",

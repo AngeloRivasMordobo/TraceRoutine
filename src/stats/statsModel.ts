@@ -85,19 +85,49 @@ export interface MonthRow {
    * included (TR-157).
    */
   done: number;
+  /** Minutes or an amount: the average of the values logged that month (TR-44). Null with none, and for a check. */
+  average: number | null;
 }
 
 /**
  * Stats' month: a row for every activity in the totals and for an archived one with something due that month, and
- * the month's number, which leaves the archived rows out (`monthOverall`).
+ * the month's number, which leaves the archived rows out (`monthOverall`). `logs` are the same logs `L` reads, for
+ * the values.
  */
-export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup): { rows: MonthRow[]; overall: Consistency } {
+export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup, logs: Iterable<Log>): { rows: MonthRow[]; overall: Consistency } {
   const { first, last } = monthRange(y, m);
+  const values = monthValues(logs, first, last, today);
   const rows = activities
-    .map((activity) => ({ activity, consistency: consistency(activity, first, last, today, L), done: doneDays(activity, first, last, today, L) }))
+    .map((activity) => ({ activity, consistency: consistency(activity, first, last, today, L), done: doneDays(activity, first, last, today, L), average: averageValue(activity, values.get(activity.id)) }))
     .filter((r) => r.consistency.expected > 0 || countsInTotals(r.activity));
   // Every activity in the totals has its row, so these are monthOverall's numbers, without working them out again.
   return { rows, overall: aggregate(rows.filter((r) => countsInTotals(r.activity)).map((r) => r.consistency)) };
+}
+
+type Value = { date: DateKey; value: number };
+
+/** The values logged in [first, last] up to today, by activity: done and minimum logs that carry a number (0 is one). */
+function monthValues(logs: Iterable<Log>, first: DateKey, last: DateKey, today: DateKey): Map<string, Value[]> {
+  const byActivity = new Map<string, Value[]>();
+  for (const l of logs) {
+    if (!isHit(l.state) || typeof l.value !== 'number' || !Number.isFinite(l.value)) continue;
+    if (isBefore(l.date, first) || isBefore(last, l.date) || isBefore(today, l.date)) continue;
+    const list = byActivity.get(l.activityId);
+    if (list) list.push({ date: l.date, value: l.value });
+    else byActivity.set(l.activityId, [{ date: l.date, value: l.value }]);
+  }
+  return byActivity;
+}
+
+/**
+ * The month's average of a Minutes or An amount activity (TR-44): its values inside its dates, on the days `done`
+ * counts. A log with "No value" and a skip have none. Null when no day has one, and for a check, whatever an edit or
+ * a backup left in its logs.
+ */
+function averageValue(activity: Activity, values: readonly Value[] = []): number | null {
+  if (activity.record === 'check') return null;
+  const inside = values.filter((v) => inWindow(activity, v.date));
+  return inside.length ? inside.reduce((sum, v) => sum + v.value, 0) / inside.length : null;
 }
 
 /** Every day `consistency` counts over [first, last] (`countedRange`) up to today that carries a done or minimum log. */

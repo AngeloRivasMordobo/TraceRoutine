@@ -2347,3 +2347,63 @@ describe('Stats and Month leave archived activities out of every total (TR-115, 
     expect(gone.html).toContain('<polyline');
   });
 });
+
+describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () => {
+  // October 2026: Read is logged in pages, Guitar in minutes, and Walk, a check, keeps its row as it was.
+  const clear = () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+  };
+  const add = (id: string, start: string, extra: Partial<Activity> = {}) =>
+    appStore.upsertActivity({ ...newDraft(id, start), name: id, reminder: null, freq: { type: 'daily' }, ...extra });
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-21T12:00:00'));
+    appStore.refreshToday();
+    clear();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(clear);
+
+  function october(lang: Lang) {
+    add('Read', '2026-10-01', { record: 'amount', unit: lang === 'es' ? 'páginas' : 'pages' });
+    add('Guitar', '2026-10-14', { record: 'minutes' });
+    add('Walk', '2026-10-14');
+    appStore.setLog('Read', '2026-10-14', 'done', { value: 10 });
+    appStore.setLog('Read', '2026-10-15', 'min', { value: 15 });
+    appStore.setLog('Read', '2026-10-16', 'done'); // done with "No value"
+    appStore.setLog('Read', '2026-10-17', 'skip');
+    for (const [day, value] of [[14, 25], [15, 30], [16, 20]]) appStore.setLog('Guitar', `2026-10-${day}`, 'done', { value });
+    // A check with a value from a backup still shows none.
+    for (let day = 14; day <= 20; day++) appStore.setLog('Walk', `2026-10-${day}`, 'done', day === 14 ? { value: 3 } : {});
+  }
+  const shown = {
+    en: ['Read 3 times · avg 12.5 pages 15%', 'Guitar 3 times · avg 25 min 43%', 'Walk 7 times 100%'],
+    es: ['Read 3 veces · promedio 12,5 páginas 15%', 'Guitar 3 veces · promedio 25 min 43%', 'Walk 7 veces 100%'],
+  };
+  const heard = {
+    en: ['Read, 3 times, average 12.5 pages, 15%', 'Guitar, 3 times, average 25 min, 43%', 'Walk, 7 times, 100%'],
+    es: ['Read, 3 veces, promedio 12,5 páginas, 15%', 'Guitar, 3 veces, promedio 25 min, 43%', 'Walk, 7 veces, 100%'],
+  };
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`writes the average after how many times, with one decimal at most, and a screen reader hears it (${os}, ${lang})`, () => {
+        october(lang);
+        const { text } = render(Stats, os, lang);
+        for (const row of shown[lang]) expect(text).toContain(row);
+        expect(pressables.map((p) => p.label).filter((label) => /^(Read|Guitar|Walk),/.test(label))).toEqual(heard[lang]);
+      });
+    }
+  }
+  it('writes no average in a month with no value logged', () => {
+    october('en');
+    route.params = { y: '2026', m: '11', at: '1' };
+    const { text } = render(Stats, 'ios', 'en');
+    expect(text).toContain('Read 0 times –');
+    expect(text).not.toContain('avg');
+    expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
+  });
+});

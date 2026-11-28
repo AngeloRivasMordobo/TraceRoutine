@@ -237,7 +237,9 @@
     "times": "{n} veces",
     "timesOne": "1 vez",
     "sessions": "{n} sesiones",
-    "sessionsOne": "1 sesión"
+    "sessionsOne": "1 sesión",
+    "average": "promedio {value}",
+    "averageLabel": "promedio {value}"
   },
   "settings": {
     "title": "Ajustes",

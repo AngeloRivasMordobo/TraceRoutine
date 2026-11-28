@@ -507,7 +507,7 @@ Already declared in the binary: `app.json` → `ios.config.usesNonExemptEncrypti
 
 **For the next set**: the same method (iOS Simulator, Release build, status bar 9:41, see `screenshots/README.md`), or the TestFlight build on a real iPhone (RELEASE-IOS.md §8), with the app in the screenshot's language and the default dark theme. The es-MX and es-ES sets can use the same Spanish screenshots with their own captions; en-US needs the app in English.
 
-**Sample data** (create it before capturing; at most 5 active activities). Set each activity's "Empieza" / "Starts" date 3 to 4 weeks back and fill the past by tapping cells in Month, so Stats has numbers and a trend. In build 1.0.0 (1) a tap can land on the next day (fallo 1 of "Fallos conocidos"): check every cell after tapping it. Avoid medication or treatment activities in the screenshots.
+**Sample data** (create it before capturing; at most 5 active activities). Set each activity's "Empieza" / "Starts" date 3 to 4 weeks back and fill the past by tapping cells in Month, so Stats has numbers and a trend. From 1.0.1, give some of the days of Read, Guitar and Meditate a value (a long-press on the cell opens its day sheet, with the value field), so their rows in Stats show the month's average ("· avg 12 pages", TR-44). In build 1.0.0 (1) a tap can land on the next day (fallo 1 of "Fallos conocidos"): check every cell after tapping it. Avoid medication or treatment activities in the screenshots.
 
 | Spanish | English | Frequency | Log type and minimum |
 |---|---|---|---|
@@ -526,7 +526,7 @@ Already declared in the binary: `app.json` → `ios.config.usesNonExemptEncrypti
 | 3 | Editor · "Si un día no lo haces" / "If you miss a day" | The two cards, "Sigue el calendario" and "Cuenta desde la última vez" / "Follows the calendar" and "Counts from the last time" |
 | 4 | Today · minimum | A row logged as the minimum (long-press), or the "¿Cuánto?" / "How much?" sheet for minutes |
 | 5 | Month | The grid with done, minimum, skipped and off days, and today marked |
-| 6 | Stats | Month consistency, per activity, best month, best and worst weekday, 12-week trend |
+| 6 | Stats | Month consistency, per activity (from 1.0.1, with the month's average after "N times" on the rows logged in pages or minutes, TR-44), best month, best and worst weekday, 12-week trend |
 | 7 | Reminders | Settings → "Activar avisos" / "Turn on reminders" with the explanation "Un aviso, solo los días que toca" / "One heads-up, only on due days" on screen (it only shows before the permission is answered, so capture it on a fresh install) |
 | 8 | Settings | Language, theme, reminders, export and backup rows and the "Tus datos viven en tu dispositivo" / "Your data lives on your device" footer |
 
