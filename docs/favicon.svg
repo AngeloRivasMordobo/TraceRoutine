@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- TraceRoutine app icon, direction "Trace" (design 1i): cells filling up toward today's empty slot. -->
+  <!-- TraceRoutine app icon, direction "Trace" (design 1i): cells filling up toward today's empty slot.
+       The outline's stroke lies inside its cell, as the canvas draws the border, so all four cells are 128 wide.
+       The product page's favicon: the drawing of brand/trace-icon.svg, which src/about/site.test.ts compares. -->
   <defs>
     <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="36"/></filter>
   </defs>
@@ -9,6 +11,6 @@
     <rect x="348" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.75"/>
     <rect x="512" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.32"/>
     <rect x="648" y="420" width="184" height="184" rx="60" fill="#968ae0" fill-opacity="0.55" filter="url(#glow)"/>
-    <rect x="676" y="448" width="128" height="128" rx="33" fill="none" stroke="#796cbf" stroke-width="12"/>
+    <rect x="682" y="454" width="116" height="116" rx="27" fill="none" stroke="#796cbf" stroke-width="12"/>
   </g>
 </svg>

@@ -198,6 +198,11 @@ describe('product page (docs/index.html, TR-84)', () => {
     expect(existsSync(join(root, 'docs/favicon.svg'))).toBe(true);
   });
 
+  it('takes the brand mark as its favicon: the drawing of brand/trace-icon.svg, whose outline lies inside its cell (TR-72)', () => {
+    const drawing = (path: string) => read(path).replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim();
+    expect(drawing('docs/favicon.svg'), 'docs/favicon.svg is a copy of brand/trace-icon.svg: copy the mark again').toBe(drawing('brand/trace-icon.svg'));
+  });
+
   it('sells nothing and promises nothing to come: no Pro, prices, purchases, waitlist or "coming soon"', () => {
     const words = page.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ');
     expect(words).not.toMatch(/\bpro\b|premium|[$€]|\bprecios?\b|\bprices?\b|\bpricing\b|\bgratis\b|\bfree\b|\bcompras?\b|purchase|suscrip|subscri|lista de espera|waitlist|wait list|próximamente|coming soon/i);

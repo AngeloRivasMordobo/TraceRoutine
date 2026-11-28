@@ -1,6 +1,6 @@
 # Brand
 
-- `trace-icon.svg`: the mark, direction "Trace" (design canvas 1i, "Traza"): three cells done and the next one waiting. It fades solid, then 75 %, then 32 %, then the outline with its glow, as the in-app logo does (`src/ui/Logo.tsx`), in the accent ramp (accent-500 cells and glow, an accent-600 outline whose stroke lies inside its cell) on the dark theme's ground (`#161826`). It is the source of every icon PNG.
+- `trace-icon.svg`: the mark, direction "Trace" (design canvas 1i, "Traza"): three cells done and the next one waiting. It fades solid, then 75 %, then 32 %, then the outline with its glow, as the in-app logo does (`src/ui/Logo.tsx`), in the accent ramp (accent-500 cells and glow, an accent-600 outline whose stroke lies inside its cell) on the dark theme's ground (`#161826`). It is the source of every icon PNG, and `docs/favicon.svg`, the product page's favicon (TR-84), is a copy of it: copy it again when the mark changes (`src/about/site.test.ts` compares the two).
 - `wordmark.svg`: the wordmark (1k), the "o" of Routine a completed cell, set in Inter Medium. Nothing is exported from it yet.
 
 ## Exporting the icons
