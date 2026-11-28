@@ -378,7 +378,7 @@ const weeksCountWhole = (() => {
   /** The month's number for `a` in Stats, if Month gives the same one (null when they differ). */
   const counted = (a: Activity, L: LogLookup, ym: string) => {
     const [y, m] = ym.split('-').map(Number);
-    const stats = monthStats([a], y, m, after, L).rows[0]?.consistency;
+    const stats = monthStats([a], y, m, after, L, []).rows[0]?.consistency;
     return isDeepStrictEqual(stats, buildMonthGrid([a], y, m, after, L).rows[0]?.consistency) ? stats : null;
   };
   const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);

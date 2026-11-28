@@ -117,7 +117,7 @@ describe('a number of times a week in Stats and Month: whole weeks, each in the 
   it('reads 100 % in every month for a goal met every week, the same in Stats as in Month', () => {
     // Build 1.0.0 (1) read 80 % for October and 81 % for November, in both.
     for (const m of [10, 11, 12]) {
-      const stats = monthStats([read], 2026, m, DEC_2, monToWed);
+      const stats = monthStats([read], 2026, m, DEC_2, monToWed, []);
       const month = buildMonthGrid([read], 2026, m, DEC_2, monToWed);
       expect(stats.overall.pct, `2026-${m}`).toBe(100);
       expect(month.rows[0].consistency, `2026-${m}`).toEqual(stats.rows[0].consistency);
@@ -126,17 +126,17 @@ describe('a number of times a week in Stats and Month: whole weeks, each in the 
   });
   it("counts as the month's sessions the days done in its weeks, days of the month before or after included", () => {
     // October: 15 sessions, 3 of them in September. Its number counts them, so "N sessions" does too.
-    expect(monthStats([read], 2026, 10, DEC_2, monToWed).rows[0]).toMatchObject({ done: 15, consistency: { hits: 15, expected: 15 } });
+    expect(monthStats([read], 2026, 10, DEC_2, monToWed, []).rows[0]).toMatchObject({ done: 15, consistency: { hits: 15, expected: 15 } });
     // November leaves Monday 30 November to December, whose week it starts; that week is still running.
-    expect(monthStats([read], 2026, 11, DEC_2, monToWed).rows[0]).toMatchObject({ done: 12, consistency: { hits: 12, expected: 12 } });
-    expect(monthStats([read], 2026, 12, DEC_2, monToWed).rows[0]).toMatchObject({ done: 3, consistency: { hits: 3, expected: 3 } });
+    expect(monthStats([read], 2026, 11, DEC_2, monToWed, []).rows[0]).toMatchObject({ done: 12, consistency: { hits: 12, expected: 12 } });
+    expect(monthStats([read], 2026, 12, DEC_2, monToWed, []).rows[0]).toMatchObject({ done: 3, consistency: { hits: 3, expected: 3 } });
   });
   it('makes no month the best one for starting on a Monday', () => {
     // Monday, Wednesday and Friday from Monday 1 June 2026, seen on Friday 27 November: every month is met. Build
     // 1.0.0 (1) named June, the one month of them that starts on a Monday; it is the latest of the best now.
     const run: Activity = { ...daily('run', 0), start: '2026-06-01', freq: { type: 'perWeek', times: 3 } };
     const mwf = logs((_, d) => ([1, 3, 5].includes(weekday(d)) && d <= '2026-11-27' ? 'done' : null));
-    for (let m = 6; m <= 11; m++) expect(monthStats([run], 2026, m, '2026-11-27', mwf).overall.pct, `2026-${m}`).toBe(100);
+    for (let m = 6; m <= 11; m++) expect(monthStats([run], 2026, m, '2026-11-27', mwf, []).overall.pct, `2026-${m}`).toBe(100);
     expect(bestMonth([run], '2026-11-27', mwf)).toMatchObject({ y: 2026, m: 11, pct: 100 });
   });
   it('keeps the 12-week trend of whole weeks, and a first week from a Saturday expects only its two days', () => {
