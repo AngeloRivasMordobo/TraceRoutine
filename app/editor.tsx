@@ -501,8 +501,8 @@ export default function EditorScreen() {
           <ErrorText>{err('time')}</ErrorText>
 
           <View style={{ height: space[10] }} />
-          <Button label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} disabled={!draft.name.trim()} />
-          {!draft.name.trim() && <Help>{t('editor.saveDisabled')}</Help>}
+          {/* Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31). */}
+          <Button label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />

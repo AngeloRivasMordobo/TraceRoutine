@@ -85,6 +85,15 @@ describe('editor model', () => {
       expect([...ERROR_ORDER].sort()).toEqual(Object.keys(DRAFT_ERROR_TEXT).sort());
       expect(new Set(ERROR_ORDER).size).toBe(ERROR_ORDER.length);
     });
+    it("stops at the Name field first, with the canvas's words, when the name is missing (TR-132, TR-31)", () => {
+      // "Create activity" is always active: with no name, the tap lands on the field at the top of the form.
+      expect(firstError(validateDraft(newDraft('x', TODAY)))).toBe('name');
+      const many = { ...newDraft('x', TODAY), record: 'amount' as const, unit: '', end: '2026-08-01', freq: { ...defaultRule(), type: 'weekdays' as const, days: [] } };
+      expect(validateDraft(many)).toEqual(['name', 'unit', 'end', 'days']);
+      expect(firstError(validateDraft(many))).toBe('name');
+      expect(t(DRAFT_ERROR_TEXT.name, undefined, 'en')).toBe('Give the activity a name.');
+      expect(t(DRAFT_ERROR_TEXT.name, undefined, 'es')).toBe('Ponle un nombre a la actividad.');
+    });
     it('picks the one highest on the screen, whatever order validation found them in', () => {
       const d = { ...newDraft('x', TODAY), name: 'Read', record: 'amount' as const, unit: '', end: '2026-08-01', reminder: '25:99' };
       expect(validateDraft(d)).toEqual(['unit', 'end', 'time']);

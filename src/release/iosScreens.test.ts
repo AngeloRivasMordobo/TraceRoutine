@@ -700,6 +700,41 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
     expect(haptics.played).toEqual([]);
     expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
   });
+  // "Create activity" was dimmed until the name had a letter, with "Add a name to save" under it. It is always active
+  // now, as the canvas's: with no name a tap stops at the Name field, which comes first in the form, and its error,
+  // "Give the activity a name.", shows under it as every field's does (TR-132, TR-31). Nothing pops up.
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`keeps "Create activity" active with no name: a tap saves nothing, says nothing and plays nothing (${os}, ${lang})`, async () => {
+        notifications.granted = true;
+        const { text } = render(Editor, os, lang);
+        expect(pressables.find((p) => p.label === t('editor.create', undefined, lang))).toMatchObject({ disabled: false, style: { opacity: 1 } });
+        expect(text).not.toContain({ en: 'Add a name to save', es: 'Ponle un nombre para guardar' }[lang]);
+        press(t('editor.create', undefined, lang));
+        await settle();
+        expect(appStore.getState().activities).toEqual([]);
+        expect(currentToast()).toBeNull();
+        expect(haptics.played).toEqual([]);
+        expect(alerts).toEqual([]);
+      });
+    }
+    it(`keeps "Save" active on an edit whose name is gone, and saves nothing there (${os})`, async () => {
+      // Stored with no name, which no form lets through, as the field reads once its name is cleared.
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('nameless', today()), name: '' });
+      route.params = { id: 'nameless' };
+      render(Editor, os, 'en');
+      expect(pressables.find((p) => p.label === t('editor.save', undefined, 'en'))?.disabled).toBe(false);
+      press(t('editor.save', undefined, 'en'));
+      await settle();
+      expect(currentToast()).toBeNull();
+      expect(haptics.played).toEqual([]);
+      expect(appStore.getState().activities.map((a) => a.name)).toEqual(['']);
+    });
+  }
+  it('has no words left for the dimmed button', () => {
+    for (const lang of LANGS) expect(t('editor.saveDisabled', undefined, lang), lang).toBe('editor.saveDisabled');
+  });
   // A reminder not written "HH:MM" comes only from a hand-edited backup (TR-107). Its field shows the time it says
   // ("7:30" as 07:30), and Save used to stop at "Invalid time (HH:MM)." under it: it now keeps that time.
   for (const os of ['ios', 'android'] as const) {
