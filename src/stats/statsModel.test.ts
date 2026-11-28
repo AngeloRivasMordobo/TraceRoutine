@@ -82,6 +82,26 @@ describe('the weekday pattern leaves a number of times a week out (TR-56)', () =
   });
 });
 
+describe('the day you miss most is one done less often than the best day (TR-56)', () => {
+  // A daily activity since Monday 3 August 2026, seen on Monday 30 November.
+  const walk: Activity = { ...daily('walk', 0), start: '2026-08-03' };
+  it('names none when every day was done, where it named Saturday, the last of the week', () => {
+    const all = weekdayPattern([walk], '2026-11-30', logs(() => 'done'));
+    expect(all.perDay.map((d) => d.pct)).toEqual([100, 100, 100, 100, 100, 100, 100]);
+    expect(all).toMatchObject({ enough: true, best: 0, worst: null });
+  });
+  it('names none when every weekday was done as often, below 100 % too', () => {
+    // Twelve weeks from Monday 7 September, the first one not done: 11 of 12 on every weekday.
+    const since7: Activity = { ...walk, start: '2026-09-07' };
+    const tied = weekdayPattern([since7], '2026-11-30', logs((_, d) => (d <= '2026-09-13' ? null : 'done')));
+    expect(tied.perDay.map((d) => [d.hits, d.expected])).toEqual(Array.from({ length: 7 }, () => [11, 12]));
+    expect(tied).toMatchObject({ enough: true, best: 0, worst: null });
+  });
+  it('still names the weekday done least often', () => {
+    expect(weekdayPattern([walk], '2026-11-30', logs((_, d) => (d === '2026-11-18' ? null : 'done')))).toMatchObject({ best: 0, worst: 3 });
+  });
+});
+
 describe('the 12-week trend (TR-57)', () => {
   // TODAY is a Thursday: its week starts on Monday 2026-08-24, the one before on 2026-08-17.
   const a = daily('a', -20); // due every day since Friday 2026-08-07: four weeks with something due

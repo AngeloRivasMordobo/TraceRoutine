@@ -178,6 +178,7 @@ export interface WeekdayPattern {
   /** index 0 = Sunday … 6 = Saturday */
   perDay: { expected: number; hits: number; pct: number | null }[];
   best: number | null;
+  /** The weekday done least often, only when that is less often than `best`. */
   worst: number | null;
   enough: boolean;
   dueDays: number;
@@ -187,7 +188,9 @@ export interface WeekdayPattern {
  * Best/worst weekday over the last `days` days, counting only days that were due (calendar rules and hits/misses per
  * day). A number of times a week has no due weekday: its days are available, not required (docs/glossary.md), so a
  * day it was not done on is no miss, and it is left out (TR-56). Counting them, a goal met every week on Friday,
- * Saturday and Sunday read "You miss most on: Thursday".
+ * Saturday and Sunday read "You miss most on: Thursday". The day you miss most is a weekday done less often than the
+ * best one: with every weekday that ranks at the same share (every day done, say) there is none, where the sort,
+ * which keeps ties in weekday order, named Saturday (TR-56).
  */
 export function weekdayPattern(activities: Activity[], today: DateKey, L: LogLookup, days = 90): WeekdayPattern {
   const perDay = Array.from({ length: 7 }, () => ({ expected: 0, hits: 0, pct: null as number | null }));
@@ -206,7 +209,9 @@ export function weekdayPattern(activities: Activity[], today: DateKey, L: LogLoo
   for (const p of perDay) p.pct = p.expected ? Math.round((p.hits / p.expected) * 100) : null;
   const enough = dueDays >= MIN_DAYS_FOR_PATTERNS;
   const ranked = perDay.map((p, i) => ({ i, p })).filter((x) => x.p.expected >= 3 && x.p.pct !== null).sort((x, y) => (y.p.pct ?? 0) - (x.p.pct ?? 0));
-  return { perDay, best: enough && ranked.length ? ranked[0].i : null, worst: enough && ranked.length > 1 ? ranked[ranked.length - 1].i : null, enough, dueDays };
+  const [top, bottom] = [ranked[0], ranked[ranked.length - 1]];
+  const worst = enough && ranked.length > 1 && (bottom.p.pct ?? 0) < (top.p.pct ?? 0) ? bottom.i : null;
+  return { perDay, best: enough && top ? top.i : null, worst, enough, dueDays };
 }
 
 export interface WeekPoint {

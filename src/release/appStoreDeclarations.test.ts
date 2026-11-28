@@ -30,7 +30,7 @@ import record from '../../store/app-store/app-store-declarations.json';
 import { PRIVACY_POLICY_URL, privacyPolicyUrl, SUPPORT_EMAIL } from '../about/links';
 import { analyticsAllowed } from '../analytics/policy';
 import { parseBackup, toBackup } from '../data/backup';
-import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
+import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, isHit, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
 import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
@@ -405,6 +405,8 @@ const numberWord = (lang: Lang, n: number) => (lang === 'es' ? NUMBER_WORDS_ES :
 const STATS_TODAY = addDays(FIXTURE_START, 140);
 const dailySince = (days: number): Activity => ({ ...fixture('s', { type: 'daily' }), start: addDays(STATS_TODAY, -days) });
 const EVERY_DAY_DONE: LogLookup = () => 'done';
+/** `L` with every `wd` (0 = Sunday … 6 = Saturday) not done: the day you miss most, once Stats names one. */
+const notDoneOn = (L: LogLookup, wd: number): LogLookup => (id, d) => (weekday(d) === wd ? null : L(id, d));
 /** The first number of past due days (1 to 120) at which `test` holds for that daily activity, or null. */
 function firstDay(test: (a: Activity) => boolean): number | null {
   for (let days = 1; days <= 120; days++) if (test(dailySince(days))) return days;
@@ -489,40 +491,50 @@ const statsNamesWeekdays =
   /const pattern = useMemo\(\(\) => weekdayPattern\(scope, today, L\),/.test(statsScreen) &&
   statsScreen.includes("pattern.enough && pattern.best !== null ? days[pattern.best] : '–'") &&
   statsScreen.includes("pattern.enough && pattern.worst !== null ? days[pattern.worst] : '–'");
-/** The due days of `a` per weekday (0 = Sunday) in the 90 days before STATS_TODAY that weekdayPattern looks back over. */
-function dueDaysPerWeekday(a: Activity, L: LogLookup): number[] {
-  const per = Array.from({ length: 7 }, () => 0);
+/**
+ * The due days of `a` per weekday (0 = Sunday) in the 90 days before STATS_TODAY that weekdayPattern looks back over,
+ * and how many of them `L` has done or at the minimum.
+ */
+function dueDaysPerWeekday(a: Activity, L: LogLookup): { due: number; done: number }[] {
+  const per = Array.from({ length: 7 }, () => ({ due: 0, done: 0 }));
   for (let i = 1; i <= 90; i++) {
     const d = addDays(STATS_TODAY, -i);
-    if (!isBefore(d, a.start) && isDue(a, d, L)) per[weekday(d)] += 1;
+    if (isBefore(d, a.start) || !isDue(a, d, L)) continue;
+    per[weekday(d)].due += 1;
+    if (isHit(L(a.id, d))) per[weekday(d)].done += 1;
   }
   return per;
 }
 /**
  * When Stats names the best weekday and the day you miss most, as the review notes of 1.0.1 say it: the best weekday
- * needs `scheduled` due days and a weekday due `times` times, and the day you miss most a second such weekday. Run
- * behind the screen's gate on the daily and the Monday-Wednesday-Friday activity, each done on every due day, with its
- * start moved back a day at a time: what the screen shows is exactly what that says, and both are named at some point.
- * The notes of 1.0.0 said "patterns appear after 14 scheduled days", which a daily activity meets only at 15 and 16
- * (fallo 6, now in the record's history). false when the screen's gate or weekdays are not found: update this check.
+ * needs `scheduled` due days and a weekday due `times` times, and the day you miss most a second such weekday, done
+ * less often than the best (TR-56). Run behind the screen's gate on the daily and the Monday-Wednesday-Friday activity,
+ * each done on every due day and again with its Wednesdays not done, with its start moved back a day at a time: what
+ * the screen shows is exactly what that says, and both are named at some point. With every due day done no weekday is
+ * done less often, so Stats names no day you miss most; build 1.0.0 (1) named the last weekday of the week. The notes
+ * of 1.0.0 said "patterns appear after 14 scheduled days", which a daily activity meets only at 15 and 16 (fallo 6,
+ * now in the record's history). false when the screen's gate or weekdays are not found: update this check.
  */
 function patternsAsTheNotesSay(scheduled: number, times: number): boolean {
   if (!statsGate || !statsNamesWeekdays) return false;
-  return Object.values(STATS_FIXTURES).every(({ rule, L }) => {
-    const runs = Array.from({ length: 120 }, (_, i) => {
-      const a = { ...fixture('s', rule), start: addDays(STATS_TODAY, -(i + 1)) };
-      const shown = statsShowsNumbers([a], logsOf(a, L), L);
-      const pattern = weekdayPattern([a], STATS_TODAY, L);
-      const per = dueDaysPerWeekday(a, L);
-      const enough = per.reduce((sum, n) => sum + n, 0) >= scheduled;
-      const often = per.filter((n) => n >= times).length;
-      return {
-        best: shown && pattern.enough && pattern.best !== null,
-        worst: shown && pattern.enough && pattern.worst !== null,
-        saysBest: shown && enough && often >= 1,
-        saysWorst: shown && enough && often >= 2,
-      };
-    });
+  return Object.values(STATS_FIXTURES).every(({ rule, L: everyDueDay }) => {
+    const runs = [everyDueDay, notDoneOn(everyDueDay, 3)].flatMap((L) =>
+      Array.from({ length: 120 }, (_, i) => {
+        const a = { ...fixture('s', rule), start: addDays(STATS_TODAY, -(i + 1)) };
+        const shown = statsShowsNumbers([a], logsOf(a, L), L);
+        const pattern = weekdayPattern([a], STATS_TODAY, L);
+        const per = dueDaysPerWeekday(a, L);
+        const enough = per.reduce((sum, w) => sum + w.due, 0) >= scheduled;
+        const often = per.filter((w) => w.due >= times);
+        const bestShare = Math.max(...often.map((w) => w.done / w.due));
+        return {
+          best: shown && pattern.enough && pattern.best !== null,
+          worst: shown && pattern.enough && pattern.worst !== null,
+          saysBest: shown && enough && often.length >= 1,
+          saysWorst: shown && enough && often.length >= 2 && often.some((w) => w.done / w.due < bestShare),
+        };
+      }),
+    );
     return runs.some((r) => r.worst) && runs.every((r) => r.best === r.saysBest && r.worst === r.saysWorst);
   });
 }
@@ -1001,7 +1013,7 @@ const CHECKS: Record<Key, Check> = {
       const times = first && first.best !== null ? first.perDay[first.best].expected : null;
       return {
         now: enoughFrom !== null && bestFrom !== null && bestFrom > enoughFrom ? times : { enoughFrom, bestFrom, times, problem: 'the scheduled days bind first, so a daily activity no longer tells how often a weekday has to be due: measure it on another activity' },
-        evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: how many times the best weekday had been due on the first day Stats names it (a weekday ranks once it has been due that often, x.p.expected >= 3); the day you miss most needs a second such weekday',
+        evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: how many times the best weekday had been due on the first day Stats names it (a weekday ranks once it has been due that often, x.p.expected >= 3); the day you miss most needs a second such weekday, done less often than the best',
       };
     }),
     asc: 'App Review Information → Notes (step 3: "a weekday due … times") with the next version.',
@@ -1009,10 +1021,14 @@ const CHECKS: Record<Key, Check> = {
   },
   weekdayPatternShownAfterDays: {
     verify: same(() => {
-      const pattern = (a: Activity) => weekdayPattern([a], STATS_TODAY, EVERY_DAY_DONE);
+      // The day you miss most is a weekday done less often than the best (TR-56), so it is measured with Sundays not
+      // done: Sunday, the day before STATS_TODAY (a Monday), is the first weekday due 3 times as the start moves back,
+      // so Stats names it as soon as a second weekday ranks. With every day done it names none.
+      const best = (a: Activity) => weekdayPattern([a], STATS_TODAY, EVERY_DAY_DONE).best !== null;
+      const worst = (a: Activity) => weekdayPattern([a], STATS_TODAY, notDoneOn(EVERY_DAY_DONE, 0)).worst !== null;
       return {
-        now: { best: firstDay((a) => pattern(a).best !== null), worst: firstDay((a) => pattern(a).worst !== null) },
-        evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: the due days it takes for Stats to name the best weekday and the day you miss most (enough data, a weekday due at least 3 times, and two such weekdays for the worst)',
+        now: { best: firstDay(best), worst: firstDay(worst) },
+        evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity: the due days it takes for Stats to name the best weekday, with every day done, and the day you miss most, with its Sundays not done (enough data, a weekday due at least 3 times, and for the worst a second such weekday, done less often than the best)',
       };
     }),
     asc: 'App Review Information → Notes (step 3: when the patterns appear, which STATEMENTS runs behind the gate of the Stats screen) with the next version; the Description ("your best weekday, the day you miss most") quotes no number. Screenshot 06 (Stats) shows both weekdays.',
@@ -1445,9 +1461,9 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
       ],
     },
     {
-      claim: `patternsAfterScheduledDays (${d.patternsAfterScheduledDays}) and patternsAfterWeekdayDueTimes (${d.patternsAfterWeekdayDueTimes}): when Stats names the best weekday and the day you miss most, run behind the gate of app/(tabs)/stats.tsx on a daily and a Monday-Wednesday-Friday activity`,
+      claim: `patternsAfterScheduledDays (${d.patternsAfterScheduledDays}) and patternsAfterWeekdayDueTimes (${d.patternsAfterWeekdayDueTimes}): when Stats names the best weekday and the day you miss most, run behind the gate of app/(tabs)/stats.tsx on a daily and a Monday-Wednesday-Friday activity, each with every due day done and with its Wednesdays not done`,
       holds: patternsAsTheNotesSay(d.patternsAfterScheduledDays, d.patternsAfterWeekdayDueTimes),
-      phrases: [['notes', `Your best weekday needs ${d.patternsAfterScheduledDays} scheduled days and a weekday due ${d.patternsAfterWeekdayDueTimes} times, and the day you miss most needs a second one`]],
+      phrases: [['notes', `Your best weekday needs ${d.patternsAfterScheduledDays} scheduled days and a weekday due ${d.patternsAfterWeekdayDueTimes} times, and the day you miss most needs a second one, done less often than the best`]],
     },
     {
       claim: `statsAfterCalendarDays (${d.statsAfterCalendarDays}): Stats shows its numbers from that calendar day, counting the first log's (TR-117)`,
