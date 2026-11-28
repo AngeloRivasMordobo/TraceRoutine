@@ -5,7 +5,8 @@ Los textos de la ficha de TraceRoutine en Google Play (`app.traceroutine`) tal c
 - **De dónde salen**: de `https://play.google.com/store/apps/details?id=app.traceroutine&hl=es_419` y `https://play.google.com/store/apps/details?id=app.traceroutine&hl=en_US`, leídas sin sesión iniciada el 27 de noviembre de 2026. Cada bloque está copiado tal cual, con sus saltos de línea, viñetas y flechas.
 - **(verificar en Play Console)**: la página pública es lo que ve quien abre la ficha, no lo que hay en Play Console → Presencia en la tienda → Ficha principal de Play Store. Cada campo sigue en "verificar" hasta compararlo allí; entonces se anota la fecha aquí y en el historial del registro.
 - **Idiomas**: la ficha está en **español (Latinoamérica), es-419**, su idioma predeterminado. El inglés que muestra la página con `hl=en_US` es la **traducción automática de Google Play**, no una ficha introducida: los datos de la página dicen que se tradujo de "Spanish (Latin America)" a "English (United States)", su descripción breve pasa de los 80 caracteres que admite Play y se le nota la máquina ("RELAXABLE REMINDERS" por "RECORDATORIOS TRANQUILOS"). Que no haya una traducción introducida: (verificar en Play Console) → Traducciones.
-- **Lo que no está aquí**: el icono, el gráfico de funciones y las capturas de Play, y los datos de contacto del desarrollador que muestra la página. El correo es el del §1 del registro; el teléfono y la dirección no se escriben en este repositorio, que es público.
+- **Lo que no está aquí**: el gráfico de funciones y las capturas de Play, y los datos de contacto del desarrollador que muestra la página. El correo es el del §1 del registro; el teléfono y la dirección no se escriben en este repositorio, que es público. El icono de la ficha que hay que subir con la 1.0.1 sí está: `store/google-play/icon-512.png` (TR-72, [§4 del registro](GOOGLE-PLAY-CONSOLE.md#4-versión-101-por-introducir)); el que se ve hoy en la página es el de la 1.0.0.
+- **Para la 1.0.1** (al final de este archivo, por introducir): las notas de la versión en es-419 y en-US, un borrador de la ficha es-419 sin jerga y una ficha en inglés propia. `src/release/playListing.test.ts` comprueba sus límites y sus cifras como las de la ficha publicada.
 - **Al cambiar la ficha** en Play Console: copiar aquí el texto nuevo el mismo día, con la fecha, y una línea en el historial del registro. La frase de "sin cuenta" y "tus datos en tu teléfono" está en `CLAIMS` (`src/release/appStoreDeclarations.test.ts`), y las cifras que cita la descripción (5 activas, 12 semanas) se comparan con el código en `src/release/playListing.test.ts`.
 
 ---
@@ -152,7 +153,135 @@ Lo mismo que el registro de iOS anota en "Fallos conocidos", para la ficha de Pl
 | "• Acciones rápidas desde la notificación: Hecha o Mínima" | Con la app cerrada, "Hecha" y "Mínima" no registraban nada en Android: no había tarea en segundo plano que recibiera el toque | En el código para la 1.0.1 (TR-151, `src/reminders/backgroundTask.android.ts`); verificar en un teléfono Android con la app cerrada |
 | "• Toca una celda para corregir el pasado: hecha → mínima → omitida" | Un toque en la mitad derecha de un día cambiaba el día siguiente (fallo 1 del registro de iOS) | En el código para la 1.0.1 (TR-51, TR-155, `src/ui/month/MonthGrid.tsx`); verificar en un teléfono |
 
-## Para la próxima vez que se edite la ficha
+## Para la 1.0.1 · por introducir
 
-- "Proyección de los próximos días para reglas relativas" usa la palabra que la app evita ("relativas"): en la app es "cuenta desde la última vez" (`docs/glossary.md`). Por ejemplo: "Los próximos días de lo que cuenta desde la última vez, ya en la cuadrícula".
-- El inglés es la traducción automática ("RELAXABLE REMINDERS", "actual frequency", una descripción breve de 89 caracteres). Una ficha en inglés propia (Play Console → Traducciones → añadir inglés) se puede escribir desde la del App Store, quitando lo que solo vale para iOS y respetando los 80 caracteres de la descripción breve.
+Nada de esto está en Play Console: se introduce con el AAB 1.0.1, cuando pase la QA en dispositivo ([§4 del registro](GOOGLE-PLAY-CONSOLE.md#4-versión-101-por-introducir), que dice dónde va cada cosa). El día que se introduzca, se copia aquí lo que quedó (si cambió), con la fecha, y se anota en el historial del registro.
+
+- **Notas de la versión** (Producción → la versión 1.0.1 → Notas de la versión): las de abajo. Las en-US solo si antes se añade la ficha en inglés; hasta entonces Play muestra las es-419 también en inglés, como con la 1.0.0.
+- **La ficha es-419**, si se edita (pasa por revisión): el borrador de abajo. Quita la jerga de la publicada ("Proyección de los próximos días para reglas relativas" usa la palabra que la app evita: en la app es "cuenta desde la última vez", `docs/glossary.md`; "X veces por semana" y "Cada regla" pasan a lo que dice la app) y añade lo que trae la 1.0.1.
+- **Una ficha en inglés propia** (Ficha principal → Traducciones → Inglés (Estados Unidos)), si el dueño la quiere: el borrador en-US de abajo, adaptado de la del App Store para Android. Sustituye a la traducción automática ("RELAXABLE REMINDERS", "actual frequency", una descripción breve de 89 caracteres). De Pro dice solo lo que ya dice la ficha publicada: que es gratis hasta 5 actividades activas y que las frecuencias nunca se pagan.
+
+### Notas de la versión 1.0.1 · es-419 (máx. 500)
+
+```text
+Novedades: mantén presionado un día en Mes para agregarle una nota, reordena los pasos de un ciclo arrastrándolos, el valor de la última vez a un toque y el promedio del mes en Estadísticas. Si a la hora del resumen solo toca una actividad, llega su aviso con Hecha y Mínima. Arreglos: Hecha y Mínima registran con la app cerrada, tocar un día en Mes cambia ese día, las metas semanales cuentan bien al empezar el mes, la vibración sigue el ajuste de Android y se quitan permisos sin uso.
+```
+
+### Notas de la versión 1.0.1 · en-US (máx. 500)
+
+```text
+New: hold a day in Month to add a note, reorder a cycle's steps by dragging them, your last value one tap away, and the month's average in Stats. On a day only one activity is due by the summary time, its own reminder comes, with Done and Minimum. Fixes: Done and Minimum log the day with the app closed, tapping a day in Month changes that day, weekly goals count right at the start of a month, haptics follow Android's setting, and the app no longer declares permissions it never used.
+```
+
+## Borrador es-419 · ficha sin jerga · por introducir
+
+El nombre no cambia (`TraceRoutine`).
+
+### Descripción breve (máx. 80)
+
+```text
+Rutinas con tu frecuencia real: día por medio, 3× por semana, ciclos. Sin culpa.
+```
+
+### Descripción completa (máx. 4000)
+
+```text
+No todo es diario. TraceRoutine sigue tus rutinas con la frecuencia que de verdad tienen: entrenar día por medio, fisioterapia lunes, miércoles y viernes, leer 3 veces por semana o ciclos como empuje · jalón · pierna.
+
+TU FRECUENCIA REAL
+• Diaria, cada N días (de 1 a 30), días fijos de la semana, un número de veces por semana o ciclos con días de descanso
+• Si un día no la haces, tú decides: la actividad sigue el calendario o cuenta desde la última vez
+• Mientras la configuras, ves en el mes qué días te toca
+• Las frecuencias nunca se pagan
+
+LOS DÍAS MALOS TAMBIÉN CUENTAN
+• ¿Día difícil? Registra la versión mínima (caminar 10 min) y cuenta como cumplida
+• Medimos la constancia sobre los días que tocaban: los días que no tocan nunca restan
+• Sin rachas dramáticas, sin culpa
+
+HOY, EN UN VISTAZO
+• Toca el círculo para completar, mantén presionado para la mínima o desliza para omitir
+• Solo marca, o anota minutos o una cantidad: el valor de la última vez está a un toque
+
+LA CUADRÍCULA DEL MES
+• Todo tu mes de un vistazo, una fila por actividad
+• Toca una celda para corregir el pasado: hecha → mínima → omitida → vacía
+• Mantén presionado un día para agregarle una nota breve
+• Los próximos días de lo que cuenta desde la última vez, ya en la cuadrícula
+
+RECORDATORIOS TRANQUILOS
+• Solo los días que toca, a tu hora
+• Resumen matinal opcional con lo que toca hoy
+• Acciones rápidas desde la notificación, sin abrir la app: Hecha o Mínima
+
+ESTADÍSTICAS QUE AYUDAN
+• Constancia mensual, tu mejor mes, tu mejor día y el que más se te escapa
+• El promedio del mes de lo que registras en minutos o en una cantidad
+• Tendencia de 12 semanas
+
+TUS DATOS SON TUYOS
+• Todo vive en tu teléfono, sin cuenta ni registro
+• Exporta CSV o guarda un respaldo JSON para cambiar de teléfono
+• Fechas de inicio y fin, con atajos de 21 días, 4 semanas o 3 meses
+• Español e inglés · Tema oscuro, claro o automático
+
+Gratis hasta 5 actividades activas.
+
+TraceRoutine no es un dispositivo médico y no diagnostica, trata ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional de la salud.
+```
+
+## Borrador en-US · ficha en inglés propia · por introducir
+
+Adaptada de la ficha en-US del App Store (`../app-store/LISTING.md`) para Android: con el límite gratuito y las frecuencias que nunca se pagan, como la ficha publicada, y sin el correo de soporte, que Play muestra en su campo de contacto (conflicto 2 del registro). El nombre no cambia (`TraceRoutine`).
+
+### Descripción breve (máx. 80)
+
+```text
+Routines at your real frequency: every other day, 3× a week, cycles. No guilt.
+```
+
+### Descripción completa (máx. 4000)
+
+```text
+Not everything is daily. You train every other day, go to physio Monday, Wednesday and Friday, read 3 times a week, or water the plants every 4 days. TraceRoutine tracks any activity at its real frequency and only checks in on the days that count.
+
+REAL FREQUENCIES
+• Every day, every other day, or every N days, from 1 to 30.
+• Fixed weekdays, like Monday, Wednesday and Friday.
+• A number of times a week, and you pick the days.
+• Cycles with rest days, like push · pull · legs · rest.
+• Miss a day and you decide what happens: the activity follows the calendar or counts from the last time.
+• While you set it up, the month shows which days it's due.
+• Frequencies are never paid.
+
+BAD DAYS COUNT TOO
+Every activity can have a minimum version: run 5 km on a normal day, walk 10 minutes on a bad one. The minimum counts as done and never breaks your consistency. Can't do it today? Skip it, with an optional reason.
+
+TODAY AT A GLANCE
+• Tap the circle to complete, long-press for the minimum, or swipe left to skip.
+• Just a check, or log minutes or an amount: pages, km, reps. The value of the last time is one tap away.
+• Nothing due today? Free day. We don't invent tasks.
+
+YOUR MONTH IN ONE GRID
+All your activities, day by day: done, minimum, skipped, and the days that weren't due. Tap a past cell to edit the past, no drama, and hold a day to add a short note to it.
+
+CONSISTENCY, NOT STREAKS
+Consistency is measured over the days that were due: the minimum counts, off days never hurt, and today doesn't count while it's pending. Stats shows the month's consistency and each activity's, the month's average of what you log in minutes or an amount, your best month, your best weekday, the day you miss most, and the trend over the last 12 weeks.
+
+REMINDERS WITHOUT NAGGING
+One heads-up per activity, only on the days it's due. The optional morning summary folds today's list into a single notification. From an activity's notification you can mark it done or minimum without opening the app.
+
+YOUR DATA STAYS ON YOUR PHONE
+• No account, no sign-up: everything is stored on your phone.
+• Export to CSV, which opens in Excel or Sheets, or save a JSON backup to switch phones without losing anything.
+• Delete all your data from Settings whenever you like.
+
+ALSO
+• English and Spanish.
+• Dark, light or automatic theme.
+• Start and end dates for things that last a while, with 21-day, 4-week and 3-month shortcuts.
+
+Free for up to 5 active activities. Archive the ones you no longer use: their history is kept.
+
+TraceRoutine is not a medical device and does not diagnose, treat, cure or prevent any condition. Medication or treatment reminders are organizational only; always consult a healthcare professional.
+```

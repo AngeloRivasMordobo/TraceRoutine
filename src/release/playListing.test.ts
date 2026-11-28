@@ -2,13 +2,16 @@
  * The Google Play listing (store/google-play/LISTING.md, TR-80): the texts that are live on Google Play, copied from
  * the public page with the date they were read, until Play Console confirms them. The entered listing (es-419) keeps
  * Play's limits, the numbers its description quotes are the ones the code uses, and the English Google Play shows is
- * marked as its automatic translation, not a listing someone entered and has to keep.
+ * marked as its automatic translation, not a listing someone entered and has to keep. What goes in with 1.0.1 (the
+ * release notes, a Spanish draft without jargon and an English listing of its own) is marked as not entered yet and
+ * kept to the same rules.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import record from '../../store/app-store/app-store-declarations.json';
+import { t } from '../i18n';
 import { FREE_ACTIVE_LIMIT } from '../store/limits';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -69,5 +72,73 @@ describe('Google Play listing (store/google-play/LISTING.md, TR-80)', () => {
   it('makes the non-medical statement of the privacy policy', () => {
     expect(block('es-419', 'Descripción completa')).toContain('TraceRoutine no es un dispositivo médico y no diagnostica, trata ni previene ninguna condición.');
     expect(block('en-US', 'Descripción completa (traducción automática)')).toContain('TraceRoutine is not a medical device');
+  });
+});
+
+/** The ```text block under "### <field>" in the section whose "## " heading starts with `heading` ('' when there is none). */
+function blockUnder(heading: string, field: string): string {
+  const section = md.split(/^## /m).find((s) => s.startsWith(heading)) ?? '';
+  const at = section.search(new RegExp(`^### ${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\([^)]*\\))?$`, 'm'));
+  return at < 0 ? '' : (/```text\n([\s\S]*?)\n```/.exec(section.slice(at))?.[1] ?? '');
+}
+/** The drafts for 1.0.1, each with the words its numbers and its non-medical line are written in. */
+const DRAFTS = [
+  {
+    heading: 'Borrador es-419 · ficha sin jerga · por introducir',
+    lang: 'es' as const,
+    free: `Gratis hasta ${FREE_ACTIVE_LIMIT} actividades activas.`,
+    trend: `Tendencia de ${record.declarations.trendWeeks} semanas`,
+    everyN: `de ${record.declarations.everyNMin} a ${record.declarations.everyNMax}`,
+    medical: 'TraceRoutine no es un dispositivo médico y no diagnostica, trata ni previene ninguna condición.',
+    /** The words the app avoids on screen (CLAUDE.md, "No jargon on screen"). */
+    jargon: /relativ|anclad|ancla\b/i,
+  },
+  {
+    heading: 'Borrador en-US · ficha en inglés propia · por introducir',
+    lang: 'en' as const,
+    free: `Free for up to ${FREE_ACTIVE_LIMIT} active activities.`,
+    trend: `the trend over the last ${record.declarations.trendWeeks} weeks`,
+    everyN: `from ${record.declarations.everyNMin} to ${record.declarations.everyNMax}`,
+    medical: 'TraceRoutine is not a medical device and does not diagnose, treat, cure or prevent any condition.',
+    jargon: /relative|anchored/i,
+  },
+];
+/** The end-date shortcuts as each draft writes them, from the editor's chips (durationShortcuts, checked against the code by appStoreDeclarations.test.ts). */
+const SHORTCUTS = {
+  es: `con atajos de ${['editor.duration21', 'editor.duration4w', 'editor.duration3m'].map((key) => t(key, undefined, 'es')).join(', ').replace(/, ([^,]+)$/, ' o $1')}`,
+  en: `with ${record.declarations.durationShortcuts.map((label) => label.replace(/^(\d+) (\w+?)s?$/, '$1-$2')).join(', ').replace(/, ([^,]+)$/, ' and $1')} shortcuts`,
+};
+
+describe('Google Play: what goes in with 1.0.1 (store/google-play/LISTING.md)', () => {
+  it('marks it as not entered yet and points at the record', () => {
+    expect(md).toMatch(/^## Para la 1\.0\.1 · por introducir$/m);
+    for (const { heading } of DRAFTS) expect(md, heading).toMatch(new RegExp(`^## ${heading}$`, 'm'));
+    expect(read('store/google-play/GOOGLE-PLAY-CONSOLE.md'), 'the Play record lists what to enter with 1.0.1').toContain('## 4. Versión 1.0.1 (por introducir)');
+  });
+
+  it('keeps the release notes of 1.0.1 under 500 characters in es-419 and en-US', () => {
+    for (const lang of ['es-419', 'en-US']) {
+      const text = blockUnder('Para la 1.0.1', `Notas de la versión 1.0.1 · ${lang}`);
+      expect(text, lang).toBeTruthy();
+      expect(text, `${lang} starts or ends with blank space`).toBe(text.trim());
+      expect(chars(text), lang).toBeLessThanOrEqual(500);
+      expect(text, `${lang}: no Pro, plans or prices in the release notes`).not.toMatch(/\bpro\b|premium|[$€]|\bprecios?\b|\bprices?\b/i);
+    }
+  });
+
+  it("keeps each draft within Play's limits, with the numbers the code uses, the non-medical line and no jargon", () => {
+    for (const draft of DRAFTS) {
+      const short = blockUnder(draft.heading, 'Descripción breve');
+      const full = blockUnder(draft.heading, 'Descripción completa');
+      for (const [field, text, limit] of [['short', short, 80], ['full', full, 4000]] as const) {
+        expect(text, `${draft.lang} ${field}`).toBeTruthy();
+        expect(text, `${draft.lang} ${field} starts or ends with blank space`).toBe(text.trim());
+        expect(chars(text), `${draft.lang} ${field}`).toBeLessThanOrEqual(limit);
+        expect(text, `${draft.lang} ${field}: the words the app avoids`).not.toMatch(draft.jargon);
+        // Of Pro, only what the live listing already says: free up to the limit, frequencies never paid.
+        expect(text, `${draft.lang} ${field}: no Pro, plans or prices`).not.toMatch(/\bpro\b|premium|[$€]|\bprecios?\b|\bprices?\b/i);
+      }
+      for (const phrase of [draft.free, draft.trend, draft.everyN, draft.medical, SHORTCUTS[draft.lang]]) expect(full, `${draft.lang}: ${PLAY_CONSOLE}`).toContain(phrase);
+    }
   });
 });
