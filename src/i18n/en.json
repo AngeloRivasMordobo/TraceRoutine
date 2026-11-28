@@ -431,6 +431,9 @@
   "reminders": {
     "dueToday": "{name} is due today",
     "dueTodayStep": "{name} is due today · {step}",
+    "dueTodayOf": "{name} is due today · {n} of {total}",
+    "dueTodayStepOf": "{name} is due today · {step} · {n} of {total}",
+    "dayOf": "{n} of {total}",
     "summaryTitle": "{n} due today",
     "summaryBody": "{names}",
     "actionDone": "Done",

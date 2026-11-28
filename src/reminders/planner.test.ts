@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, type Activity, type LogLookup } from '../engine';
+import { addDays, daysBetween, eachDay, isDue, type Activity, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
-import { fireDate, planReminders, readTime, type PlanOptions } from './planner';
+import { courseDay, fireDate, planReminders, readTime, type CourseDay, type PlanOptions } from './planner';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
-const texts = { dueToday: (n: string, s: string | null) => (s ? `${n} · ${s}` : n), summaryTitle: (n: number) => `${n} due`, summaryBody: (names: string[]) => names.join(', ') };
+const texts = {
+  dueToday: (n: string, s: string | null) => (s ? `${n} · ${s}` : n),
+  dayOf: (d: CourseDay) => `${d.n}/${d.total}`,
+  summaryTitle: (n: number) => `${n} due`,
+  summaryBody: (names: string[]) => names.join(', '),
+};
 const mk = (id: string, freq: Activity['freq'], reminder: string, extra: Partial<Activity> = {}): Activity => ({ id, name: id, icon: 'star', color: 'accent', record: 'check', start: T(-10), end: null, reminder, freq, ...extra });
 const NONE: LogLookup = () => null;
 /** The texts src/reminders/service.ts gives the planner, in `lang`. */
 const words = (lang: Lang): PlanOptions['texts'] => ({
-  dueToday: (name, step) => (step ? t('reminders.dueTodayStep', { name, step }, lang) : t('reminders.dueToday', { name }, lang)),
+  dueToday: (name, step, day) => {
+    if (day) return step ? t('reminders.dueTodayStepOf', { name, step, ...day }, lang) : t('reminders.dueTodayOf', { name, ...day }, lang);
+    return step ? t('reminders.dueTodayStep', { name, step }, lang) : t('reminders.dueToday', { name }, lang);
+  },
+  dayOf: (day) => t('reminders.dayOf', { ...day }, lang),
   summaryTitle: (n) => t('reminders.summaryTitle', { n }, lang),
   summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }, lang),
 });
@@ -185,6 +194,94 @@ describe("a morning summary of one is that activity's own reminder (TR-110)", ()
     expect(byDay).toEqual([
       '19 activity: gym', '20 activity: read', '21 activity: gym', '22 activity: gym', '23 summary: Gym (Legs), Read', '25 summary: Gym (Push), Read',
       '26 activity: gym', '27 summary: Gym (Legs), Read', '29 activity: gym', '30 summary: Gym (Pull), Read', '01 activity: gym', '02 activity: read',
+    ]);
+  });
+});
+
+describe('which of its due days a reminder is, for an activity with an end that follows the calendar (TR-59)', () => {
+  // A course from Monday 2 November 2026.
+  const START = '2026-11-02';
+  const PULL_LEGS: Activity['freq'] = { type: 'cycle', anchor: 'calendar', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }] };
+  const course = (freq: Activity['freq'], end: string | null, extra: Partial<Activity> = {}) => mk('treat', freq, '09:00', { name: 'Treatment', start: START, end, ...extra });
+  const opts = (lang: Lang, extra: Partial<PlanOptions> = {}): PlanOptions => ({ days: 1, morningSummary: false, morningTime: '08:00', texts: words(lang), ...extra });
+
+  it('counts its due days from its start through the day, and to its end, by its rule alone', () => {
+    // Every 2 days to Friday 20: due on the 2nd, 4th, … and 20th, 10 days; Friday 6 is the 3rd. The same every day to Wednesday 11.
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20'), '2026-11-06')).toEqual({ n: 3, total: 10 });
+    expect(courseDay(course({ type: 'daily' }, '2026-11-11'), '2026-11-04')).toEqual({ n: 3, total: 10 });
+    // Monday, Wednesday and Friday for four weeks: 12 days; Wednesday 11 is the 5th.
+    expect(courseDay(course({ type: 'weekdays', days: [1, 3, 5] }, '2026-11-29'), '2026-11-11')).toEqual({ n: 5, total: 12 });
+    // Push, Pull, Legs and a rest, on the calendar, for 12 days: 9 due; Sunday 8 (Legs) is the 6th.
+    expect(courseDay(course(PULL_LEGS, '2026-11-13'), '2026-11-08')).toEqual({ n: 6, total: 9 });
+    // With no anchor, a rule follows the calendar.
+    expect(courseDay(course({ type: 'everyN', n: 2 }, '2026-11-20'), '2026-11-06')).toEqual({ n: 3, total: 10 });
+  });
+  it('gives none with no end, for a rule that counts from the last time or a number of times a week, and on a day it is not due', () => {
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'calendar' }, null), '2026-11-06')).toBeNull();
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'relative' }, '2026-11-20'), '2026-11-06')).toBeNull();
+    expect(courseDay(course({ ...PULL_LEGS, anchor: 'relative' }, '2026-11-20'), '2026-11-02')).toBeNull();
+    expect(courseDay(course({ type: 'perWeek', times: 3 }, '2026-11-20'), '2026-11-02')).toBeNull();
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20'), '2026-11-05')).toBeNull(); // an off day
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20'), '2026-11-22')).toBeNull(); // after its end
+    expect(courseDay(course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20'), '2026-11-01')).toBeNull(); // before its start
+    // A rule the editor refuses, which only a hand-edited backup carries: every 2.5 days.
+    expect(courseDay(course({ type: 'everyN', n: 2.5, anchor: 'calendar' }, '2026-11-20'), START)).toBeNull();
+  });
+  it('gives on every due day of a course what a walk over each of its days gives', () => {
+    const rules: Activity['freq'][] = [
+      { type: 'daily' }, { type: 'everyN', n: 1 }, { type: 'everyN', n: 3, anchor: 'calendar' }, { type: 'everyN', n: 7 }, { type: 'everyN', n: 30, anchor: 'calendar' },
+      { type: 'weekdays', days: [1, 3, 5] }, { type: 'weekdays', days: [0, 6] }, { type: 'weekdays', days: [2] }, PULL_LEGS,
+      { type: 'cycle', steps: [{ label: 'Run' }, { label: 'Rest', rest: true }, { label: 'Rest', rest: true }] }, { type: 'cycle', anchor: 'calendar', steps: [{ label: 'Swim' }] },
+    ];
+    let checked = 0;
+    for (const freq of rules) {
+      for (const start of [START, '2026-11-05']) {
+        for (const length of [1, 2, 6, 7, 8, 31, 61, 100]) {
+          const a = course(freq, addDays(start, length - 1), { start });
+          const due = eachDay(start, a.end!).filter((d) => isDue(a, d, NONE));
+          due.forEach((d, i) => expect(courseDay(a, d), `${JSON.stringify(freq)} ${start} ${length} ${d}`).toEqual({ n: i + 1, total: due.length }));
+          checked += due.length;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+  it('counts a course that ends years away exactly, without walking every day to its end', () => {
+    // The editor takes any end date. Walking the 2.9 million days to this one takes seconds, on every plan.
+    const far = '9999-12-31';
+    expect(courseDay(course({ type: 'daily' }, far), '2026-11-04')).toEqual({ n: 3, total: daysBetween(START, far) + 1 });
+    expect(courseDay(course({ type: 'everyN', n: 3, anchor: 'calendar' }, far), '2026-11-08')).toEqual({ n: 3, total: Math.floor(daysBetween(START, far) / 3) + 1 });
+  });
+  it("says it in its reminder's title and body, after the cycle's step, in both languages", () => {
+    const expected = {
+      en: [['Treatment is due today · 3 of 10', 'Treatment · 3 of 10'], ['Gym is due today · Legs · 6 of 9', 'Gym · Legs · 6 of 9']],
+      es: [['Hoy toca Tratamiento · 3 de 10', 'Tratamiento · 3 de 10'], ['Hoy toca Gym · Pierna · 6 de 9', 'Gym · Pierna · 6 de 9']],
+    };
+    for (const lang of LANGS) {
+      const treatment = course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20', { name: { en: 'Treatment', es: 'Tratamiento' }[lang] });
+      const gym = course({ ...PULL_LEGS, steps: localizedCycleSteps(lang) }, '2026-11-13', { id: 'gym', name: 'Gym' });
+      const [a] = planReminders([treatment], '2026-11-06', NONE, opts(lang));
+      const [b] = planReminders([gym], '2026-11-08', NONE, opts(lang));
+      expect([[a.title, a.body], [b.title, b.body]], lang).toEqual(expected[lang]);
+    }
+  });
+  it('counts up over the plan and stops with the course', () => {
+    const p = planReminders([course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20')], '2026-11-10', NONE, opts('en', { days: 14 }));
+    expect(p.map((n) => `${n.date} ${n.title}`)).toEqual([5, 6, 7, 8, 9, 10].map((n, i) => `${addDays('2026-11-10', 2 * i)} Treatment is due today · ${n} of 10`));
+  });
+  it('keeps the reminder of any other activity as it was', () => {
+    const plain = (freq: Activity['freq'], end: string | null) => planReminders([course(freq, end)], START, NONE, opts('en'))[0].title;
+    expect(plain({ type: 'everyN', n: 2, anchor: 'calendar' }, null)).toBe('Treatment is due today');
+    expect(plain({ type: 'everyN', n: 2, anchor: 'relative' }, '2026-11-20')).toBe('Treatment is due today');
+    expect(plain({ type: 'perWeek', times: 3 }, '2026-11-20')).toBe('Treatment is due today');
+  });
+  it('leaves the summary as it was, its names alone, and counts in the reminder a summary of one becomes (TR-110)', () => {
+    const treatment = course({ type: 'everyN', n: 2, anchor: 'calendar' }, '2026-11-20', { reminder: '07:00' });
+    const gym = course(PULL_LEGS, '2026-11-13', { id: 'gym', name: 'Gym', reminder: '07:30' });
+    const summary = opts('en', { morningSummary: true });
+    expect(planReminders([treatment, gym], '2026-11-06', NONE, summary)).toEqual([{ id: 'sum:2026-11-06', date: '2026-11-06', time: '08:00', kind: 'summary', title: '2 due today', body: 'Treatment, Gym (Push)' }]);
+    expect(planReminders([treatment], '2026-11-06', NONE, summary)).toEqual([
+      { id: 'act:treat:2026-11-06', date: '2026-11-06', time: '08:00', kind: 'activity', activityId: 'treat', title: 'Treatment is due today · 3 of 10', body: 'Treatment · 3 of 10' },
     ]);
   });
 });

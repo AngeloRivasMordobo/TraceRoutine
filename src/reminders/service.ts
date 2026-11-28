@@ -230,7 +230,12 @@ async function scheduleReminders(): Promise<number> {
     morningTime: s.morningTime,
     now: { date: todayKey(now), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` },
     texts: {
-      dueToday: (name, step) => (step ? t('reminders.dueTodayStep', { name, step }) : t('reminders.dueToday', { name })),
+      dueToday: (name, step, day) => {
+        // "Treatment is due today · 3 of 10": an activity with an end that follows the calendar (TR-59).
+        if (day) return step ? t('reminders.dueTodayStepOf', { name, step, ...day }) : t('reminders.dueTodayOf', { name, ...day });
+        return step ? t('reminders.dueTodayStep', { name, step }) : t('reminders.dueToday', { name });
+      },
+      dayOf: (day) => t('reminders.dayOf', { ...day }),
       summaryTitle: (n) => t('reminders.summaryTitle', { n }), // two or more: a summary of one goes as that reminder (TR-110)
       summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }),
     },

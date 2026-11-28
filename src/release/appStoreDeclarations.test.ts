@@ -893,7 +893,7 @@ const CHECKS: Record<Key, Check> = {
   reminders: {
     verify: same(() => {
       const acts = [fixture('a', { type: 'everyN', n: 2 }, '07:00'), fixture('b', { type: 'weekdays', days: [1, 3, 5] }, '07:30')];
-      const texts = { dueToday: (name: string) => name, summaryTitle: (n: number) => String(n), summaryBody: (names: string[]) => names.join(',') };
+      const texts = { dueToday: (name: string) => name, dayOf: ({ n, total }: { n: number; total: number }) => `${n}/${total}`, summaryTitle: (n: number) => String(n), summaryBody: (names: string[]) => names.join(',') };
       const days = 14;
       const plan = (morningSummary: boolean) => planReminders(acts, FIXTURE_START, NO_LOGS, { days, morningSummary, morningTime: '08:00', texts });
       const dates = Array.from({ length: days }, (_, i) => addDays(FIXTURE_START, i));

@@ -3,7 +3,13 @@
  * days, given the activities, the logs and the morning-summary setting. Idempotent by design:
  * the service cancels everything and schedules this list.
  */
-import { addDays, cycleStep, isDue, projectedLookup, type Activity, type DateKey, type LogLookup } from '../engine';
+import { addDays, cycleStep, daysBetween, isDue, isRelative, NO_LOGS, projectedLookup, validateRule, type Activity, type DateKey, type LogLookup } from '../engine';
+
+/** Which of its due days a day is: the 3rd of 10 (TR-59). */
+export interface CourseDay {
+  n: number;
+  total: number;
+}
 
 export interface PlannedNotification {
   id: string;
@@ -27,7 +33,10 @@ export interface PlanOptions {
   /** Skip notifications already in the past today. */
   now?: { date: DateKey; time: string };
   texts: {
-    dueToday: (name: string, step: string | null) => string;
+    /** An activity's reminder: its name, the cycle's step that day and which of its due days it is, each when it has one. */
+    dueToday: (name: string, step: string | null, day: CourseDay | null) => string;
+    /** "3 of 10", after the name (and the step) in the reminder's body. */
+    dayOf: (day: CourseDay) => string;
     summaryTitle: (n: number) => string;
     summaryBody: (names: string[]) => string;
   };
@@ -56,6 +65,57 @@ export function readTime(raw: string | null | undefined): string | null {
   return hours <= 23 && minutes <= 59 ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` : null;
 }
 
+/**
+ * How many days a rule that follows the calendar takes to repeat, counted from the activity's start: its due days fall
+ * the same way in every stretch of that many days. Null for a rule whose days depend on what was logged (one that
+ * counts from the last time, or a number of times a week), and for one the editor refuses, which only a hand-edited
+ * backup carries (every 2.5 days, every 400).
+ */
+function repeatsEvery(a: Activity): number | null {
+  const f = a.freq;
+  if (isRelative(a) || validateRule(f).length) return null;
+  switch (f.type) {
+    case 'daily':
+      return 1;
+    case 'weekdays':
+      return 7;
+    case 'everyN':
+      return Number.isInteger(f.n ?? 1) ? (f.n ?? 1) : null;
+    case 'cycle':
+      return (f.steps ?? []).length;
+    case 'perWeek':
+      return null;
+  }
+}
+
+/**
+ * Due days from the activity's start through `last`, both included, for a rule that repeats every `period` days. Each
+ * whole stretch has the first one's, and the days left over the first days': the end can be years away (the editor
+ * takes any date), so the days are never walked one by one to it.
+ */
+function dueThrough(a: Activity, last: DateKey, period: number): number {
+  const days = daysBetween(a.start, last) + 1;
+  if (!(days > 0)) return 0;
+  const dueIn = (count: number) => {
+    let due = 0;
+    for (let i = 0; i < count; i++) if (isDue(a, addDays(a.start, i), NO_LOGS)) due++;
+    return due;
+  };
+  const whole = Math.floor(days / period);
+  return (whole > 0 ? whole * dueIn(period) : 0) + dueIn(days % period);
+}
+
+/**
+ * Which of its due days `date` is, for an activity with an end whose rule follows the calendar (a treatment): n counts
+ * its due days from its start through `date`, total those from its start to its end, by the rule alone (TR-59). Null
+ * for any other activity, whose days depend on what was logged or have no end, and for a day it is not due.
+ */
+export function courseDay(a: Activity, date: DateKey): CourseDay | null {
+  const period = a.end ? repeatsEvery(a) : null;
+  if (!a.end || !period || !isDue(a, date, NO_LOGS)) return null;
+  return { n: dueThrough(a, date, period), total: dueThrough(a, a.end, period) };
+}
+
 export function planReminders(activities: Activity[], today: DateKey, L: LogLookup, opts: PlanOptions): PlannedNotification[] {
   const days = opts.days ?? 14;
   const timeOf = new Map<string, string>();
@@ -80,10 +140,12 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
     if (!dueToday.length) continue;
     const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(timeOf.get(a.id)!, opts.morningTime)) : [];
     const notPast = (time: string) => !(opts.now && date === opts.now.date && time <= opts.now.time);
-    /** An activity's own reminder, the one the service gives Done and Minimum. */
-    const own = ({ a, step }: Due, time: string): PlannedNotification => ({
-      id: `act:${a.id}:${date}`, date, time, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step), body: step ? `${a.name} · ${step}` : a.name,
-    });
+    /** An activity's own reminder, the one the service gives Done and Minimum: "Gym · Legs", "Treatment · 3 of 10". */
+    const own = ({ a, step }: Due, time: string): PlannedNotification => {
+      const day = courseDay(a, date);
+      const body = [a.name, ...(step ? [step] : []), ...(day ? [opts.texts.dayOf(day)] : [])].join(' · ');
+      return { id: `act:${a.id}:${date}`, date, time, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step, day), body };
+    };
     if (folded.length > 1 && notPast(opts.morningTime)) {
       out.push({
         id: `sum:${date}`,

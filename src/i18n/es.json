@@ -431,6 +431,9 @@
   "reminders": {
     "dueToday": "Hoy toca {name}",
     "dueTodayStep": "Hoy toca {name} · {step}",
+    "dueTodayOf": "Hoy toca {name} · {n} de {total}",
+    "dueTodayStepOf": "Hoy toca {name} · {step} · {n} de {total}",
+    "dayOf": "{n} de {total}",
     "summaryTitle": "Hoy tocan {n}",
     "summaryBody": "{names}",
     "actionDone": "Hecha",

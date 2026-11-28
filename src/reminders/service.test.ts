@@ -475,6 +475,29 @@ describe('a morning summary of one activity (TR-110)', () => {
   });
 });
 
+describe('which of its due days a reminder is (TR-59)', () => {
+  // A treatment every 2 days from Tuesday 17 November to Saturday 5 December: 10 days, and today, Saturday 21, is the 3rd.
+  const treatment = (name: string): Activity => ({ ...gym, id: 'treat', name, start: '2026-11-17', end: '2026-12-05', freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+  const cases = [
+    { lang: 'en', name: 'Treatment', title: (n: number) => `Treatment is due today · ${n} of 10`, body: (n: number) => `Treatment · ${n} of 10` },
+    { lang: 'es', name: 'Tratamiento', title: (n: number) => `Hoy toca Tratamiento · ${n} de 10`, body: (n: number) => `Tratamiento · ${n} de 10` },
+  ] as const;
+  for (const { lang, name, title, body } of cases) {
+    it(`says it in each reminder's title and body, in the language of the app (${lang})`, async () => {
+      disk.activities = [treatment(name)];
+      const app = await start('ios');
+      app.appStore.setLang(lang);
+      await app.rescheduleReminders();
+      // The 14 days from today hold its 3rd to its 9th day.
+      const days = [3, 4, 5, 6, 7, 8, 9];
+      expect(native.scheduled).toEqual(days.map((_, i) => `act:treat:${addDays(DAY, 2 * i)}`));
+      expect(native.scheduled.map((id) => native.contentOf[id].title)).toEqual(days.map(title));
+      expect(native.scheduled.map((id) => native.contentOf[id].body)).toEqual(days.map(body));
+      expect(native.categoryOf[`act:treat:${DAY}`]).toBe('activity');
+    });
+  }
+});
+
 describe('rescheduleReminders', () => {
   it('leaves each planned notification scheduled once after ten reschedules in a row (TR-59)', async () => {
     const app = await start('android');
