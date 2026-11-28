@@ -4,7 +4,8 @@
  * fails here before a dashboard silently counts nothing. docs/backlog.md records TR-90's seven design decisions with
  * their owner, date and evidence that still exists, and no doc waits for the interviews TR-85 closed as superseded.
  * docs/how-we-work.md (TR-83) keeps the roles, the Kanban flow, the sizes and the definition of done the owner decided,
- * with commands package.json really has.
+ * with commands package.json really has. docs/RELEASE-IOS.md tells device QA what each change of the code does (§0),
+ * so where a row states a rule a tester checks by hand, the rule is run here against it.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALLOWED_PROPS, type EventName } from '../analytics';
 import { analyticsAllowed } from '../analytics/policy';
+import type { Activity, Log, LogLookup } from '../engine';
+import { monthStats } from '../stats/statsModel';
 import { showsPro } from '../store/limits';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -159,5 +162,31 @@ describe('how we work (docs/how-we-work.md, TR-83)', () => {
     const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
     for (const script of ['lint', 'typecheck', 'test']) expect(scripts[script], script).toBeTruthy();
     for (const dict of ['src/i18n/es.json', 'src/i18n/en.json']) expect(existsSync(join(root, dict)), dict).toBe(true);
+  });
+});
+
+describe("the iOS runbook's changes of the code (docs/RELEASE-IOS.md §0)", () => {
+  const runbook = read('docs/RELEASE-IOS.md');
+  /** The §0 row of `ticket` that is about `topic`. */
+  const change = (ticket: string, topic: string) => runbook.split('\n').find((line) => line.startsWith('| **') && line.includes(`(${ticket})`) && line.includes(topic)) ?? '';
+
+  it("says a Stats row averages the values of the days its times count, a number of times a week's whole weeks (TR-44, TR-157)", () => {
+    // Pages read 3 times a week from Monday 28 September 2026. October starts on a Thursday, so its first whole week
+    // starts on that Monday: Stats' October row counts its value, and the month's own days hold only the 10 pages of the 7th.
+    const read3: Activity = { id: 'read', name: 'Read', icon: 'book', color: 'accent', record: 'amount', unit: 'pages', start: '2026-09-28', end: null, freq: { type: 'perWeek', times: 3 } };
+    const logs: Log[] = [
+      { activityId: 'read', date: '2026-09-28', state: 'done', value: 30 },
+      { activityId: 'read', date: '2026-10-07', state: 'done', value: 10 },
+    ];
+    const L: LogLookup = (id, date) => logs.find((l) => l.activityId === id && l.date === date)?.state ?? null;
+    const october = monthStats([read3], 2026, 10, '2026-11-28', L, logs).rows[0]?.average;
+    const wholeWeeks = october === 20;
+    expect([20, 10], 'monthStats averages October either over its whole weeks or over its own days').toContain(october);
+    const row = change('TR-44', 'promedio del mes');
+    expect(row, 'the TR-44 row of §0, on the month\'s average').toBeTruthy();
+    expect(
+      row.includes('en una de "N veces por semana", los de las semanas enteras del mes'),
+      wholeWeeks ? 'October averages 28 September, a day of its first whole week: the row has to tell QA so' : 'October no longer averages the days of its whole weeks: rewrite the row',
+    ).toBe(wholeWeeks);
   });
 });
