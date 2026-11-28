@@ -62,8 +62,8 @@
     "confirm": "Listo",
     "hintClose": "Cerrar pista",
     "skippedUndo": "toca el círculo para deshacer",
-    "skippedNext": "el siguiente es {when} · toca el círculo para deshacer",
-    "skippedNextFlex": "el siguiente, cuando tú elijas esta semana · toca el círculo para deshacer"
+    "skippedNext": "el siguiente es {when}",
+    "skippedNextFlex": "el siguiente, cuando tú elijas esta semana"
   },
   "freq": {
     "daily": "Todos los días",

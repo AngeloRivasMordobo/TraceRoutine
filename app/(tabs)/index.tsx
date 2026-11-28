@@ -192,22 +192,29 @@ function subtitle(a: Activity, today: string, L: LogLookup, logged: boolean): st
 
 /**
  * A skipped row says when the next one is due, never "streak lost" (TR-128, TR-42): "the next one is
- * Thursday 27 · tap the circle to undo". "Times a week" has no set day while its week has room, so the
- * user picks it. With nothing ahead (the activity ends today), only how to undo.
+ * Thursday 27". "Times a week" has no set day while its week has room, so the user picks it. Null with
+ * nothing ahead (the activity ends today).
  */
-function skippedSubtitle(a: Activity, today: string, L: LogLookup): string {
+function skippedNext(a: Activity, today: string, L: LogLookup): string | null {
   const next = nextDue(a, today, L);
   if (next && a.freq.type === 'perWeek' && startOfWeek(next) === startOfWeek(today)) return t('today.skippedNextFlex');
-  return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : t('today.skippedUndo');
+  return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : null;
+}
+
+/** A skipped row's line: when the next one is due, then how to undo ("the next one is Thursday 27 · tap the circle to undo"). */
+function skippedSubtitle(next: string | null): string {
+  return [next, t('today.skippedUndo')].filter(Boolean).join(' · ');
 }
 
 /**
  * What a screen reader reads on a row (TR-75): the name and the line under it, each " · " a pause. The state's chip is
  * left to the check, read just before the row, whose label says it ("Walk: minimum, tap to mark as done"): read on the
- * row too, the state came twice. Its label used to be "More options for Walk", which left the line unread.
+ * row too, the state came twice. So is a skipped row's "tap the circle to undo": the check already says how to undo
+ * ("Walk: skipped, tap to undo"), and it asked a screen-reader user to tap a circle, so the row reads only when the next
+ * one is due (`spoken`). Its label used to be "More options for Walk", which left the line unread.
  */
-function rowLabel(name: string, line: string): string {
-  return [name, ...line.split(' · ')].filter(Boolean).join(', ');
+function rowLabel(name: string, spoken: string): string {
+  return [name, ...spoken.split(' · ')].filter(Boolean).join(', ');
 }
 
 function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; highlighted: boolean }) {
@@ -269,7 +276,8 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
   // Reduce Motion nothing changes (TR-150, TR-75).
   const pressedTint = reduceMotion ? stateFill(th, 'secondary', { pressed: checkUi.pressed }, st === 'done' ? { ground: color } : {}) : undefined;
   const tag = st ? t(`states.${st}`) : '';
-  const line = st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st);
+  const next = st === 'skip' ? skippedNext(a, today, L) : null;
+  const line = st === 'skip' ? skippedSubtitle(next) : subtitle(a, today, L, !!st);
   // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
   // through; now its ground is the faded colour, still opaque, and only its contents fade. The row a tapped reminder
   // points out (TR-152) takes the canvas's chosen look in its own colour: the whole colour on the border, 12 % of it on
@@ -309,7 +317,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             testID={`row-${a.id}`}
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
-            accessibilityLabel={rowLabel(a.name, line)}
+            accessibilityLabel={rowLabel(a.name, st === 'skip' ? next ?? '' : line)}
             accessibilityHint={t('today.menuHint')}
             {...menuUi.handlers}
             style={[{ flex: 1 }, st === 'skip' && styles.skipped, menuUi.focused && focusRing(th, true)]}>

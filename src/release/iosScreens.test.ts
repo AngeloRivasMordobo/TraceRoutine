@@ -1682,13 +1682,16 @@ describe('A skipped row on Today', () => {
     // A row that is not skipped keeps its two lines.
     const today = appStore.getState().today;
     appStore.upsertActivity({ ...newDraft('yoga', today), name: 'Yoga', freq: { type: 'daily' } });
-    for (const lang of LANGS) {
-      const { html } = render(Today, 'android', lang);
-      const skipped = t('today.skippedNext', { when: formatRelativeDay(addDays(today, 1), today, lang) }, lang);
-      expect(html).toContain(`<span data-color="${dark.subtle}">${skipped}</span>`);
-      expect(html).toContain(`<span data-number-of-lines="2" data-color="${dark.subtle}">${freqLabel({ type: 'daily' }, lang)}</span>`);
+    try {
+      for (const lang of LANGS) {
+        const { html } = render(Today, 'android', lang);
+        const skipped = `${t('today.skippedNext', { when: formatRelativeDay(addDays(today, 1), today, lang) }, lang)} · ${t('today.skippedUndo', undefined, lang)}`;
+        expect(html).toContain(`<span data-color="${dark.subtle}">${skipped}</span>`);
+        expect(html).toContain(`<span data-number-of-lines="2" data-color="${dark.subtle}">${freqLabel({ type: 'daily' }, lang)}</span>`);
+      }
+    } finally {
+      appStore.deleteActivity('yoga'); // a failure here would leave a second row on Today for the tests after it
     }
-    appStore.deleteActivity('yoga');
   });
 });
 
@@ -1719,6 +1722,12 @@ describe('A skipped activity that ends today', () => {
     expect(render(Today, 'ios', 'en').text).toContain('Last skipped tap the circle to undo');
     expect(render(Today, 'ios', 'es').text).toContain('Last omitida toca el círculo para deshacer');
   });
+  it('reads only its name on the row to a screen reader: the check before it says it is skipped and how to undo (TR-75)', () => {
+    for (const lang of LANGS) {
+      render(Today, 'ios', lang);
+      expect(pressables.filter((p) => p.hint === t('today.menuHint', undefined, lang)).map((p) => p.label), lang).toEqual(['Last']);
+    }
+  });
 });
 
 describe('A skipped "times a week" activity', () => {
@@ -1745,6 +1754,13 @@ describe('A skipped "times a week" activity', () => {
   it('names tomorrow on a Sunday, when a new week starts', () => {
     on('2026-11-22'); // a Sunday
     expect(render(Today, 'ios', 'en').text).toContain('Books skipped the next one is tomorrow · tap the circle to undo');
+  });
+  it('reads that the next one is up to the user on the row to a screen reader, without how to undo (TR-75)', () => {
+    on('2026-11-18'); // a Wednesday
+    for (const [lang, label] of [['en', 'Books, the next one is whenever you choose this week'], ['es', 'Books, el siguiente, cuando tú elijas esta semana']] as const) {
+      render(Today, 'android', lang);
+      expect(pressables.filter((p) => p.hint === t('today.menuHint', undefined, lang)).map((p) => p.label)).toEqual([label]);
+    }
   });
 });
 
@@ -1784,16 +1800,19 @@ describe('A Today row for a screen reader (TR-75)', () => {
       render(Today, os, 'es');
       expect([check(), row('es').label]).toEqual(['Walk: hecha, toca para deshacer', 'Walk, Día por medio']);
     });
-    it(`reads when a skipped row's next one is due, and how to undo, without "skipped", which the check says (${os})`, () => {
+    it(`reads when a skipped row's next one is due, without "skipped" or how to undo, which the check says (${os})`, () => {
+      // The line under the row ends "· tap the circle to undo". Read on the row, it came after the check had said how to
+      // undo ("Walk: skipped, tap to undo"), and it asked a screen-reader user to tap a circle. The line on screen keeps it.
       appStore.setLog('walk', today(), 'skip');
       for (const lang of LANGS) {
-        render(Today, os, lang);
-        const when = formatRelativeDay(addDays(today(), 2), today(), lang);
+        const { text } = render(Today, os, lang);
+        const [next, undo] = [t('today.skippedNext', { when: formatRelativeDay(addDays(today(), 2), today(), lang) }, lang), t('today.skippedUndo', undefined, lang)];
         expect(check()).toBe(t('today.undoSkip', { name: 'Walk' }, lang));
-        // "the next one is <the day after tomorrow> · tap the circle to undo", its "·" read as a pause, not a "dot".
-        expect(row(lang).label).toBe(`Walk, ${t('today.skippedNext', { when }, lang).replace(' · ', ', ')}`);
+        expect(row(lang).label).toBe(`Walk, ${next}`);
+        expect(row(lang).label).not.toContain(undo);
         expect(row(lang).label).not.toContain('·');
         expect(row(lang).label).not.toContain(t('states.skip', undefined, lang));
+        expect(text, 'the line on screen still says how to undo').toContain(`${next} · ${undo}`);
       }
     });
     it(`leaves the check its own label and actions, and the row its tap (${os})`, () => {
