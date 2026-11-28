@@ -478,6 +478,14 @@ function waitInWords(lang: Lang, days: number): string {
   if (weeks === 1) return lang === 'es' ? 'una semana' : 'a week';
   return `${numberWord(lang, weeks)} ${lang === 'es' ? 'semanas' : 'weeks'}`;
 }
+/**
+ * Stats' wait of `days` as stats.tooEarly says it: "a week of logs" / "con una semana de registros". The days count the
+ * first log's, as numbersFromDay does, so the words name a span of logs and never a day after the first one: "a week
+ * after your first log" is the 8th day, one later than the day Stats shows its numbers.
+ */
+function waitOfLogs(lang: Lang, days: number): string {
+  return lang === 'es' ? `con ${waitInWords('es', days)} de registros` : `${waitInWords('en', days)} of logs`;
+}
 /** The state a Today row handler (`const <name> = () => …`) logs last: tap → 'done', minimum → 'min'. */
 function todayHandler(name: string | undefined): string | null {
   const start = name ? todayScreen.indexOf(`const ${name} = () =>`) : -1;
@@ -1093,15 +1101,15 @@ const CHECKS: Record<Key, Check> = {
     verify: same(() => {
       if (!statsGate) return { now: STATS_GATE_NOT_FOUND, evidence: 'the gate of app/(tabs)/stats.tsx' };
       const days = perFixture(numbersFromDay);
-      // "A week of logs" / "una semana de registros": the empty state says the wait in words.
-      const stringsWithAnotherWait = LANGS.filter((l) => typeof days !== 'number' || !statsString(l, 'tooEarly').toLowerCase().includes(waitInWords(l, days)));
+      // "A week of logs" / "con una semana de registros": the empty state says the wait in words, and What's New in the same ones.
+      const stringsWithAnotherWait = LANGS.filter((l) => typeof days !== 'number' || !statsString(l, 'tooEarly').toLowerCase().includes(waitOfLogs(l, days)));
       return {
         now: stringsWithAnotherWait.length ? { days, stringsWithAnotherWait: stringsWithAnotherWait.map((l) => `stats.tooEarly (${l})`) } : days,
         evidence: 'the gate of app/(tabs)/stats.tsx (tooEarly, WEEK_OF_LOGS and firstLogDay in src/stats/statsModel.ts), run on a daily and a Monday-Wednesday-Friday activity, each done on every due day from a Monday: the calendar day, its first log\'s counted as the first, from which Stats shows a number, the trend included, the same for both; stats.tooEarly in src/i18n/*.json says it in words ("A week of logs")',
       };
     }),
     asc: 'None of its own: no App Store Connect field holds this number. App Review Information → Notes (step 3: "the 12-week trend after two weeks of logs") rests on it, since Stats draws no trend before it; if it grows, check trendAfterWeeks and those notes before the next version.',
-    also: 'stats.tooEarly ("Too early to tell. A week of logs and your numbers will appear.") and stats.tooEarlyTrend in src/i18n/*.json, and the trend line of the LISTING.md What\'s New.',
+    also: 'stats.tooEarly ("Too early to tell. A week of logs and your numbers will appear.") and stats.tooEarlyTrend in src/i18n/*.json, and the trend line and the Stats line ("once you have a week of logs") of the LISTING.md What\'s New.',
   },
   frequencyTypes: {
     verify: same(() => {
@@ -1483,13 +1491,14 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
     {
       // Measured against build 1.0.0 (1), the one people update from: its Stats showed a percentage as soon as a day was
       // due, from the first day, although stats.tooEarly said "A week of logs and your numbers will appear.". The rule
-      // of 7 days with a log that came before the calendar week (2026-11-21 to 2026-11-27) was in no build.
+      // of 7 days with a log that came before the calendar week (2026-11-21 to 2026-11-27) was in no build. The wait is
+      // said as stats.tooEarly says it (waitOfLogs): "a week after your first log" named the day after the 7th.
       claim: `statsAfterCalendarDays (${d.statsAfterCalendarDays}): Stats shows its numbers from that calendar day, counting the first log's, so not after a single day as build 1.0.0 (1) did (TR-117)`,
       holds: d.statsAfterCalendarDays > 1,
       phrases: [
-        ['enWhatsNew', `Stats no longer shows a percentage after a single day: your numbers appear ${waitInWords('en', d.statsAfterCalendarDays)} after your first log`],
-        ['mxWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro`],
-        ['esWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro`],
+        ['enWhatsNew', `Stats no longer shows a percentage after a single day: your numbers appear once you have ${waitOfLogs('en', d.statsAfterCalendarDays)}`],
+        ['mxWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitOfLogs('es', d.statsAfterCalendarDays)}`],
+        ['esWhatsNew', `Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen ${waitOfLogs('es', d.statsAfterCalendarDays)}`],
       ],
     },
     {
