@@ -4,8 +4,9 @@
  *
  * Nor does it start with the usage-stats switch off (TR-163): as it starts, PostHog asks its servers for the
  * project's settings and feature flags whatever its own opt-out says. Turned back on, the switch starts it at once.
+ * Turned off, it drops what PostHog had queued and not sent yet, which PostHog's own opt-out would still send.
  */
-import { PostHog } from 'posthog-react-native';
+import { PostHog, PostHogPersistedProperty } from 'posthog-react-native';
 import { Platform } from 'react-native';
 import { isAnalyticsOptedOut, onAnalyticsOptOut, setAnalyticsSink, type Props, type Sink } from './index';
 import { analyticsAllowed } from './policy';
@@ -34,7 +35,18 @@ export function initPostHog(): PostHog | null {
   void client.register({ platform: Platform.OS });
   const sink: Sink = {
     track: (event, props) => { client?.capture(event, json(props)); },
-    setOptOut: (value) => { void (value ? client?.optOut() : client?.optIn()); },
+    setOptOut: (value) => {
+      if (!value) {
+        void client?.optIn();
+        return;
+      }
+      // optOut() only stops new captures: what PostHog had queued and not sent yet would still go, at its 30 s timer,
+      // at the next change of the app's state (posthog-react-native flushes at each), in a reminder's background task,
+      // or offline once the network is back (TR-163). Shutting it down would send it too. Dropped first, so optOut()
+      // writes the emptied queue to the phone with its own flag.
+      client?.setPersistedProperty(PostHogPersistedProperty.Queue, null);
+      void client?.optOut();
+    },
     setUserProperties: (props) => { void client?.register(json(props) ?? {}); },
   };
   setAnalyticsSink(sink);

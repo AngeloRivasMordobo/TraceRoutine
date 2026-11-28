@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { PostHogCoreOptions, PostHogFetchOptions, PostHogFetchResponse, PostHogPersistedProperty } from '@posthog/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsAllowed } from './policy';
 
@@ -17,20 +18,43 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const sentrySdk = (file: string) => readFileSync(join(root, 'node_modules/@sentry/react-native/dist/js', file), 'utf8');
 
 const os = vi.hoisted(() => ({ OS: 'ios' }));
-const posthog = vi.hoisted(() => ({ created: [] as string[] }));
+/** An event as PostHog sent it: its name and every property it carried. */
+type Sent = { event: string; properties: Record<string, unknown> };
+const posthog = vi.hoisted(() => ({
+  /** The key of each PostHog client made. */
+  created: [] as string[],
+  /** What PostHog keeps on the phone (posthog-react-native's .posthog-rn.json): its queue among it. It outlives a launch. */
+  disk: {} as Record<string, unknown>,
+  /** Each batch PostHog sent. */
+  sent: [] as Sent[][],
+}));
 const sentry = vi.hoisted(() => ({ init: vi.fn(), close: vi.fn(async () => {}) }));
 
 vi.mock('react-native', () => ({ Platform: os }));
-vi.mock('posthog-react-native', () => ({
-  PostHog: class {
-    constructor(key: string) { posthog.created.push(key); }
-    register() { return Promise.resolve(); }
-    capture() {}
-    optIn() { return Promise.resolve(); }
-    optOut() { return Promise.resolve(); }
-    flush() { return Promise.resolve(); }
-  },
-}));
+// posthog-react-native's PostHog extends PostHog's own core (@posthog/core), and so does this one: the real queue and
+// when it is sent, register, optIn and optOut. What it keeps goes to `posthog.disk`, and the network takes every batch.
+vi.mock('posthog-react-native', async () => {
+  const { PostHogCore, PostHogPersistedProperty } = await vi.importActual<typeof import('@posthog/core')>('@posthog/core');
+  class PostHog extends PostHogCore {
+    constructor(key: string, options?: PostHogCoreOptions) {
+      super(key, { ...options, disableCompression: true });
+      posthog.created.push(key);
+    }
+    getPersistedProperty<T>(key: PostHogPersistedProperty): T | undefined { return posthog.disk[key] as T | undefined; }
+    setPersistedProperty<T>(key: PostHogPersistedProperty, value: T | null): void {
+      if (value === null) delete posthog.disk[key];
+      else posthog.disk[key] = value;
+    }
+    async fetch(url: string, options: PostHogFetchOptions): Promise<PostHogFetchResponse> {
+      if (url.endsWith('/batch/')) posthog.sent.push((JSON.parse(String(options.body)) as { batch: Sent[] }).batch.map(({ event, properties }) => ({ event, properties })));
+      return { status: 200, text: async () => '', json: async () => ({}) };
+    }
+    getLibraryId() { return 'posthog-react-native'; }
+    getLibraryVersion() { return '0.0.0'; }
+    getCustomUserAgent() { return ''; }
+  }
+  return { PostHog, PostHogPersistedProperty };
+});
 vi.mock('@sentry/react-native', () => ({ init: sentry.init, close: sentry.close, wrap: (c: unknown) => c, captureException: () => {} }));
 
 const KEYS = ['EXPO_PUBLIC_POSTHOG_KEY', 'EXPO_PUBLIC_SENTRY_DSN'] as const;
@@ -44,7 +68,7 @@ function buildWithKeys() {
 
 beforeEach(() => {
   vi.resetModules(); // posthog.ts keeps its client per module instance
-  posthog.created.length = 0;
+  Object.assign(posthog, { created: [], disk: {}, sent: [] });
   sentry.init.mockClear();
   sentry.close.mockClear();
 });
@@ -164,6 +188,28 @@ describe('the usage-stats switch (TR-163)', () => {
     app.setAnalyticsOptOut(true); // the client stays, opted out
     app.setAnalyticsOptOut(false);
     expect(posthog.created).toEqual(['phc_test']);
+  });
+  it('drops what PostHog had queued when the switch is turned off, which its own opt-out would still send', async () => {
+    // PostHog's opt-out only stops new captures. Its 30 s timer, the next change of the app's state, a reminder's
+    // background task or a shutdown sent what it had queued before, and offline the queue waited on the phone.
+    const app = await launch();
+    app.setAnalyticsOptOut(false); // what the store read
+    app.initPostHog();
+    app.track('complete', { type: 'daily' });
+    app.setAnalyticsOptOut(true);
+    await app.flushAnalytics(); // its timer, a change of the app's state, a reminder's background task
+    expect(posthog.sent).toEqual([]);
+    app.setAnalyticsOptOut(false);
+    app.track('open_grid');
+    app.setAnalyticsOptOut(true); // and the app is closed before PostHog sends: the queue waits on the phone
+    vi.resetModules(); // the next launch, with the switch still off, turned on in Settings
+    const next = await launch();
+    next.setAnalyticsOptOut(true);
+    next.initPostHog();
+    next.setAnalyticsOptOut(false);
+    next.track('skip', { reason: 'sick' });
+    await next.flushAnalytics();
+    expect(posthog.sent.map((batch) => batch.map(({ event }) => event))).toEqual([['skip']]);
   });
   it('starts neither on iOS, whatever the switch does', async () => {
     os.OS = 'ios';
