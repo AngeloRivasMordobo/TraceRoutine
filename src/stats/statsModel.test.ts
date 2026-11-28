@@ -60,6 +60,28 @@ describe('stats model', () => {
   });
 });
 
+describe('the weekday pattern leaves a number of times a week out (TR-56)', () => {
+  // Swim three times a week from Monday 3 August 2026, done every Friday, Saturday and Sunday, seen on Monday 30
+  // November: every week met. Its other days are available, not required, yet each one counted as missed, so Stats
+  // said "You miss most on: Thursday" beside November's 100 %.
+  const swim: Activity = { ...daily('swim', 0), start: '2026-08-03', freq: { type: 'perWeek', times: 3 } };
+  const weekends = logs((id, d) => (id === 'swim' && [5, 6, 0].includes(weekday(d)) ? 'done' : null));
+  it('gives it no due weekday: no best day and no day you miss most', () => {
+    expect(monthOverall([swim], 2026, 11, '2026-11-30', weekends).pct).toBe(100);
+    const p = weekdayPattern([swim], '2026-11-30', weekends);
+    expect(p.perDay.map((d) => d.expected)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(p).toMatchObject({ dueDays: 0, enough: false, best: null, worst: null });
+  });
+  it("leaves another activity's pattern as it was", () => {
+    // Walk, every day since the same Monday, never done on a Tuesday.
+    const walk: Activity = { ...daily('walk', 0), start: '2026-08-03' };
+    const L = logs((id, d) => (id === 'walk' ? (weekday(d) === 2 ? null : 'done') : weekends(id, d)));
+    const alone = weekdayPattern([walk], '2026-11-30', L);
+    expect(alone).toMatchObject({ enough: true, worst: 2 });
+    expect(weekdayPattern([walk, swim], '2026-11-30', L)).toEqual(alone);
+  });
+});
+
 describe('the 12-week trend (TR-57)', () => {
   // TODAY is a Thursday: its week starts on Monday 2026-08-24, the one before on 2026-08-17.
   const a = daily('a', -20); // due every day since Friday 2026-08-07: four weeks with something due

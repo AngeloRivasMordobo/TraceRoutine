@@ -9,7 +9,7 @@ The order and captions come from [`../LISTING.md`](../LISTING.md) ("Screenshot c
 - every screen, in the dark theme: the tertiary words (Today's gesture hint, Month's help, the trend's axes, Settings' footer and carets, placeholders) and the tabs not shown read one step lighter (TR-147, TR-134);
 - `02-frequency` and `03-miss-a-day`: the editor's presets and its month preview as 1.0.1 draws them (TR-33, TR-35);
 - `05-month`: a skipped day carries a dash and a missed day a firmer outline, in the grid and the legend (TR-123);
-- `06-stats`: the month's average after "N times" on the rows logged in pages or minutes, if the sample data carries values (TR-44), and a trend that draws only the weeks with a number (TR-57);
+- `06-stats`: the month's average after "N times" on the rows logged in pages or minutes, if the sample data carries values (TR-44), a trend that draws only the weeks with a number (TR-57), and a best and worst weekday that leave Read, done a number of times a week, out, so they can name other days (TR-56);
 - `01-today`: Today keeps the order the activities were created in, and the 1.0.1 Description no longer says "Pending first." (fallo 5), so the shot need not show the pending ones first.
 
 - `en-US/`: the app in English, for English (U.S.), the only localization entered in App Store Connect. Its 6.3-inch copies were uploaded on 2026-10-21.

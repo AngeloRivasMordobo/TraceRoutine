@@ -183,13 +183,19 @@ export interface WeekdayPattern {
   dueDays: number;
 }
 
-/** Best/worst weekday over the last `days` days, counting only days that were due (calendar rules and hits/misses per day). */
+/**
+ * Best/worst weekday over the last `days` days, counting only days that were due (calendar rules and hits/misses per
+ * day). A number of times a week has no due weekday: its days are available, not required (docs/glossary.md), so a
+ * day it was not done on is no miss, and it is left out (TR-56). Counting them, a goal met every week on Friday,
+ * Saturday and Sunday read "You miss most on: Thursday".
+ */
 export function weekdayPattern(activities: Activity[], today: DateKey, L: LogLookup, days = 90): WeekdayPattern {
   const perDay = Array.from({ length: 7 }, () => ({ expected: 0, hits: 0, pct: null as number | null }));
+  const withDueDays = activities.filter((a) => a.freq.type !== 'perWeek');
   let dueDays = 0;
   for (let i = 1; i <= days; i++) {
     const d = addDays(today, -i);
-    for (const a of activities) {
+    for (const a of withDueDays) {
       if (isBefore(d, a.start) || (a.end && isBefore(a.end, d)) || !isDue(a, d, L)) continue;
       const wd = weekday(d);
       perDay[wd].expected++;
