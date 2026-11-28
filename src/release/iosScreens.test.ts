@@ -2230,24 +2230,35 @@ describe('Stats', () => {
     expect(pressables.map((p) => p.label)).not.toContain(t('editor.newTitle', undefined, 'en'));
   });
 
-  it('shows no number before a week of logs, and the numbers from the seventh day (TR-117)', () => {
+  it('shows no number before a week of logs, in calendar days from the first log, and the numbers from the seventh (TR-117)', () => {
     daily('Walk', 10);
-    for (let i = 0; i < 6; i++) appStore.setLog('Walk', addDays(today(), -i), 'done');
+    appStore.setLog('Walk', addDays(today(), -5), 'done'); // one log, and today the 6th day counting its own
     const early = render(Stats, 'ios', 'en');
     expect(ring(early.html, t('stats.noData', undefined, 'en'), '–')).toBe(true);
     expect(early.text).toContain(t('stats.tooEarly', undefined, 'en'));
     expect(early.text).not.toMatch(/\d%/);
     expect(early.text).not.toContain(t('stats.bestMonthValue', { month: '' }, 'en').trim());
-    appStore.setLog('Walk', addDays(today(), -6), 'skip'); // a skipped day is a day of logs too
+    // A skip the day before starts the week a day earlier: today is its 7th day, with two days logged.
+    appStore.setLog('Walk', addDays(today(), -6), 'skip');
     const week = render(Stats, 'ios', 'en');
     expect(week.text).not.toContain(t('stats.tooEarly', undefined, 'en'));
     expect(week.html).toMatch(/aria-label="(\d+)%"[^>]*>\1%<\/span>/);
     expect(week.text).toContain('Walk');
   });
+  it("starts the week from no log of an archived activity (TR-117, TR-115)", () => {
+    appStore.upsertActivity({ ...newDraft('Gone', addDays(today(), -60)), name: 'Gone', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: addDays(today(), -10) });
+    for (let i = 11; i <= 30; i++) appStore.setLog('Gone', addDays(today(), -i), 'done');
+    daily('Walk', 3);
+    appStore.setLog('Walk', today(), 'done');
+    const { html, text } = render(Stats, 'ios', 'en');
+    expect(ring(html, t('stats.noData', undefined, 'en'), '–')).toBe(true);
+    expect(text).toContain(t('stats.tooEarly', undefined, 'en'));
+  });
   it('leaves out an activity archived before this month: the days since it was archived are not misses (TR-115)', () => {
     appStore.upsertActivity({ ...newDraft('Gone', addDays(today(), -60)), name: 'Gone', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: addDays(today(), -40) });
     for (let i = 41; i <= 48; i++) appStore.setLog('Gone', addDays(today(), -i), 'done');
-    daily('Walk', 3);
+    daily('Walk', 10);
+    appStore.setLog('Walk', addDays(today(), -6), 'done'); // Walk's week of logs, which Gone's do not start
     appStore.setLog('Walk', today(), 'done');
     const { text } = render(Stats, 'ios', 'en');
     expect(text).toContain('Walk');

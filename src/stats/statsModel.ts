@@ -3,19 +3,38 @@
  * Every number comes from the engine's definition of expected/hit, and every total leaves archived activities out
  * (`countsInTotals`), so Stats and the grid always agree.
  */
-import { addDays, aggregate, consistency, countedRange, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { addDays, aggregate, consistency, countedRange, daysBetween, inWindow, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
 export const MIN_WEEKS_FOR_TREND = 2;
-/** Days with a log before Stats shows a number, as its empty state promises: "A week of logs" (TR-117). */
-export const MIN_LOGGED_DAYS = 7;
+/**
+ * "A week of logs", as Stats' empty state promises (TR-117): no number until the 7th calendar day, the day of the
+ * first log Stats uses counted as the first. Calendar days, not days with a log: waiting for 7 of those, an activity
+ * done on Monday, Wednesday and Friday saw its numbers in its third week.
+ */
+export const WEEK_OF_LOGS = 7;
 
-/** How many different days carry a log: done, the minimum or a skip, of any activity. Two logs on one day are one day. */
-export function loggedDays(logs: Iterable<Log>): number {
-  const days = new Set<DateKey>();
-  for (const l of logs) days.add(l.date);
-  return days.size;
+/**
+ * The day of the first log Stats uses (TR-117): done, the minimum or a skip, of an activity in the totals, on a day
+ * of its dates up to today that its rule reads (a due day; any day of a number of times a week). A log left before a
+ * start date moved later, or on a day an edit made an off day, is not one. Null with none.
+ */
+export function firstLogDay(activities: readonly Activity[], logs: Iterable<Log>, today: DateKey, L: LogLookup): DateKey | null {
+  const counted = new Map(activities.filter(countsInTotals).map((a) => [a.id, a]));
+  let first: DateKey | null = null;
+  for (const l of logs) {
+    const a = counted.get(l.activityId);
+    if (!a || (first !== null && !isBefore(l.date, first)) || isBefore(today, l.date) || !inWindow(a, l.date)) continue;
+    if (a.freq.type === 'perWeek' || isDue(a, l.date, L)) first = l.date;
+  }
+  return first;
+}
+
+/** Whether Stats still keeps its numbers back: no log it uses yet, or its first one less than `WEEK_OF_LOGS` days ago, counting its day. */
+export function tooEarly(activities: readonly Activity[], logs: Iterable<Log>, today: DateKey, L: LogLookup): boolean {
+  const first = firstLogDay(activities, logs, today, L);
+  return first === null || daysBetween(first, today) + 1 < WEEK_OF_LOGS;
 }
 
 /**

@@ -33,7 +33,7 @@ import { parseBackup, toBackup } from '../data/backup';
 import { addDays, consistency, daysBetween, defaultRule, dueToday, isBefore, isDue, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
-import { loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from '../stats/statsModel';
+import { monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
 import { FREE_ACTIVE_LIMIT, showsPro } from '../store/limits';
 import { applyDuration, newDraft, previewSummary, withType, type DurationKind } from '../ui/editor/editorModel';
 import { buildMonthGrid } from '../ui/month/gridModel';
@@ -409,27 +409,71 @@ function firstDay(test: (a: Activity) => boolean): number | null {
   return null;
 }
 /**
- * Stats' gate (TR-117): no number at all, the trend included, while fewer different days than MIN_LOGGED_DAYS carry a
- * log of any activity. Read from the screen, so the checks below fail when the gate changes instead of measuring
- * another one.
+ * Stats' gate (TR-117): no number at all, the trend included, before the 7th calendar day counting the day of the
+ * first log Stats uses (tooEarly and WEEK_OF_LOGS in src/stats/statsModel.ts). Read from the screen, so the checks
+ * below fail when the gate changes instead of measuring another one.
  */
-const statsGate = /const early = useMemo\(\(\) => loggedDays\(\w+\) < MIN_LOGGED_DAYS,/.test(statsScreen);
-const STATS_GATE_NOT_FOUND = 'the gate of app/(tabs)/stats.tsx (const early = useMemo(() => loggedDays(…) < MIN_LOGGED_DAYS, …)) not found: find how Stats decides to show its numbers now and update statsShowsNumbers in this test';
-/** Whether Stats shows its numbers (the ring, the rows, the weekdays and the trend) for these logs, as the screen decides. */
-const statsShowsNumbers = (logs: Log[]) => statsGate && !(loggedDays(logs) < MIN_LOGGED_DAYS);
-/** The logs `L` gives `a` from its start to STATS_TODAY. */
-function logsOf(a: Activity, L: LogLookup): Log[] {
+const statsGate = /const early = useMemo\(\(\) => tooEarly\(activities, logList, today, L\),/.test(statsScreen);
+const STATS_GATE_NOT_FOUND = 'the gate of app/(tabs)/stats.tsx (const early = useMemo(() => tooEarly(activities, logList, today, L), …)) not found: find how Stats decides to show its numbers now and update statsShowsNumbers in this test';
+/** Whether Stats shows its numbers (the ring, the rows, the weekdays and the trend) for these activities and logs on `today`, as the screen decides. */
+const statsShowsNumbers = (activities: Activity[], logs: Log[], L: LogLookup, today = STATS_TODAY) => statsGate && !tooEarly(activities, logs, today, L);
+/** The logs `L` gives `a` from its start to `today`. */
+function logsOf(a: Activity, L: LogLookup, today = STATS_TODAY): Log[] {
   const logs: Log[] = [];
-  for (let date = a.start; !isBefore(STATS_TODAY, date); date = addDays(date, 1)) {
+  for (let date = a.start; !isBefore(today, date); date = addDays(date, 1)) {
     const state = L(a.id, date);
     if (state) logs.push({ activityId: a.id, date, state });
   }
   return logs;
 }
 /** Whether Stats draws the trend of `a` with every day `L` logs: past its gate, and with enough weeks of logs. */
-const trendShown = (a: Activity, L: LogLookup) => statsShowsNumbers(logsOf(a, L)) && weeklyTrend([a], STATS_TODAY, L).enough;
+const trendShown = (a: Activity, L: LogLookup) => statsShowsNumbers([a], logsOf(a, L), L) && weeklyTrend([a], STATS_TODAY, L).enough;
 /** The weeks with a log (and a number) the trend of `a` has. */
 const weeksWithLogs = (a: Activity, L: LogLookup) => weeklyTrend([a], STATS_TODAY, L).points.filter((p) => p.logged && p.pct !== null).length;
+/**
+ * The two activities the Stats checks run on, each done on every due day: a daily one, and the Monday-Wednesday-Friday
+ * one with which the trend came a week late in the 1.0.1 code before TR-117 counted calendar days (fallo 7).
+ */
+const STATS_FIXTURES: Record<'daily' | 'mondayWednesdayFriday', { rule: Partial<FrequencyRule>; L: LogLookup }> = {
+  daily: { rule: { type: 'daily' }, L: EVERY_DAY_DONE },
+  mondayWednesdayFriday: { rule: { type: 'weekdays', days: [1, 3, 5] }, L: (_, d) => ([1, 3, 5].includes(weekday(d)) ? 'done' : null) },
+};
+/** One number per fixture, or the number itself when both give the same one. */
+function perFixture<T>(measure: (rule: Partial<FrequencyRule>, L: LogLookup) => T): T | Record<keyof typeof STATS_FIXTURES, T> {
+  const found = Object.fromEntries(Object.entries(STATS_FIXTURES).map(([name, { rule, L }]) => [name, measure(rule, L)])) as Record<keyof typeof STATS_FIXTURES, T>;
+  return isDeepStrictEqual(found.daily, found.mondayWednesdayFriday) ? found.daily : found;
+}
+/**
+ * The weeks with a log (and a number) an activity's trend has when Stats first draws it, behind the screen's gate:
+ * its start moved back a day at a time from STATS_TODAY (a Monday), every due day done. Null if it never shows.
+ */
+function trendWeeksWith(rule: Partial<FrequencyRule>, L: LogLookup): number | null {
+  for (let days = 1; days <= 120; days++) {
+    const a = { ...fixture('s', rule), start: addDays(STATS_TODAY, -days) };
+    if (trendShown(a, L)) return weeksWithLogs(a, L);
+  }
+  return null;
+}
+/**
+ * Stats' wait, run on an activity done on every due day from its start (STATS_TODAY, a Monday) with today moving on:
+ * the calendar day, its first log's counted as the first, on which the screen's gate first shows the numbers.
+ */
+function numbersFromDay(rule: Partial<FrequencyRule>, L: LogLookup): number | null {
+  const a = { ...fixture('s', rule), start: STATS_TODAY };
+  for (let day = 1; day <= 120; day++) {
+    const today = addDays(a.start, day - 1);
+    const logs = logsOf(a, L, today);
+    if (statsShowsNumbers([a], logs, L, today)) return logs.length ? daysBetween(logs[0].date, today) + 1 : null;
+  }
+  return null;
+}
+/** How the app says a wait of `days` days in words: "a week" / "una semana", "two weeks" / "dos semanas", or the days. */
+function waitInWords(lang: Lang, days: number): string {
+  const weeks = days / 7;
+  if (!Number.isInteger(weeks)) return lang === 'es' ? `${days} días` : `${days} days`;
+  if (weeks === 1) return lang === 'es' ? 'una semana' : 'a week';
+  return `${numberWord(lang, weeks)} ${lang === 'es' ? 'semanas' : 'weeks'}`;
+}
 /** The state a Today row handler (`const <name> = () => …`) logs last: tap → 'done', minimum → 'min'. */
 function todayHandler(name: string | undefined): string | null {
   const start = name ? todayScreen.indexOf(`const ${name} = () =>`) : -1;
@@ -822,9 +866,9 @@ const CHECKS: Record<Key, Check> = {
   trendAfterWeeks: {
     verify: same(() => {
       if (!statsGate) return { now: STATS_GATE_NOT_FOUND, evidence: 'the gate of app/(tabs)/stats.tsx, behind which Stats draws the trend' };
-      const days = firstDay((a) => trendShown(a, EVERY_DAY_DONE));
-      const weeks = days === null ? null : weeksWithLogs(dailySince(days), EVERY_DAY_DONE);
-      const stringsWithAnotherNumber = LANGS.filter((l) => weeks === null || !statsString(l, 'tooEarlyTrend').toLowerCase().includes(numberWord(l, weeks)));
+      // The daily and the Monday-Wednesday-Friday activity must both get it after that many weeks (fallo 7).
+      const weeks = perFixture(trendWeeksWith);
+      const stringsWithAnotherNumber = LANGS.filter((l) => typeof weeks !== 'number' || !statsString(l, 'tooEarlyTrend').toLowerCase().includes(numberWord(l, weeks)));
       // "of logs": weeks that only had something due must not make it show, as they did in build 1.0.0 (1) (fallo 7).
       const shownWithNoLogs = weeklyTrend([dailySince(21)], STATS_TODAY, NO_LOGS).enough;
       const problems = {
@@ -833,26 +877,25 @@ const CHECKS: Record<Key, Check> = {
       };
       return {
         now: Object.keys(problems).length ? { weeks, ...problems } : weeks,
-        evidence: 'weeklyTrend in src/stats/statsModel.ts run on a daily activity with every day done, behind the gate of app/(tabs)/stats.tsx (statsAfterLoggedDays): how many weeks with a log it takes for the trend to show (MIN_WEEKS_FOR_TREND), and on one with no logs, where it must not show; stats.tooEarlyTrend in src/i18n/*.json says the number in words',
+        evidence: 'weeklyTrend in src/stats/statsModel.ts run behind the gate of app/(tabs)/stats.tsx (statsAfterCalendarDays) on a daily and a Monday-Wednesday-Friday activity, each done on every due day: how many weeks with a log it takes for the trend to show (MIN_WEEKS_FOR_TREND), the same for both, and on one with no logs, where it must not show; stats.tooEarlyTrend in src/i18n/*.json says the number in words',
       };
     }),
-    asc: 'App Review Information → Notes (step 3: "after two weeks of logs") with the next version. Build 1.0.0 (1) showed the trend with no logs at all, once two weeks had a due day (fixed by TR-57); with fewer due days a week, the 7 days with a log Stats waits for still make it come later (fallo 7 of "Fallos conocidos").',
+    asc: 'App Review Information → Notes (step 3: "after two weeks of logs") with the next version. Build 1.0.0 (1) showed the trend with no logs at all, once two weeks had a due day; the 1.0.1 code waits for two weeks with a log, also on Monday, Wednesday and Friday (fallo 7, fixed by TR-57 and TR-117, in the record\'s history).',
     also: 'the LISTING.md review Notes and What\'s New, and stats.tooEarlyTrend in src/i18n/*.json ("Two weeks of logs and the trend will appear.").',
   },
-  statsAfterLoggedDays: {
+  statsAfterCalendarDays: {
     verify: same(() => {
       if (!statsGate) return { now: STATS_GATE_NOT_FOUND, evidence: 'the gate of app/(tabs)/stats.tsx' };
-      // Two activities logged on each day: a day with two logs is still one day.
-      const logged = (n: number): Log[] => Array.from({ length: n }, (_, i) => addDays(STATS_TODAY, -i)).flatMap((date) => ['a', 'b'].map((activityId) => ({ activityId, date, state: 'done' as const })));
-      let days = 1;
-      while (days < 60 && !statsShowsNumbers(logged(days))) days += 1;
+      const days = perFixture(numbersFromDay);
+      // "A week of logs" / "una semana de registros": the empty state says the wait in words.
+      const stringsWithAnotherWait = LANGS.filter((l) => typeof days !== 'number' || !statsString(l, 'tooEarly').toLowerCase().includes(waitInWords(l, days)));
       return {
-        now: statsShowsNumbers(logged(days)) ? days : null,
-        evidence: 'the gate of app/(tabs)/stats.tsx (no number while loggedDays(…) < MIN_LOGGED_DAYS, src/stats/statsModel.ts), run on days that each have a log of two activities: the days with a log before Stats shows a number, the trend included',
+        now: stringsWithAnotherWait.length ? { days, stringsWithAnotherWait: stringsWithAnotherWait.map((l) => `stats.tooEarly (${l})`) } : days,
+        evidence: 'the gate of app/(tabs)/stats.tsx (tooEarly, WEEK_OF_LOGS and firstLogDay in src/stats/statsModel.ts), run on a daily and a Monday-Wednesday-Friday activity, each done on every due day from a Monday: the calendar day, its first log\'s counted as the first, from which Stats shows a number, the trend included, the same for both; stats.tooEarly in src/i18n/*.json says it in words ("A week of logs")',
       };
     }),
-    asc: 'App Review Information → Notes (step 3: "the 12-week trend after two weeks of logs") with the next version: before that many days with a log Stats shows no number and no trend, so with fewer due days a week the trend comes later than two weeks of logs (fallo 7 of "Fallos conocidos").',
-    also: 'stats.tooEarly ("A week of logs and your numbers will appear.") and stats.tooEarlyTrend in src/i18n/*.json, fallo 7 of "Fallos conocidos" in the record and the trend line of the LISTING.md What\'s New.',
+    asc: 'None of its own: no App Store Connect field holds this number. App Review Information → Notes (step 3: "the 12-week trend after two weeks of logs") rests on it, since Stats draws no trend before it; if it grows, check trendAfterWeeks and those notes before the next version.',
+    also: 'stats.tooEarly ("Too early to tell. A week of logs and your numbers will appear.") and stats.tooEarlyTrend in src/i18n/*.json, and the trend line of the LISTING.md What\'s New.',
   },
   frequencyTypes: {
     verify: same(() => {
@@ -1214,7 +1257,7 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
     },
     { claim: `patternsAfterScheduledDays (${d.patternsAfterScheduledDays})`, holds: true, phrases: [['notes', `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`]] },
     {
-      claim: `trendWeeks (${d.trendWeeks}) and trendAfterWeeks (${d.trendAfterWeeks})`,
+      claim: `trendWeeks (${d.trendWeeks}) and trendAfterWeeks (${d.trendAfterWeeks}), behind statsAfterCalendarDays (${d.statsAfterCalendarDays})`,
       holds: true,
       phrases: [
         ['enDescription', `the trend over the last ${d.trendWeeks} weeks`],
@@ -1518,18 +1561,6 @@ const pendingFirstInDueToday = (() => {
   return dueToday([done, pending], STATS_TODAY, L)[0]?.id === 'pending';
 })();
 /**
- * A Monday-Wednesday-Friday activity done on every due day: the weeks with a log it has when Stats first draws its
- * trend, behind the screen's gate. Two weeks of it are 6 days with a log, fewer than MIN_LOGGED_DAYS.
- */
-const trendWeeksMonWedFri = (() => {
-  const L: LogLookup = (_, d) => ([1, 3, 5].includes(weekday(d)) ? 'done' : null);
-  for (let days = 1; days <= 120; days++) {
-    const a = { ...fixture('mwf', { type: 'weekdays', days: [1, 3, 5] } as Partial<FrequencyRule>), start: addDays(STATS_TODAY, -days) };
-    if (trendShown(a, L)) return weeksWithLogs(a, L);
-  }
-  return null;
-})();
-/**
  * Lines of the listing that build 1.0.0 (1) does not make true, each one a numbered row of "Fallos conocidos" in
  * the record (the drafts too, for the bug that only shows in Spanish). They stay in App Store Connect until the next
  * version, so they cannot simply be fixed in LISTING.md. The line must still be in its text and its row must quote
@@ -1543,13 +1574,6 @@ function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Wh
     { fallo: 1, where: 'notes', phrase: 'tap a past cell to change it', holdsNow: null, check: 'tap targets of the Month grid, only on a device' },
     { fallo: 5, where: 'enDescription', phrase: 'Pending first.', holdsNow: !todayListsDueToday || pendingFirstInDueToday, check: todayListsDueToday ? 'dueToday in src/engine/rules.ts keeps the order the activities were created in' : 'app/(tabs)/index.tsx no longer lists dueToday(…) as it comes: check the order and update this entry' },
     { fallo: 6, where: 'notes', phrase: `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`, holdsNow: shown.best <= d.patternsAfterScheduledDays && shown.worst <= d.patternsAfterScheduledDays, check: `weekdayPatternShownAfterDays: Stats names the best weekday after ${shown.best} due days and the day you miss most after ${shown.worst}` },
-    {
-      fallo: 7,
-      where: 'notes',
-      phrase: `the ${d.trendWeeks}-week trend after ${NUMBER_WORDS[d.trendAfterWeeks] ?? d.trendAfterWeeks} weeks of logs`,
-      holdsNow: trendWeeksMonWedFri === d.trendAfterWeeks,
-      check: `a Monday-Wednesday-Friday activity done on every due day: Stats draws its trend with ${trendWeeksMonWedFri} weeks of logs, since it shows no number before ${d.statsAfterLoggedDays} days with a log (statsAfterLoggedDays)`,
-    },
     { fallo: 8, where: 'enDescription', phrase: "From an activity's notification you can mark it done or minimum without opening the app.", holdsNow: null, check: 'Done or Minimum tapped on a reminder with the app not running (launchResponse() in src/reminders/service.ts, TR-151), only on an iPhone: docs/RELEASE-IOS.md §4, step 4' },
   ];
 }

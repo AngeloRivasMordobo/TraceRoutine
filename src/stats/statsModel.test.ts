@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, NO_LOGS, weekday, type Activity, type FrequencyRule, type Log, type LogLookup, type LogState } from '../engine';
 import { buildMonthGrid } from '../ui/month/gridModel';
-import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthOverall, monthStats, statsScope, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
+import { bestMonth, firstLogDay, lastValue, monthOverall, monthStats, statsScope, tooEarly, trendPolylines, WEEK_OF_LOGS, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -250,21 +250,59 @@ describe('archived activities are out of every total (TR-115, TR-53, TR-55)', ()
 
 describe('a week of logs before Stats shows a number (TR-117)', () => {
   const log = (activityId: string, date: string, state: LogState = 'done'): Log => ({ activityId, date, state });
-  const days = (n: number) => Array.from({ length: n }, (_, i) => log('run', T(-i)));
+  const lookupOf = (list: Log[]): LogLookup => (id, d) => list.find((l) => l.activityId === id && l.date === d)?.state ?? null;
+  const first = (activities: Activity[], list: Log[], today = TODAY) => firstLogDay(activities, list, today, lookupOf(list));
+  const early = (activities: Activity[], list: Log[], today = TODAY) => tooEarly(activities, list, today, lookupOf(list));
+  const run = daily('run', -30);
+  /** An activity of `freq` from Monday 3 August. */
+  const since3 = (id: string, freq: FrequencyRule): Activity => ({ ...run, id, start: '2026-08-03', freq });
 
-  it('asks for 7 days, the week its empty state promises', () => {
-    expect(MIN_LOGGED_DAYS).toBe(7);
+  it("waits 7 calendar days, the first log's included: the week its empty state promises", () => {
+    expect(WEEK_OF_LOGS).toBe(7);
+    expect(early([run], [])).toBe(true);
+    // One log and nothing since: too early on its day and the 5 after it, the numbers from the 7th.
+    expect(early([run], [log('run', T(-5))])).toBe(true);
+    expect(early([run], [log('run', T(-6))])).toBe(false);
   });
-  it('counts days, not logs: two activities logged on the same day are one day', () => {
-    expect(loggedDays([log('run', T(-1)), log('read', T(-1)), log('run', T(0))])).toBe(2);
-    expect(loggedDays([])).toBe(0);
+  it('counts calendar days, not days with a log: Monday, Wednesday and Friday show the numbers on the first Sunday', () => {
+    // Done on each due day from Monday 17 August. Waiting for 7 days with a log, the numbers came in the third week.
+    const mwf = { ...since3('mwf', { type: 'weekdays', days: [1, 3, 5] }), start: '2026-08-17' };
+    const done = ['2026-08-17', '2026-08-19', '2026-08-21'].map((d) => log('mwf', d));
+    expect(first([mwf], done, '2026-08-23')).toBe('2026-08-17');
+    expect(early([mwf], done, '2026-08-22')).toBe(true); // Saturday, the 6th day
+    expect(early([mwf], done, '2026-08-23')).toBe(false); // Sunday, the 7th, with 3 days logged
   });
-  it('counts a day logged as the minimum or skipped', () => {
-    expect(loggedDays([log('run', T(-2), 'min'), log('run', T(-1), 'skip')])).toBe(2);
+  it('starts from the first log of any activity: done, the minimum or a skip', () => {
+    const read = daily('read', -30);
+    expect(first([run, read], [log('run', T(-2)), log('read', T(-4), 'min'), log('run', T(-3), 'skip')])).toBe(T(-4));
+    expect(early([run, read], [log('read', T(-6), 'skip'), log('run', T(0))])).toBe(false);
   });
-  it('is still too early after 6 days, and not after the 7th', () => {
-    expect(loggedDays(days(6))).toBeLessThan(MIN_LOGGED_DAYS);
-    expect(loggedDays(days(7))).toBeGreaterThanOrEqual(MIN_LOGGED_DAYS);
+  it("starts from no log of an archived activity, before an activity's start or after its end, or after today", () => {
+    const gone: Activity = { ...daily('gone', -60), archived: true, archivedOn: T(-1) };
+    const moved = daily('moved', -2); // its start moved later than days it had logged
+    const ended: Activity = { ...daily('ended', -60), end: T(-20) };
+    const list = [log('gone', T(-30)), log('moved', T(-10)), log('ended', T(-10)), log('run', T(1)), log('run', T(-1))];
+    expect(first([run, gone, moved, ended], list)).toBe(T(-1));
+    expect(early([run, gone, moved, ended], list)).toBe(true);
+    // Brought back, the archived activity's log counts again; a log of an activity deleted since never does.
+    expect(first([run, { ...gone, archived: false, archivedOn: null }, moved, ended], list)).toBe(T(-30));
+    expect(first([run], [log('deleted', T(-30)), log('run', T(-1))])).toBe(T(-1));
+  });
+  it('starts from no log on an off day an edit left: a weekday not due, a rest day, the day between two of every 2 days', () => {
+    const list = [
+      log('mwf', '2026-08-04'), // Tuesday
+      log('cycle', '2026-08-04'), // the rest after step A
+      log('every2', '2026-08-04'), // due on the 3rd and the 5th
+      log('run', T(-1)),
+    ];
+    const activities = [run, since3('mwf', { type: 'weekdays', days: [1, 3, 5] }), since3('cycle', { type: 'cycle', steps: [{ label: 'A' }, { label: 'Rest', rest: true }] }), since3('every2', { type: 'everyN', n: 2, anchor: 'calendar' })];
+    expect(first(activities, list)).toBe(T(-1));
+    expect(first(activities, [...list, log('every2', '2026-08-05')])).toBe('2026-08-05');
+  });
+  it('starts from a log on any day of a number of times a week', () => {
+    // Its start moved to Tuesday 4 after a done on Monday 3: in the week's count, Tuesday is no longer due.
+    const flex = { ...since3('flex', { type: 'perWeek', times: 1 }), start: '2026-08-04' };
+    expect(first([flex], [log('flex', '2026-08-03'), log('flex', '2026-08-04')])).toBe('2026-08-04');
   });
 });
 

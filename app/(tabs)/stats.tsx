@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, statsScope, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
+import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon } from '@/src/ui/icons';
@@ -49,8 +49,9 @@ export default function StatsScreen() {
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
   const days = weekdayNames(lang);
   const months = monthNames(lang);
-  // No number before a week of logs, as the empty state promises (TR-117): one done day read as 100 %.
-  const early = useMemo(() => loggedDays(logList) < MIN_LOGGED_DAYS, [logList]);
+  // No number before a week of logs, as the empty state promises (TR-117): one done day read as 100 %. The week runs
+  // in calendar days from the first log, so an activity done on Monday, Wednesday and Friday waits a week, not three.
+  const early = useMemo(() => tooEarly(activities, logList, today, L), [activities, logList, today, L]);
   const pct = early ? null : month.overall.pct;
   const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
   // Archived activities alone are no activity to log, as on Today and Month.
