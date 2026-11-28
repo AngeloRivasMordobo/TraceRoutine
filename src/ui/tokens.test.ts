@@ -188,6 +188,21 @@ describe('interaction states, defined once (TR-150)', () => {
       expect(stateFill(th, 'secondary', { pressed: true }, { ground: th.surface })).toBe(mix(th.surface, th.text, 0.14));
     }
   });
+  it("mixes a press into a ground that is itself a mix(), as into the same colour written in hex", () => {
+    // A chosen Stats row's ground is its hue at 8 % over the screen's, an rgb() from mix(). Read as hex it was black, so
+    // pressed the row turned near-black: rgb(6, 6, 7) under the light theme's dark text.
+    const hex = (rgb: string) => `#${(rgb.match(/\d+/g) ?? []).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`;
+    for (const th of [dark, light]) {
+      const chosen = mix(th.bg, th.hues.sky, 0.08);
+      expect(stateFill(th, 'secondary', { pressed: true }, { ground: chosen })).toBe(mix(hex(chosen), th.text, 0.14));
+      expect(mix(th.text, chosen, 1)).toBe(chosen);
+      expect(rgba(chosen, 0.5)).toBe(rgba(hex(chosen), 0.5));
+      // Still lighter than the row at rest in the dark theme, darker in the light one: the text's tint, not black.
+      const [rest, pressed] = [chosen, stateFill(th, 'secondary', { pressed: true }, { ground: chosen }) ?? ''].map(luminance);
+      expect(th.name === 'dark' ? pressed > rest : pressed < rest, th.name).toBe(true);
+      expect(contrast(th.text, stateFill(th, 'secondary', { pressed: true }, { ground: chosen }) ?? ''), th.name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
   it("changes an outlined glyph control's line: the canvas's hover line hovered, the pressed step pressed", () => {
     for (const th of [dark, light]) {
       expect(stateLine(th, {})).toBe(th.line);

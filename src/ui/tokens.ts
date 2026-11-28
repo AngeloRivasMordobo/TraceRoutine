@@ -426,26 +426,31 @@ export const PRESS_SCALE = { check: 0.92, cell: 0.9 } as const;
 export const pressScale = (scale: number, pressed: boolean, reduceMotion: boolean) => (pressed && !reduceMotion ? { transform: [{ scale }] } : null);
 
 /**
+ * The red, green and blue of a `#rrggbb` colour, or of the `rgb(r, g, b)` that mix() writes. Read as hex, an rgb() was
+ * black: a chosen Stats row, its ground a mix(), turned near-black while pressed (TR-150).
+ */
+function channels(colour: string): [number, number, number] {
+  const rgb = colour.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  const n = parseInt(colour.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
  * An opaque blend of `top` over `bottom`, the equivalent of the design's
  * `color-mix(in srgb, hue N%, transparent)` once it has settled on the ground.
- * Use it where a translucent fill would let what sits behind it show through.
+ * Use it where a translucent fill would let what sits behind it show through. Either colour can be one mix() wrote, so
+ * a pressed control's tint mixes into a ground that is itself a blend (a chosen row's).
  */
 export function mix(bottom: string, top: string, amount: number): string {
-  const parse = (hex: string) => {
-    const n = parseInt(hex.replace('#', ''), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const [br, bg, bb] = parse(bottom);
-  const [tr, tg, tb] = parse(top);
+  const [br, bg, bb] = channels(bottom);
+  const [tr, tg, tb] = channels(top);
   const c = (a: number, b: number) => Math.round(a + (b - a) * amount);
   return `rgb(${c(br, tr)}, ${c(bg, tg)}, ${c(bb, tb)})`;
 }
 
 /** rgba() helper for tints of an activity color, e.g. `rgba(activityColors.amber, 0.14)`. */
-export function rgba(hex: string, alpha: number): string {
-  const n = parseInt(hex.replace('#', ''), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
+export function rgba(colour: string, alpha: number): string {
+  const [r, g, b] = channels(colour);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
