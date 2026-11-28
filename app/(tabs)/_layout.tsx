@@ -136,8 +136,8 @@ export default function TabLayout() {
       })}
       screenOptions={{
         headerShown: false,
-        // The canvas's accent-300 and neutral-600 on the dark bar; deeper steps on the light one, where the tabs read at
-        // 4.5:1 or more and the shown one stands apart (TR-134).
+        // The canvas's accent-300 on the dark bar, and neutral-500 for the other tabs, where its neutral-600 read under
+        // 4.5:1; deeper steps on the light one. Every tab reads at 4.5:1 or more and the shown one stands apart (TR-134).
         tabBarActiveTintColor: th.navActive,
         tabBarInactiveTintColor: th.navInactive,
         tabBarStyle: { backgroundColor: th.chrome, borderTopColor: th.surface2 },

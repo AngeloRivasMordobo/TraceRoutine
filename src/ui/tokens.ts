@@ -66,7 +66,11 @@ export interface Theme {
   muted: string;
   /** One step below `muted`: the canvas's neutral-600 — sub-lines, help text, frequency labels. */
   subtle: string;
-  /** The canvas's tertiary words: placeholders, the footer, the hints, the trend's axis, the carets. */
+  /**
+   * The tertiary words: placeholders, the footer, the hints, the trend's axis, the carets, the editor preview's days
+   * off, and Today's skipped check. The canvas draws them in neutral-700, at 2.7:1 on the dark ground; the dark theme
+   * takes neutral-600, at 4.1:1, a step toward AA (decision of 2026-11-27, TR-147, TR-15).
+   */
   faint: string;
   /** Icon glyph inside an outlined control: the canvas's neutral-400. */
   icon: string;
@@ -114,7 +118,11 @@ export interface Theme {
   onHalf: string;
   /** The recessed ground the tab bar sits on: the ground shaded with black, as the canvas mixes its bar. */
   chrome: string;
-  /** The label and icon of a tab that is not shown: the canvas's neutral-600 on the dark bar. */
+  /**
+   * The label and icon of a tab that is not shown. The canvas's neutral-600 read at 4.2:1 on the dark bar, under the
+   * 4.5:1 a label needs; the dark theme takes neutral-500, at 6.3:1, as the Google Play 1.0.0 build drew them (decision
+   * of 2026-11-27, TR-134).
+   */
   navInactive: string;
   /** The label and icon of the tab shown, and the "+" glyph: the canvas's accent-300 on the dark bar. */
   navActive: string;
@@ -135,7 +143,8 @@ export const dark: Theme = {
   text: '#e9e9ed',
   muted: neutral[500],
   subtle: neutral[600],
-  faint: neutral[700],
+  // One step up from the canvas's neutral-700, which read at 2.7:1 (TR-147); subtle keeps the canvas's neutral-600.
+  faint: neutral[600],
   icon: neutral[400],
   textSoft: neutral[300],
   accent: '#9184d9',
@@ -154,7 +163,8 @@ export const dark: Theme = {
   meterGradient: [accentRamp[600], accentRamp[400]],
   onHalf: neutral[200],
   chrome: mix('#161826', '#000000', 0.12),
-  navInactive: neutral[600],
+  // The canvas's neutral-600 read at 4.2:1 on the bar (TR-134).
+  navInactive: neutral[500],
   navActive: accentRamp[300],
   lineMid: neutral[700],
   lineStrong: neutral[500],

@@ -47,9 +47,10 @@ describe.each([['dark', dark], ['light', light]] as const)('%s theme text contra
   it("keeps Stats' trend line (the kicker colour) visible on the ground: 3:1, what WCAG asks of a graphic (TR-57)", () => {
     expect(contrast(th.kicker, th.bg)).toBeGreaterThanOrEqual(3);
   });
-  it('keeps the tab shown readable on the bar, and the other tabs visible on it: 3:1, what WCAG asks of an icon (TR-134)', () => {
+  it('labels the tab shown and the other tabs at 4.5:1 on the bar, what WCAG asks of a label (TR-134)', () => {
+    // The dark bar's other tabs were the canvas's neutral-600, at 4.2:1: visible as an icon, short of a label.
     expect(contrast(th.navActive, th.chrome)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(th.navInactive, th.chrome)).toBeGreaterThanOrEqual(3);
+    expect(contrast(th.navInactive, th.chrome)).toBeGreaterThanOrEqual(4.5);
   });
   it("keeps the Pro card's title, body and note readable at the top of its tint and where it fades out (TR-133)", () => {
     // Settings fades the card down from proTint at 55 % to nothing, over the ground.
@@ -66,19 +67,28 @@ describe('dark theme, as the design draws it', () => {
     expect(dark.kicker).toBe(accentRamp[400]); // the kicker and the trend line in Stats
     expect(dark.accentTagText).toBe(accentRamp[100]);
     expect(dark.proTint).toBe(accentRamp[900]); // the Pro card's gradient (Android)
-    // The bar: the ground at 88 % with black, accent-300 on the tab shown and neutral-600 on the others.
+    // The bar: the ground at 88 % with black, accent-300 on the tab shown. The other tabs are neutral-500, one step up
+    // from the canvas's neutral-600, by the decision of 2026-11-27 (TR-134), as the Google Play 1.0.0 build drew them.
     expect(dark.chrome).toBe(mix(dark.bg, '#000000', 0.12));
     expect(dark.navActive).toBe(accentRamp[300]);
-    expect(dark.navInactive).toBe(neutral[600]);
+    expect(dark.navInactive).toBe(neutral[500]);
   });
   it("keeps the canvas's greys, accent, danger, hues and meters, which the light theme's fixes leave alone (TR-147)", () => {
-    expect([dark.muted, dark.subtle, dark.faint, dark.icon]).toEqual([neutral[500], neutral[600], neutral[700], neutral[400]]);
+    // Except the tertiary words: neutral-600, one step up from the canvas's neutral-700, by the decision of 2026-11-27
+    // (TR-147, TR-15). Subtitles and help text keep the canvas's neutral-600.
+    expect([dark.muted, dark.subtle, dark.faint, dark.icon]).toEqual([neutral[500], neutral[600], neutral[600], neutral[400]]);
     expect([dark.accent, dark.danger]).toEqual(['#9184d9', '#d98a8a']);
     expect(dark.hues).toEqual(activityColors);
     expect(dark.meter).toBe(accentRamp[500]); // Today's bar, Stats' ring, Month's legend, the trend's area
     expect(dark.meterGradient).toEqual([accentRamp[600], accentRamp[400]]); // Month's overall bar
     expect(dark.onHalf).toBe(neutral[200]); // the check of a minimum day
     expect(dark.lineMid).toBe(neutral[700]); // Nocturne's --shadow-md ring
+  });
+  it("reads the tertiary words a step toward AA: 4:1 on the ground and the bar, 3.5:1 on a field's ground (TR-147, TR-15)", () => {
+    // Today's gesture hint, Month's help, the Settings footer and the trend's axis sit on the ground; placeholders on a
+    // field. The canvas's neutral-700 read at 2.7:1 and 2.3:1.
+    for (const ground of [dark.bg, dark.chrome]) expect(contrast(dark.faint, ground)).toBeGreaterThanOrEqual(4);
+    expect(contrast(dark.faint, dark.surface)).toBeGreaterThanOrEqual(3.5);
   });
 });
 
