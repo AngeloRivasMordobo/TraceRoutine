@@ -8,6 +8,7 @@
  */
 
 import { Platform } from 'react-native';
+import type { CellState } from '../engine';
 
 export const neutral = {
   100: '#f3f5fe',
@@ -116,6 +117,12 @@ export interface Theme {
   meterGradient: readonly [string, string];
   /** The check of a minimum day, over a circle half filled with the hue: the canvas's neutral-200 in the dark theme. */
   onHalf: string;
+  /**
+   * The outline of a missed day in Month (TR-123, TR-49): neutral-600, at 3:1 or more on the ground in both themes
+   * (4.1:1 on the dark one, 3.5:1 on the light one). The canvas draws no missed day; the app drew it in the theme's
+   * line, at 1.8:1 and 1.6:1, too near an off day's hairline to tell the two apart without colour (`cellLook`).
+   */
+  missedLine: string;
   /** The recessed ground the tab bar sits on: the ground shaded with black, as the canvas mixes its bar. */
   chrome: string;
   /**
@@ -162,6 +169,7 @@ export const dark: Theme = {
   meter: accentRamp[500],
   meterGradient: [accentRamp[600], accentRamp[400]],
   onHalf: neutral[200],
+  missedLine: neutral[600],
   chrome: mix('#161826', '#000000', 0.12),
   // The canvas's neutral-600 read at 4.2:1 on the bar (TR-134).
   navInactive: neutral[500],
@@ -205,6 +213,7 @@ export const light: Theme = {
   meterGradient: [accentRamp[700], accentRamp[800]],
   // Neutral-200 vanished on the top half, which is the light ground.
   onHalf: neutral[900],
+  missedLine: neutral[600],
   // The bar is the ground shaded a little, as the dark bar is; on neutral-300 the inactive tabs fell under AA
   // (TR-134). The tabs take deeper steps than the dark theme's: neutral-700 and accent-800.
   chrome: mix(neutral[200], '#000000', 0.03),
@@ -285,6 +294,58 @@ export const TOUCH = 44;
  * boxes, which hold it on a 320-point-wide phone. Everywhere else text scales freely.
  */
 export const TEXT_SCALE = { cell: 1, preview: 1.3 } as const;
+
+/*
+ * Month's days (TR-49), the canvas's cell style A ("relleno suave", its `cellFor`): done is a solid fill of the
+ * activity's hue, the minimum the bottom half filled over a soft tint, skipped the canvas's grey, a day due with no log
+ * the hue at 14 % (8 % when the frequency is flexible), a day off the schedule a faint hairline; `Cell` rings today.
+ * In grey, a skipped day and a day to do were one fill (1.0:1 apart), and a missed day and an off day one outline
+ * (1.3:1 apart, the off day the stronger in the light theme). Each state now differs from every other state its row
+ * can show by a shape, or by a contrast that can be seen (TR-123, TR-75):
+ * - a skipped day keeps its grey and carries a dash across its middle, half its width, in the faint grey Today draws a
+ *   skipped check in, at 3:1 or more on that grey;
+ * - a missed day's outline is `missedLine`, at 3:1 or more on the ground;
+ * - an off day's hairline is the theme's line at 55 %: the canvas's neutral-800 on the dark ground, and neutral-400 on
+ *   the light one, where neutral-800 at 55 % read stronger than a missed day.
+ */
+
+/** The canvas's strengths: the tint of a day to do and of the minimum's top half, of an available day, of an off day's line. */
+const CELL_TINT = { soft: 0.14, flex: 0.08, off: 0.55 } as const;
+
+/** What a day draws: its fill and its 1-point line ('transparent' for none), the minimum's half, the skipped day's dash, a letter's ink. */
+export interface CellLook {
+  fill: string;
+  line: string;
+  half: boolean;
+  /** The colour of the dash across a skipped day, or null. */
+  dash: string | null;
+  ink: string;
+}
+
+/** The look of a day in `state`, for an activity of the hue `hue`, in the theme `th`. */
+export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
+  const look: CellLook = { fill: 'transparent', line: 'transparent', half: false, dash: null, ink: th.muted };
+  switch (state) {
+    case 'done':
+      return { ...look, fill: hue, ink: th.onAccent };
+    case 'min':
+      return { ...look, fill: rgba(hue, CELL_TINT.soft), half: true, ink: th.text };
+    case 'skip':
+      return { ...look, fill: th.surface2, dash: th.faint };
+    case 'pending':
+    case 'future':
+      return { ...look, fill: rgba(hue, CELL_TINT.soft), ink: hue };
+    // A past due day with no log. TR-49 and the glossary both ask for a neutral outline here: present, but never red.
+    // The miss is recorded, not scolded.
+    case 'missed':
+      return { ...look, line: th.missedLine };
+    case 'flex':
+    case 'flex-future':
+      return { ...look, fill: rgba(hue, CELL_TINT.flex), ink: hue };
+    default: // 'none': a day this activity is not scheduled on
+      return { ...look, line: rgba(th.line, CELL_TINT.off) };
+  }
+}
 
 /*
  * Interaction states, defined once (the Nocturne readme's "Interaction states", TR-150). Every control takes its

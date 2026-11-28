@@ -7,10 +7,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+import type { CellState } from '../engine';
+import { LANGS, t } from '../i18n';
+import en from '../i18n/en.json';
+import type { CellLook } from './tokens';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, activityColors, cellFocusRing, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
+const { accentRamp, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -202,5 +206,88 @@ describe('interaction states, defined once (TR-150)', () => {
       }
     }
     expect(bare, 'Pressables with no focused look: spread usePressState().handlers and draw ui.focused with focusRing (src/ui/tokens.ts)').toEqual([]);
+  });
+});
+
+describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () => {
+  // In grey, a skipped day and a day to do were one fill (1.0:1 apart), and a missed day and an off day one outline
+  // (1.3:1 apart in the dark theme; in the light one the off day was the stronger, 2.7:1 on the ground to 1.6:1).
+  /**
+   * The states one row of Month can show (`cellState`, src/engine/consistency.ts): a "times a week" activity shows
+   * available days where the others show days due, today's pending one and missed ones.
+   */
+  const ROWS: Record<'due' | 'flexible', CellState[]> = {
+    due: ['done', 'min', 'skip', 'pending', 'future', 'missed', 'none'],
+    flexible: ['done', 'min', 'skip', 'flex', 'flex-future', 'none'],
+  };
+  /** A colour as it shows on `ground`: an rgba() tint settles on it, as mix() settles one. */
+  const settled = (colour: string, ground: string) => {
+    const m = colour.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+    return m ? mix(ground, `#${m.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`, Number(m[4])) : colour;
+  };
+  /**
+   * What a day shows without any colour: a fill or none, a line or none, the minimum's half, the skipped day's dash, and
+   * today's ring, which a pending day always carries, being today's.
+   */
+  const shape = (state: CellState, look: CellLook) =>
+    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', half: look.half, dash: !!look.dash, ring: state === 'pending' });
+
+  it('covers every state of the grid between the two kinds of row', () => {
+    expect([...new Set([...ROWS.due, ...ROWS.flexible])].sort()).toEqual(Object.keys(en.states).sort());
+  });
+  for (const th of [dark, light]) {
+    // Each hue of the theme, and the meter's, which the legend draws its swatches in.
+    for (const [name, hue] of [...Object.entries(th.hues), ['meter', th.meter]]) {
+      it(`tells every two states of a row apart by a shape, or by a contrast that can be seen (${th.name}, ${name})`, () => {
+        for (const states of Object.values(ROWS)) {
+          states.forEach((a, i) => {
+            for (const b of states.slice(i + 1)) {
+              const [x, y] = [cellLook(a, hue, th), cellLook(b, hue, th)];
+              if (shape(a, x) !== shape(b, y)) continue; // a dash, a fill against a line, a half, today's ring
+              const pair = `${a} / ${b}`;
+              if (x.fill === y.fill && x.line === y.line) {
+                // Drawn alike, they are one state to the eye: the legend and a screen reader give them one word.
+                for (const lang of LANGS) expect(t(`states.${a}`, undefined, lang), pair).toBe(t(`states.${b}`, undefined, lang));
+              } else if (x.fill !== 'transparent') {
+                // Two fills: one reads at 3:1 against the other, what WCAG asks of a graphic beside another colour (1.4.11).
+                expect(contrast(settled(x.fill, th.bg), settled(y.fill, th.bg)), pair).toBeGreaterThanOrEqual(3);
+              } else {
+                // Two outlines: one a line that is seen, at 3:1 on the ground, as WCAG asks of a graphic; the other a
+                // hairline that only marks the day's place, under 1.5:1.
+                const [strong, weak] = [x.line, y.line].map((line) => contrast(settled(line, th.bg), th.bg)).sort((p, q) => q - p);
+                expect(strong, pair).toBeGreaterThanOrEqual(3);
+                expect(weak, pair).toBeLessThan(1.5);
+              }
+            }
+          });
+        }
+      });
+    }
+  }
+  it("crosses a skipped day with a dash at 3:1 or more on its grey, in the faint grey of Today's skipped check", () => {
+    for (const th of [dark, light]) {
+      const { fill, dash } = cellLook('skip', th.hues.sky, th);
+      expect(dash, th.name).toBe(th.faint);
+      expect(contrast(dash ?? fill, fill), th.name).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('outlines a missed day at 3:1 or more on the ground, and an off day with a hairline well under it, in both themes', () => {
+    for (const th of [dark, light]) {
+      const [missed, off] = (['missed', 'none'] as const).map((s) => contrast(settled(cellLook(s, th.hues.sky, th).line, th.bg), th.bg));
+      expect(missed, th.name).toBeGreaterThanOrEqual(3);
+      expect(off, th.name).toBeLessThan(1.5);
+    }
+  });
+  it("keeps the rest as the canvas draws it: the off day's neutral-800 at 55 % on the dark ground, the skipped grey, the 14 % and 8 % tints", () => {
+    expect(cellLook('none', activityColors.sky, dark).line).toBe(rgba(neutral[800], 0.55));
+    expect(cellLook('skip', activityColors.sky, dark).fill).toBe(neutral[900]);
+    for (const th of [dark, light]) {
+      const hue = th.hues.teal;
+      expect(cellLook('done', hue, th)).toEqual({ fill: hue, line: 'transparent', half: false, dash: null, ink: th.onAccent });
+      expect(cellLook('min', hue, th)).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: true, dash: null });
+      for (const s of ['pending', 'future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: false, dash: null });
+      for (const s of ['flex', 'flex-future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.08), line: 'transparent', half: false, dash: null });
+      expect(cellLook('skip', hue, th)).toMatchObject({ fill: th.surface2, line: 'transparent', half: false });
+    }
   });
 });

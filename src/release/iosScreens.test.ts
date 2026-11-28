@@ -971,6 +971,39 @@ describe('Keyboard focus on a Month cell (TR-150)', () => {
   });
 });
 
+describe("Month's days without colour (TR-123, TR-49)", () => {
+  // In grey, a skipped day read as a day to do, and a missed day as an off day. A skipped day now carries a dash, a
+  // missed day a firmer outline, and an off day keeps a hairline well under it (cellLook, src/ui/tokens.ts).
+  /** The markup of one day of Month in the state `state`, in the theme `mode`. */
+  const day = (state: CellState, mode: ThemeMode, th: Theme) =>
+    render(() => createElement(Cell, { state, color: th.hues.sky, size: 9.5, accessibilityLabel: state, onPress: () => {} }), 'ios', 'en', mode).html;
+  /** The dash across a skipped day: a view of no other colour, inside the day. */
+  const dash = (th: Theme) => `<div data-bg="${th.faint}"></div>`;
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`crosses a skipped day with a dash, and no other day (${mode})`, () => {
+      expect(day('skip', mode, th)).toContain(`<div data-bg="${th.surface2}" data-border-color="transparent">${dash(th)}</div>`);
+      for (const state of ['done', 'min', 'pending', 'future', 'missed', 'flex', 'flex-future', 'none'] as const) expect(day(state, mode, th), state).not.toContain(dash(th));
+    });
+    it(`outlines a missed day in its firmer line and an off day in the theme's line at 55 % (${mode})`, () => {
+      expect(day('missed', mode, th)).toContain(`data-border-color="${th.missedLine}"`);
+      expect(day('none', mode, th)).toContain(`data-border-color="${rgba(th.line, 0.55)}"`);
+    });
+  }
+  it("draws the legend's skipped swatch with the dash too, in both themes", () => {
+    const today = appStore.getState().today;
+    appStore.upsertActivity({ ...newDraft('legend', today), name: 'Legend', reminder: null, freq: { type: 'daily' } });
+    try {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        const { html } = render(Month, 'android', 'en', mode);
+        const swatch = new RegExp(`<div data-bg="${th.surface2}" data-border-color="transparent">${dash(th)}</div><span[^>]*>${t('states.skip', undefined, 'en')}</span>`);
+        expect(html, mode).toMatch(swatch);
+      }
+    } finally {
+      appStore.deleteActivity('legend');
+    }
+  });
+});
+
 describe('Disabled controls (TR-150)', () => {
   // Every disabled control drops to Nocturne's 45 %, from the one definition in tokens.ts: a stepper at the end of its
   // range (it showed nothing) and a disabled button (Delete all data before the word is typed used its own 0.4).
