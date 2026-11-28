@@ -201,11 +201,12 @@ function skippedSubtitle(a: Activity, today: string, L: LogLookup): string {
 }
 
 /**
- * What a screen reader reads on a row (TR-75): what the row shows, the name, the state's chip and the line under them,
- * each " · " a pause. Its label used to be "More options for Walk", which left the line unread.
+ * What a screen reader reads on a row (TR-75): the name and the line under it, each " · " a pause. The state's chip is
+ * left to the check, read just before the row, whose label says it ("Walk: minimum, tap to mark as done"): read on the
+ * row too, the state came twice. Its label used to be "More options for Walk", which left the line unread.
  */
-function rowLabel(name: string, tag: string, line: string): string {
-  return [name, tag, ...line.split(' · ')].filter(Boolean).join(', ');
+function rowLabel(name: string, line: string): string {
+  return [name, ...line.split(' · ')].filter(Boolean).join(', ');
 }
 
 function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; highlighted: boolean }) {
@@ -301,7 +302,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
           <Pressable
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
-            accessibilityLabel={rowLabel(a.name, tag, line)}
+            accessibilityLabel={rowLabel(a.name, line)}
             accessibilityHint={t('today.menuHint')}
             {...menuUi.handlers}
             style={[{ flex: 1 }, st === 'skip' && styles.skipped, menuUi.focused && focusRing(th, true)]}>

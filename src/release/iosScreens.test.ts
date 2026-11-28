@@ -1455,7 +1455,8 @@ describe('A skipped "times a week" activity', () => {
 
 describe('A Today row for a screen reader (TR-75)', () => {
   // VoiceOver and TalkBack read the row's name as "More options for Walk" and skipped the line under it. The row now
-  // reads what it shows, the name, the state's chip and that line, each " · " a pause; "More options" is its hint.
+  // reads the name and that line, each " · " a pause; "More options" is its hint. The state's chip is left out: the
+  // check, read just before the row, says it, and read on the row too the state came twice.
   const today = () => appStore.getState().today;
   /** The row's own control (not the check): the one whose hint is "More options". */
   const row = (lang: Lang) => {
@@ -1463,6 +1464,8 @@ describe('A Today row for a screen reader (TR-75)', () => {
     expect(rows).toHaveLength(1);
     return rows[0];
   };
+  /** The check's label, read just before the row's. */
+  const check = () => pressables.find((p) => p.actions.some((a) => a.name === 'minimum'))?.label;
   beforeAll(() => appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk', minimal: 'Walk 10 min' })); // every other day, from today
   afterEach(() => appStore.setLog('walk', today(), null));
   afterAll(() => appStore.deleteActivity('walk'));
@@ -1474,21 +1477,28 @@ describe('A Today row for a screen reader (TR-75)', () => {
       render(Today, os, 'es');
       expect(row('es')).toMatchObject({ label: 'Walk, Día por medio, mín: Walk 10 min', hint: 'Más opciones' });
     });
-    it(`reads a row logged at the minimum with its state, and no minimum left to do (${os})`, () => {
+    it(`reads a row logged at the minimum or done without its state, which the check says, and no minimum left to do (${os})`, () => {
       appStore.setLog('walk', today(), 'min');
       render(Today, os, 'en');
-      expect(row('en').label).toBe('Walk, minimum, Every other day');
+      expect([check(), row('en').label]).toEqual(['Walk: minimum, tap to mark as done', 'Walk, Every other day']);
       render(Today, os, 'es');
-      expect(row('es').label).toBe('Walk, mínima, Día por medio');
+      expect([check(), row('es').label]).toEqual(['Walk: mínima, toca para marcar como hecha', 'Walk, Día por medio']);
+      appStore.setLog('walk', today(), 'done');
+      render(Today, os, 'en');
+      expect([check(), row('en').label]).toEqual(['Walk: done, tap to undo', 'Walk, Every other day']);
+      render(Today, os, 'es');
+      expect([check(), row('es').label]).toEqual(['Walk: hecha, toca para deshacer', 'Walk, Día por medio']);
     });
-    it(`reads when a skipped row's next one is due, and how to undo (${os})`, () => {
+    it(`reads when a skipped row's next one is due, and how to undo, without "skipped", which the check says (${os})`, () => {
       appStore.setLog('walk', today(), 'skip');
       for (const lang of LANGS) {
         render(Today, os, lang);
         const when = formatRelativeDay(addDays(today(), 2), today(), lang);
+        expect(check()).toBe(t('today.undoSkip', { name: 'Walk' }, lang));
         // "the next one is <the day after tomorrow> · tap the circle to undo", its "·" read as a pause, not a "dot".
-        expect(row(lang).label).toBe(`Walk, ${t('states.skip', undefined, lang)}, ${t('today.skippedNext', { when }, lang).replace(' · ', ', ')}`);
+        expect(row(lang).label).toBe(`Walk, ${t('today.skippedNext', { when }, lang).replace(' · ', ', ')}`);
         expect(row(lang).label).not.toContain('·');
+        expect(row(lang).label).not.toContain(t('states.skip', undefined, lang));
       }
     });
     it(`leaves the check its own label and actions, and the row its tap (${os})`, () => {
