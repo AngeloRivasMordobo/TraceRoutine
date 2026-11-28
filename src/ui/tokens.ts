@@ -362,7 +362,9 @@ export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
  * - A text field holding focus, which is a field being typed in, draws its accent border and that ring, whether a tap
  *   or a keyboard gave it focus (`fieldFocus`; `useFieldFocus` in states.ts says when).
  * - A disabled control drops to 45 % opacity.
- * Today's check and a Month cell shrink a little while pressed instead (PRESS_SCALE).
+ * Today's check and a Month cell shrink a little while pressed instead (PRESS_SCALE). Reduce Motion turns the shrink off,
+ * so under it they take a secondary control's pressed tint (`stateFill`): the check's circle, mixed into a done check's
+ * hue, and a layer over a day's fill (TR-75).
  */
 
 /** Where a control is: pressed, under a mouse or trackpad, or holding keyboard focus. */
@@ -424,7 +426,10 @@ export function cellFocusRing(th: Theme, solid: boolean) {
 /** How far Today's check and a Month cell shrink while pressed. */
 export const PRESS_SCALE = { check: 0.92, cell: 0.9 } as const;
 
-/** The shrink of a pressed control, or nothing: at rest, and under Reduce Motion (TR-75). */
+/**
+ * The shrink of a pressed control, or nothing: at rest, and under Reduce Motion (TR-75), where Today's check and a Month
+ * cell show the press with `stateFill`'s pressed tint instead.
+ */
 export const pressScale = (scale: number, pressed: boolean, reduceMotion: boolean) => (pressed && !reduceMotion ? { transform: [{ scale }] } : null);
 
 /**

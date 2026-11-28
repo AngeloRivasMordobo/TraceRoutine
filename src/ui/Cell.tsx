@@ -10,7 +10,7 @@ import type { CellState } from '../engine';
 import { useReduceMotion } from './motion';
 import { usePressState } from './states';
 import { useTheme } from './theme';
-import { cellFocusRing, cellLook, font, PRESS_SCALE, pressScale, radius, TEXT_SCALE } from './tokens';
+import { cellFocusRing, cellLook, font, PRESS_SCALE, pressScale, radius, stateFill, TEXT_SCALE } from './tokens';
 
 interface Props {
   state: CellState;
@@ -36,8 +36,13 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
   const r = Math.max(2, Math.round(size * 0.3));
   const look = cellLook(state, color, th);
   const box = { width: size, height: size, borderRadius: r, borderWidth: 1, borderColor: look.line, backgroundColor: look.fill };
+  // A pressed day shrinks (pressScale), which Reduce Motion turns off: under it a press showed nothing. Under Reduce Motion
+  // a pressed day takes a secondary control's pressed tint instead, on a layer over its fill and under its marks, on every
+  // kind of day; without Reduce Motion nothing changes (TR-150, TR-75).
+  const pressedTint = reduceMotion && !disabled && (onPress || onLongPress) ? stateFill(th, 'secondary', { pressed: ui.pressed }) : undefined;
   const content = (
     <View style={[box, styles.center, isToday && { outlineWidth: 1.5, outlineColor: th.kicker, outlineStyle: 'solid' }]}>
+      {!!pressedTint && <View style={[StyleSheet.absoluteFill, { backgroundColor: pressedTint }]} />}
       {look.half && <View style={[styles.half, { backgroundColor: color, borderBottomLeftRadius: r - 1, borderBottomRightRadius: r - 1 }]} />}
       {/* A skipped day's dash: half the cell's width, centred across its middle (TR-123). */}
       {!!look.dash && <View style={[styles.dash, { width: size / 2, backgroundColor: look.dash }]} />}

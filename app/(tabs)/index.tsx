@@ -264,6 +264,10 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
     : st === 'min' ? { backgroundColor: 'transparent', borderColor: color }
     : st === 'skip' ? { backgroundColor: 'transparent', borderColor: th.faint, borderStyle: 'dashed' as const }
     : { backgroundColor: 'transparent', borderColor: color };
+  // A pressed check shrinks (pressScale), which Reduce Motion turns off: under it a press showed nothing. Under Reduce
+  // Motion its circle takes a secondary control's pressed tint instead, mixed into the hue of a done check; without
+  // Reduce Motion nothing changes (TR-150, TR-75).
+  const pressedTint = reduceMotion ? stateFill(th, 'secondary', { pressed: checkUi.pressed }, st === 'done' ? { ground: color } : {}) : undefined;
   const tag = st ? t(`states.${st}`) : '';
   const line = st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st);
   // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
@@ -295,7 +299,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             {...checkUi.handlers}
             style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressScale(PRESS_SCALE.check, pressed, reduceMotion), checkUi.focused && [styles.checkRing, focusRing(th, true)]]}>
             {/* The circle itself, so it can pop without moving the touch target. */}
-            <Animated.View style={[styles.check, check, { transform: [{ scale: checkScale }] }]}>
+            <Animated.View style={[styles.check, check, !!pressedTint && { backgroundColor: pressedTint }, { transform: [{ scale: checkScale }] }]}>
               {/* The minimum fills the bottom half of the circle. */}
               {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
               {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : th.onHalf} size={19} />}

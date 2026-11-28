@@ -148,6 +148,10 @@ vi.mock('../ui/states', async (importOriginal) => {
     useFieldFocus: (...args: Parameters<typeof real.useFieldFocus>) => ({ ...real.useFieldFocus(...args), ...(focus.all ? { focused: true } : {}) }),
   };
 });
+// Reduce Motion, off as on most phones. A static render reads the setting's server snapshot, which is always off; while
+// `motion.reduce` is set, every screen reads it on (useReduceMotion, src/ui/motion.ts).
+const motion = vi.hoisted(() => ({ reduce: false }));
+vi.mock('../ui/motion', async (importOriginal) => ({ ...(await importOriginal<typeof import('../ui/motion')>()), useReduceMotion: () => motion.reduce }));
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
 // The screens draw no time field (above); the real one is loaded on its own for its Android dialog.
 const picker = vi.hoisted(() => ({ opened: [] as { positiveButton?: { label?: string }; negativeButton?: { label?: string } }[] }));
@@ -1854,6 +1858,64 @@ describe("Today's check", () => {
     expect(stateOf()).toBeNull();
     expect(haptics.played).toEqual([]);
     expect(sequence).not.toHaveBeenCalled();
+  });
+});
+
+describe("Today's check and a Month day pressed under Reduce Motion (TR-150, TR-75)", () => {
+  // Both showed a press only by shrinking (pressScale), which Reduce Motion turns off, so under it a press showed nothing.
+  // Under Reduce Motion they take a secondary control's pressed tint now: the check's circle, the theme's text at 14 %
+  // (mixed into the hue of a done check), and a layer of it over a day's fill. Without Reduce Motion nothing changes.
+  const today = () => appStore.getState().today;
+  beforeAll(() => appStore.upsertActivity({ ...newDraft('tea', today()), name: 'Tea', color: 'sky', freq: { type: 'daily' } }));
+  afterEach(() => {
+    motion.reduce = false;
+    pointer.pressed = false;
+    appStore.setLog('tea', today(), null);
+  });
+  afterAll(() => appStore.deleteActivity('tea'));
+  /** What a tap on Tea's check does in each state: its label (TR-40). */
+  const CHECK = { none: 'today.markDone', min: 'today.minToDone', done: 'today.undo', skip: 'today.undoSkip' } as const;
+  /** The ground of the circle of Tea's check on Today, logged `state`, in the theme `mode`. */
+  const circle = (state: keyof typeof CHECK, mode: ThemeMode) => {
+    appStore.setLog('tea', today(), state === 'none' ? null : state);
+    const { html } = render(Today, 'ios', 'en', mode);
+    const label = t(CHECK[state], { name: 'Tea' }, 'en');
+    return html.match(new RegExp(`<button aria-label="${label}"[^>]*><div data-bg="([^"]*)"`))?.[1];
+  };
+  /** The markup of one day of Month in the state `state`, in the theme `mode`. */
+  const day = (state: CellState, mode: ThemeMode, th: Theme, disabled = false) =>
+    render(() => createElement(Cell, { state, color: th.hues.sky, size: 9.5, accessibilityLabel: state, onPress: () => {}, disabled }), 'ios', 'en', mode).html;
+  const DAYS = ['done', 'min', 'skip', 'pending', 'future', 'missed', 'flex', 'flex-future', 'none'] as const;
+
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    const tint = rgba(th.text, 0.14);
+    it(`tints the check's circle while pressed, in every state, a done check's hue mixed (${mode})`, () => {
+      motion.reduce = true;
+      pointer.pressed = true;
+      expect({ none: circle('none', mode), min: circle('min', mode), skip: circle('skip', mode), done: circle('done', mode) }).toEqual({ none: tint, min: tint, skip: tint, done: mix(th.hues.sky, th.text, 0.14) });
+      pointer.pressed = false; // at rest, as before
+      expect({ none: circle('none', mode), done: circle('done', mode) }).toEqual({ none: 'transparent', done: th.hues.sky });
+    });
+    it(`lays the tint over a pressed day, on every kind of day, and not on a disabled one (${mode})`, () => {
+      motion.reduce = true;
+      pointer.pressed = true;
+      for (const state of DAYS) expect(day(state, mode, th), state).toContain(`<div data-bg="${tint}"></div>`);
+      expect(day('done', mode, th, true)).not.toContain(tint);
+      pointer.pressed = false;
+      for (const state of DAYS) expect(day(state, mode, th), state).not.toContain(tint);
+    });
+    it(`changes nothing without Reduce Motion, where the press shrinks them (${mode})`, () => {
+      pointer.pressed = true;
+      expect({ none: circle('none', mode), done: circle('done', mode) }).toEqual({ none: 'transparent', done: th.hues.sky });
+      for (const state of DAYS) expect(day(state, mode, th), state).not.toContain(tint);
+    });
+  }
+  it("tints Month's own days pressed under Reduce Motion", () => {
+    motion.reduce = true;
+    pointer.pressed = true;
+    expect(render(Month, 'android', 'en').html).toContain(`<div data-bg="${rgba(dark.text, 0.14)}"></div>`);
+    motion.reduce = false;
+    expect(render(Month, 'android', 'en').html).not.toContain(`<div data-bg="${rgba(dark.text, 0.14)}"></div>`);
   });
 });
 
