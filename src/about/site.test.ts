@@ -222,9 +222,11 @@ describe('product page (docs/index.html, TR-84)', () => {
   });
 });
 
-describe('the brand mark on the privacy policy and the support page (TR-72)', () => {
-  // Both pages drew a small mark of their own, in CSS, with build 1.0.0's backwards fade (.38, .65, then solid). They
-  // draw brand/trace-icon.svg itself now, as the favicon does: solid, 75 %, 32 %, then the outline with its glow.
+describe('the brand mark on every page of the site (TR-72)', () => {
+  // The privacy policy and the support page drew a small mark of their own, in CSS, with build 1.0.0's backwards fade
+  // (.38, .65, then solid); the product page and the licenses page drew one in CSS in each half, the fade right but with
+  // no glow. Every page draws brand/trace-icon.svg itself now, once at its top, as the favicon does: solid, 75 %, 32 %,
+  // then the outline with its glow.
   const squash = (svg: string) => svg.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
   const svgs = (html: string) => [...html.matchAll(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/g)].map((m) => ({ attrs: m[1], drawing: m[2] }));
   const attr = (attrs: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1];
@@ -237,15 +239,21 @@ describe('the brand mark on the privacy policy and the support page (TR-72)', ()
   const outline = rects.find((r) => r.stroke && r.stroke !== 'none')!;
   /** The four cells' frame: from the first cell to the outer edge of the outline, whose stroke lies inside its cell. */
   const frame = { x: Number(cell.x), y: Number(cell.y), width: Number(outline.x) + Number(outline.width) + Number(outline['stroke-width']) / 2 - Number(cell.x), height: Number(cell.height) };
-  /** A cell's height on the pages, in CSS pixels: the 14 their mark was drawn at. */
-  const CELL_PX = 14;
+  /**
+   * Every page of the site, and a cell's height there in CSS pixels: the size its mark was drawn at, 14 on the policy,
+   * the support page and the licenses page (scripts/licenses.mjs writes its copy), 18 on the product page's larger title.
+   */
+  const PAGES: Record<string, number> = { 'docs/privacy.html': 14, 'docs/support.html': 14, 'docs/licenses.html': 14, 'docs/index.html': 18 };
 
   it('frames the four cells of the brand mark, with its ground left out', () => {
     expect(ground.fill).toBe('#161826');
     expect(frame).toEqual({ x: 184, y: 448, width: 620, height: 128 });
   });
-  for (const path of ['docs/privacy.html', 'docs/support.html']) {
-    it(`${path} draws the brand mark itself, its cells ${CELL_PX} px, as the favicon is the brand's drawing`, () => {
+  it('counts every page of the site', () => {
+    expect(readdirSync(join(root, 'docs')).filter((file) => file.endsWith('.html')).sort()).toEqual(Object.keys(PAGES).map((path) => path.slice('docs/'.length)).sort());
+  });
+  for (const [path, CELL_PX] of Object.entries(PAGES)) {
+    it(`${path} draws the brand mark itself, once at its top, its cells ${CELL_PX} px, as the favicon is the brand's drawing`, () => {
       const html = read(path);
       const marks = svgs(html);
       expect(marks, 'one mark, at the top of the page').toHaveLength(1);
@@ -258,7 +266,7 @@ describe('the brand mark on the privacy policy and the support page (TR-72)', ()
       expect(Number(attr(attrs, 'width'))).toBe((CELL_PX * frame.width) / frame.height);
       // The glow spreads past the frame, as the in-app logo's does; the old mark's spans and their fade are gone.
       expect(html).toMatch(/\.mark\{[^}]*\boverflow:visible\b/);
-      expect(html).not.toMatch(/\.mark span|<div class="mark">/);
+      expect(html).not.toMatch(/\.mark span|<div class="mark"/);
       expect(html.indexOf('<svg')).toBeLessThan(html.indexOf('<h1'));
     });
   }

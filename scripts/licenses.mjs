@@ -188,16 +188,13 @@ const WORDS = {
 };
 
 const STYLE = `
-  :root{color-scheme:dark light;--bg:#161826;--surface:#232532;--line:#3f424d;--text:#e9e9ed;--muted:#9397ab;--link:#d2cefd;--accent:#9184d9;--mark:#968ae0;--mark-line:#796cbf}
+  :root{color-scheme:dark light;--bg:#161826;--surface:#232532;--line:#3f424d;--text:#e9e9ed;--muted:#9397ab;--link:#d2cefd;--accent:#9184d9}
   @media (prefers-color-scheme: light){:root{--bg:#e4e7f5;--surface:#f3f5fe;--line:#b2b6ca;--text:#292b31;--muted:#3f424d;--link:#5d5294;--accent:#5d5294}}
   *{box-sizing:border-box}
   body{max-width:720px;margin:0 auto;padding:32px 16px 48px;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:400;line-height:1.6;color:var(--text);background:var(--bg)}
   h1{font-size:1.6rem;font-weight:500;line-height:1.25} h2{font-size:1.15rem;font-weight:500;margin-top:2.2rem} h3{font-size:1rem;font-weight:500;margin-top:2rem} strong{font-weight:500}
   a{color:var(--link);text-underline-offset:2px} a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
-  .mark{display:flex;gap:5px;margin-bottom:14px}
-  .mark span{width:14px;height:14px;border-radius:4px;background:var(--mark)}
-  .mark span:nth-child(2){opacity:.75}.mark span:nth-child(3){opacity:.32}
-  .mark span:nth-child(4){background:transparent;border:1.5px solid var(--mark-line)}
+  .mark{display:block;overflow:visible;margin-bottom:14px}
   .muted,.note{color:var(--muted);font-size:.9rem}
   .note{overflow-wrap:anywhere}
   ul.pkgs{list-style:none;padding:0;margin:0}
@@ -205,6 +202,27 @@ const STYLE = `
   hr{border:none;border-top:1px solid var(--line);margin:3rem 0}
   pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;line-height:1.5;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px}
 `;
+
+/**
+ * The brand mark, once at the top of the page as on the site's other pages: brand/trace-icon.svg's own shapes without
+ * its ground, the glow included, framed on the four cells at 14 px a cell. src/about/site.test.ts compares it with the
+ * brand's drawing: copy the shapes again when the mark changes, then rerun this script.
+ */
+const MARK = [
+  '<!-- The brand mark: the drawing of brand/trace-icon.svg without its ground, a cell 14 px tall (src/about/site.test.ts compares them). -->',
+  '<svg class="mark" viewBox="184 448 620 128" width="67.8125" height="14" aria-hidden="true">',
+  '  <defs>',
+  '    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="36"/></filter>',
+  '  </defs>',
+  '  <g>',
+  '    <rect x="184" y="448" width="128" height="128" rx="33" fill="#968ae0"/>',
+  '    <rect x="348" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.75"/>',
+  '    <rect x="512" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.32"/>',
+  '    <rect x="648" y="420" width="184" height="184" rx="60" fill="#968ae0" fill-opacity="0.55" filter="url(#glow)"/>',
+  '    <rect x="682" y="454" width="116" height="116" rx="27" fill="none" stroke="#796cbf" stroke-width="12"/>',
+  '  </g>',
+  '</svg>',
+].join('\n');
 
 /**
  * One half of the page, in `lang`.
@@ -230,7 +248,6 @@ function half(lang, packages, texts, font) {
   });
   return [
     `<section lang="${lang}" aria-labelledby="${lang}-title">`,
-    '<div class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>',
     `<h1 id="${lang}-title">${w.title}</h1>`,
     ...(w.jump ? [w.jump] : []),
     `<p>${w.intro}</p>`,
@@ -270,6 +287,7 @@ export function renderPage(packages, font) {
     '</head>',
     '<body>',
     '<!-- Written by scripts/licenses.mjs from package.json and node_modules: rerun it, do not edit by hand. -->',
+    MARK,
     half('es', packages, texts, font),
     '<hr id="en">',
     half('en', packages, texts, font),
