@@ -143,6 +143,11 @@ describe('product page (docs/index.html, TR-84)', () => {
   const [es = '', en = ''] = page.split('<hr id="en">');
   const PLAY = `https://play.google.com/store/apps/details?id=${appJson.expo.android.package}`;
   const appleId = record.declarations.appleId as string | null;
+  /**
+   * The App Store listing, as Apple's lookup API gives its URL (`trackViewUrl`, without its query): the app's name and
+   * its Apple ID, which is the App Store id. Read on 2026-11-28: https://apps.apple.com/us/app/traceroutine/id6825586710.
+   */
+  const APP_STORE = appleId ? `https://apps.apple.com/us/app/${record.declarations.name.toLowerCase()}/id${appleId}` : null;
   const hrefs = (html: string) => [...html.matchAll(/\bhref="([^"]+)"/g)].map((m) => m[1]);
   const images = (html: string) => [...html.matchAll(/<img\b[^>]*>/g)].map((m) => ({ tag: m[0], src: /\bsrc="([^"]+)"/.exec(m[0])?.[1] ?? '', alt: /\balt="([^"]*)"/.exec(m[0])?.[1] ?? '' }));
 
@@ -189,7 +194,7 @@ describe('product page (docs/index.html, TR-84)', () => {
       expect(links).toContain(PLAY);
       for (const page of ['support.html', 'privacy.html', 'licenses.html']) expect(links).toContain(`${page}${hash}`);
       const appStore = links.filter((h) => h.includes('apps.apple.com'));
-      if (appleId) expect(appStore, 'the Apple ID is known: link the App Store listing').toEqual([`https://apps.apple.com/app/id${appleId}`]);
+      if (APP_STORE) expect(appStore, 'the Apple ID is known: link the App Store listing').toEqual([APP_STORE]);
       else expect(appStore, 'no App Store link, and never a "coming soon", until appleId is in app-store-declarations.json').toEqual([]);
       const local = links.filter((h) => !/^(?:https?:|mailto:|#)/.test(h));
       expect(local.filter((h) => !existsSync(join(root, 'docs', h.split('#')[0]))), 'links to pages that are not in docs/').toEqual([]);

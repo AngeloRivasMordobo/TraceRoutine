@@ -47,7 +47,8 @@
       "ios": {
         "bundleIdentifier": "app.traceroutine",
         "appleTeamId": "CTC5PRH3D3",
-        "appName": "TraceRoutine"
+        "appName": "TraceRoutine",
+        "ascAppId": "6825586710"
       }
     }
   }

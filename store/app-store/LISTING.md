@@ -393,13 +393,13 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 
 Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any activity and keeps a non-medical position (TR-81).
 
-## Version information (iOS app → 1.0 Prepare for Submission)
+## Version information (iOS app → the version's page; 1.0.1 is made with "+" beside iOS App, 1.0.0 being live)
 
 | Field | Value |
 |---|---|
-| Version | 1.0.1, the next one (from `app.json`; EAS sets the build number). 1.0.0 was entered on 2026-10-21; 1.0.1 is not in App Store Connect yet ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §8.3) |
+| Version | 1.0.1, the next one (from `app.json`; EAS sets the build number). 1.0.0 was entered on 2026-10-21 and is live on the App Store since 2026-11-04; 1.0.1 is not in App Store Connect yet ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §8.3) |
 | Support URL | en-US: `https://angelorivasmordobo.github.io/TraceRoutine/support.html#en` (entered) · es-MX and es-ES: `https://angelorivasmordobo.github.io/TraceRoutine/support.html` (drafts, not entered) |
-| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For the next version: `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), once `docs/` is on `main` and the URL answers 200 (check below). It links Google Play and not yet the App Store, which needs the Apple ID: add that link before entering it. `mordobo.com` does not present the app. |
+| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For the next version: `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), once `docs/` is on `main` and the URL answers 200 (check below). It links Google Play and, since 2026-11-28, the App Store listing, `https://apps.apple.com/us/app/traceroutine/id6825586710` (Apple ID 6825586710, read on the public App Store). `mordobo.com` does not present the app. |
 | Copyright | `2026 MORDOBO TECHNOLOGIES LLC` |
 | Routing App Coverage File | None |
 | Build | 1.0.0 (1) for 1.0.0 (EAS production, `sdk-57` image). 1.0.1 has no build yet: EAS numbers it (`appVersionSource: remote`, `autoIncrement`) |

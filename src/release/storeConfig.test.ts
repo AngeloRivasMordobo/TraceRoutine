@@ -231,8 +231,11 @@ describe('EAS', () => {
     expect(build.production.ios?.image).toBe('sdk-57');
     expect(build.production.distribution ?? 'store').toBe('store');
   });
-  it('submits to App Store Connect under the MORDOBO TECHNOLOGIES LLC team', () => {
-    expect(submit.ios).toEqual({ bundleIdentifier: 'app.traceroutine', appleTeamId: 'CTC5PRH3D3', appName: 'TraceRoutine' });
+  it('submits to App Store Connect under the MORDOBO TECHNOLOGIES LLC team, to the app whose Apple ID it names', () => {
+    // ascAppId is the app's Apple ID, the App Store id of https://apps.apple.com/us/app/traceroutine/id6825586710
+    // (read with Apple's lookup API on 2026-11-28): with it, eas submit goes to that app and does not ask to sign in to
+    // Apple to look it up. It is the appleId of store/app-store/app-store-declarations.json, which that test checks too.
+    expect(submit.ios).toEqual({ bundleIdentifier: 'app.traceroutine', appleTeamId: 'CTC5PRH3D3', appName: 'TraceRoutine', ascAppId: '6825586710' });
   });
   it('keeps the Google Play submit profile as it was', () => {
     expect(submit.android).toEqual({ serviceAccountKeyPath: '/Users/angelorivas/.config/eas-keys/mordobo-play-eas-submit.json', track: 'internal' });
