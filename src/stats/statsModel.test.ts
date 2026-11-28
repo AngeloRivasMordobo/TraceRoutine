@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, NO_LOGS, weekday, type Activity, type FrequencyRule, type Log, type LogLookup, type LogState } from '../engine';
 import { buildMonthGrid } from '../ui/month/gridModel';
-import { bestMonth, firstLogDay, lastValue, MIN_EXPECTED_FOR_BEST_MONTH, monthOverall, monthStats, statsScope, tooEarly, trendPolylines, WEEK_OF_LOGS, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
+import { bestMonth, EXPECTED_FOR_BEST_MONTH, firstLogDay, lastValue, MIN_EXPECTED_FOR_BEST_MONTH, monthOverall, monthStats, statsScope, tooEarly, trendPolylines, WEEK_OF_LOGS, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -207,6 +207,43 @@ describe('a number of times a week in Stats and Month: whole weeks, each in the 
     const sunday: Activity = { ...once, id: 'sunday', freq: { type: 'weekdays', days: [0] } };
     const notOn15 = logs((_, d) => (d !== '2026-11-15' ? 'done' : null));
     expect(bestMonth([sunday], '2026-11-30', notOn15)).toEqual({ y: 2026, m: 10, pct: 100, expected: 4 });
+  });
+  it("asks a month that can hold more for 5: a daily activity's first four days, or the current month's, are not its best month", () => {
+    // Every day from Wednesday 28 October 2026, done up to 4 December but 10 November: October reads 4 of 4 and
+    // November 29 of 30. With 4 enough for every month, Stats named October on 1 December, and December (4 of 4 so
+    // far) on the 5th, over November's 97 %. Build 1.0.0 (1) asked every month for 5.
+    expect(EXPECTED_FOR_BEST_MONTH).toBe(5);
+    const walk: Activity = { ...daily('walk', 0), start: '2026-10-28' };
+    const L = logs((_, d) => (d >= '2026-10-28' && d <= '2026-12-04' && d !== '2026-11-10' ? 'done' : null));
+    expect(monthStats([walk], 2026, 10, '2026-12-01', L, []).overall).toEqual({ hits: 4, expected: 4, pct: 100 });
+    expect(bestMonth([walk], '2026-12-01', L)).toEqual({ y: 2026, m: 11, pct: 97, expected: 30 });
+    expect(bestMonth([walk], '2026-12-05', L)).toEqual({ y: 2026, m: 11, pct: 97, expected: 30 });
+    // Monday, Wednesday and Friday from Friday 23 October: October's 4 of 4 does not beat November's 12 of 13.
+    const mwf: Activity = { ...walk, id: 'mwf', start: '2026-10-23', freq: { type: 'weekdays', days: [1, 3, 5] } };
+    const notOn11 = logs((_, d) => (d <= '2026-11-30' && d !== '2026-11-11' ? 'done' : null));
+    expect(bestMonth([mwf], '2026-12-01', notOn11)).toEqual({ y: 2026, m: 11, pct: 92, expected: 13 });
+  });
+  it('measures a rule that counts from the last time against the month wherever the last time left it', () => {
+    // Every 2 days, counting from the last time, from 1 October 2026, done on the 1st, 10th, 20th and 31st: each run of
+    // days it was due ended done, so October reads 4 of 4. Done each time it falls due, a month holds 15 of them, so
+    // November, done every other day but skipped on the 14th, is the best month at 93 %.
+    const read: Activity = { ...daily('read', 0), start: '2026-10-01', freq: { type: 'everyN', n: 2, anchor: 'relative' } };
+    const late = ['2026-10-01', '2026-10-10', '2026-10-20', '2026-10-31'];
+    const L = logs((_, d) => {
+      if (late.includes(d)) return 'done';
+      if (d === '2026-11-14') return 'skip';
+      return d >= '2026-11-02' && d <= '2026-11-30' && Number(d.slice(8)) % 2 === 0 ? 'done' : null;
+    });
+    expect(monthStats([read], 2026, 10, '2026-12-01', L, []).overall).toEqual({ hits: 4, expected: 4, pct: 100 });
+    expect(monthStats([read], 2026, 11, '2026-12-01', L, []).overall).toEqual({ hits: 14, expected: 15, pct: 93 });
+    expect(bestMonth([read], '2026-12-01', L)).toEqual({ y: 2026, m: 11, pct: 93, expected: 15 });
+    // Every 7 days, counting from the last time, from Sunday 2 August, moved to Wednesdays by a late session on 16
+    // September: November's four Wednesdays, all done, can be its best month. Wherever the last time leaves it, a month
+    // holds 4 of them, though its start's Sundays would put 5 in November.
+    const swim: Activity = { ...daily('swim', 0), start: '2026-08-02', freq: { type: 'everyN', n: 7, anchor: 'relative' } };
+    const wednesdays = logs((_, d) => ((weekday(d) === 0 && d <= '2026-09-06') || (weekday(d) === 3 && d >= '2026-09-16' && d <= '2026-11-25') ? 'done' : null));
+    expect(monthStats([swim], 2026, 11, '2026-11-30', wednesdays, []).overall).toEqual({ hits: 4, expected: 4, pct: 100 });
+    expect(bestMonth([swim], '2026-11-30', wednesdays)).toEqual({ y: 2026, m: 11, pct: 100, expected: 4 });
   });
   it('keeps the 12-week trend of whole weeks, and a first week from a Saturday expects only its two days', () => {
     // From Saturday 8 August (TODAY is Thursday 27 August): done that Saturday, three times the next week, twice the

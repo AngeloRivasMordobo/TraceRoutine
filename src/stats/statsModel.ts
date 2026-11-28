@@ -3,7 +3,7 @@
  * Every number comes from the engine's definition of expected/hit, and every total leaves archived activities out
  * (`countsInTotals`), so Stats and the grid always agree.
  */
-import { addDays, aggregate, consistency, countedRange, daysBetween, inWindow, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { addDays, aggregate, consistency, countedRange, daysBetween, inWindow, isBefore, isDue, isHit, isRelative, monthRange, NO_LOGS, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
@@ -153,14 +153,53 @@ function daysWith(activity: Activity, first: DateKey, last: DateKey, today: Date
 
 export interface MonthPoint { y: number; m: number; pct: number; expected: number }
 
+/** The sessions a month needs to be named the best one, as in build 1.0.0 (1), unless it can hold no more than 4. */
+export const EXPECTED_FOR_BEST_MONTH = 5;
 /**
- * The sessions a month needs to be named the best one: 4, the fewest whole weeks a month holds (TR-157), so a goal of
- * once a week, or once-a-week days on the calendar, met all month always qualifies. With 5, once a week counted in
- * whole weeks could only win in the months with five Thursdays, and a perfect November lost to an October at 80 %.
+ * The sessions enough for a month that can hold no more (`monthHolds`, TR-157): 4, the fewest whole weeks a month
+ * holds, so a goal of once a week, or once-a-week days on the calendar, met all month always qualifies. With 5, once a
+ * week counted in whole weeks could only win in the months with five Thursdays, and a perfect November lost to an
+ * October at 80 %. With 4 for every month, a daily activity's first four days, or the current month's, beat a whole
+ * month at 97 %.
  */
 export const MIN_EXPECTED_FOR_BEST_MONTH = 4;
 
-/** Best month over the last `monthsBack` months, among those with `MIN_EXPECTED_FOR_BEST_MONTH` sessions expected or more. */
+/**
+ * The sessions `scope` could expect over [first, last], a month: each activity with days in it as if it ran all of the
+ * month and was done every day it was due. 28 to 31 for a daily activity, 4 or 5 for once a week (the month's whole
+ * weeks) or every Sunday. A rule that counts from the last time then falls due as on the calendar, from wherever the
+ * last time left it, so it holds the fewest sessions of those: 4 for every 7 days, in any month.
+ */
+function monthHolds(scope: readonly Activity[], first: DateKey, last: DateKey): number {
+  let holds = 0;
+  for (const a of scope) {
+    const counted = countedRange(a, first, last);
+    if (!counted || isBefore(counted.to, a.start) || (a.end && isBefore(a.end, counted.from))) continue;
+    // No end, and its start moved to just before the days the month counts by whole periods of its rule (a week for
+    // days of the week and for a number of times a week), so each day keeps its place.
+    const f = a.freq;
+    const period = f.type === 'everyN' ? Math.max(1, f.n ?? 1) : f.type === 'cycle' ? Math.max(1, f.steps?.length ?? 0) : 7;
+    const start = addDays(a.start, period * Math.floor(daysBetween(a.start, counted.from) / period));
+    const allMonth: Activity = { ...a, start, end: null, freq: { ...f, anchor: 'calendar' } };
+    if (!isRelative(a)) {
+      holds += consistency(allMonth, first, last, addDays(last, 7), NO_LOGS).expected;
+      continue;
+    }
+    // Wherever the last time left it, its days are these moved back by less than a period, so the month holds what a
+    // window of its length starting up to a period later finds due here: the fewest of those count.
+    const days = daysBetween(first, last) + 1;
+    const due = Array.from({ length: days + period - 1 }, (_, i) => isDue(allMonth, addDays(first, i), NO_LOGS));
+    holds += Math.min(...Array.from({ length: period }, (_, i) => due.slice(i, i + days).filter(Boolean).length));
+  }
+  return holds;
+}
+
+/**
+ * Best month over the last `monthsBack` months, among those with `EXPECTED_FOR_BEST_MONTH` sessions expected or more,
+ * or `MIN_EXPECTED_FOR_BEST_MONTH` for a month that can hold no more: a month an activity starts or ends in partway, or
+ * one not over yet, is measured against the whole month it could be, so a daily activity's first four days are not
+ * enough.
+ */
 export function bestMonth(activities: Activity[], today: DateKey, L: LogLookup, monthsBack = 12): MonthPoint | null {
   const { y, m } = parseKey(today);
   let best: MonthPoint | null = null;
@@ -169,6 +208,7 @@ export function bestMonth(activities: Activity[], today: DateKey, L: LogLookup, 
     const { first, last } = monthRange(ym.y, ym.m);
     const c = aggregate(activities.map((a) => consistency(a, first, last, today, L)));
     if (c.pct === null || c.expected < MIN_EXPECTED_FOR_BEST_MONTH) continue;
+    if (c.expected < EXPECTED_FOR_BEST_MONTH && monthHolds(activities, first, last) >= EXPECTED_FOR_BEST_MONTH) continue;
     if (!best || c.pct > best.pct) best = { y: ym.y, m: ym.m, pct: c.pct, expected: c.expected };
   }
   return best;
