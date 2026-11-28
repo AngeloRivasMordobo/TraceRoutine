@@ -11,7 +11,7 @@ import { readTime } from '../reminders/planner';
 import { dateToTime, timeToDate } from './editor/editorModel';
 import { usePressState } from './states';
 import { useTheme } from './theme';
-import { font } from './tokens';
+import { fieldFocus, font } from './tokens';
 
 export interface TimeFieldProps {
   value: string;
@@ -54,8 +54,9 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
       accessibilityRole="button"
       accessibilityLabel={`${accessibilityLabel}, ${shown}`}
       {...ui.handlers}
-      // Pressed or holding keyboard focus, the accent border of a focused input (TR-150).
-      style={[inputStyle(th), styles.field, { width }, (ui.pressed || ui.focused) && { borderColor: th.accent }]}>
+      // Pressed, the accent border of a field in use; holding keyboard focus, a focused field's border and ring. A
+      // button that only looks like a field, so its ring stays the keyboard's (TR-150).
+      style={[inputStyle(th), styles.field, { width }, ui.pressed && { borderColor: th.accent }, ui.focused && fieldFocus(th)]}>
       <Text style={[styles.text, { color: th.text }]}>{shown}</Text>
     </Pressable>
   );

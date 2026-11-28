@@ -357,6 +357,8 @@ export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
  * - A control that is only words (a Settings row, a text link) turns its words the accent text, as the canvas
  *   hovers Settings' rows and the tab bar (accent-300).
  * - Keyboard focus is Nocturne's 2 px accent ring, 2 off the control.
+ * - A text field holding focus, which is a field being typed in, draws its accent border and that ring, whether a tap
+ *   or a keyboard gave it focus (`fieldFocus`; `useFieldFocus` in states.ts says when).
  * - A disabled control drops to 45 % opacity.
  * Today's check and a Month cell shrink a little while pressed instead (PRESS_SCALE).
  */
@@ -400,6 +402,13 @@ export const stateInk = (th: Theme, rest: string, state: InteractionState): stri
 export function focusRing(th: Theme, inset = false) {
   return { outlineWidth: 2, outlineStyle: 'solid', outlineColor: th.accent, outlineOffset: inset ? -2 : 2 } as const;
 }
+
+/**
+ * A text field holding focus, which is a field being typed in: the canvas's accent border and Nocturne's ring 2 off it.
+ * Unlike a control's ring it shows however the field got focus, a tap included, as `:focus-visible` matches a text
+ * field focused by a click (TR-150).
+ */
+export const fieldFocus = (th: Theme) => ({ borderColor: th.accent, ...focusRing(th) });
 
 /**
  * Keyboard focus on a Month cell: the ring 2 inside it, since the next day is a point and a half away. On a done day

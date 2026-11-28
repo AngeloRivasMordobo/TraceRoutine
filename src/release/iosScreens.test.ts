@@ -122,7 +122,8 @@ const FEEL = {
   tick: { ios: 'selection', android: 'android:segment-tick' },
 } as const;
 // A static render gives no control keyboard focus, and presses or hovers nothing: while `focus.all` is set, every
-// control draws itself focused, and while `pointer.pressed` or `pointer.hovered` is, pressed or hovered.
+// control draws itself focused and every text field as one being typed in, and while `pointer.pressed` or
+// `pointer.hovered` is, every control pressed or hovered.
 const focus = vi.hoisted(() => ({ all: false }));
 const pointer = vi.hoisted(() => ({ pressed: false, hovered: false }));
 vi.mock('../ui/states', async (importOriginal) => {
@@ -135,6 +136,7 @@ vi.mock('../ui/states', async (importOriginal) => {
       ...(pointer.pressed ? { pressed: true } : {}),
       ...(pointer.hovered ? { hovered: true } : {}),
     }),
+    useFieldFocus: (...args: Parameters<typeof real.useFieldFocus>) => ({ ...real.useFieldFocus(...args), ...(focus.all ? { focused: true } : {}) }),
   };
 });
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
@@ -1082,6 +1084,74 @@ describe('Rows the canvas gives no state, pressed or hovered (TR-150, TR-118)', 
       expect(grounds(mode).stats).toBe(mix(chosen, th.text, 0.14));
     });
   }
+});
+
+describe('A text field being typed in (TR-150)', () => {
+  // A field that held focus drew only its accent border. It draws Nocturne's 2-point accent ring round it too, on every
+  // field of the app, whether a tap or a keyboard gave it focus; a control's ring stays the keyboard's.
+  afterEach(() => {
+    focus.all = false;
+    pointer.pressed = false;
+  });
+  /** The opening tag of every text field the markup draws. */
+  const fields = (html: string) => html.match(/<input [^>]*>/g) ?? [];
+  /** Whether a field's tag draws it as one being typed in: the accent ring round its accent border. */
+  const typedIn = (tag: string, th: Theme) => tag.includes(`data-outline-color="${th.accent}"`) && tag.includes(`data-border-color="${th.accent}"`);
+
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`rings each of the editor's fields while it is typed in, and none at rest (${mode})`, () => {
+      // An amount in a cycle shows every field: the name, the unit, the minimum, a new step, the start and the end.
+      appStore.upsertActivity({ ...newDraft('lift', appStore.getState().today), name: 'Lift', record: 'amount', unit: 'kg', reminder: null, freq: { type: 'cycle', steps: [{ label: 'A' }] } });
+      route.params = { id: 'lift' };
+      try {
+        const rest = fields(render(Editor, 'android', 'en', mode).html);
+        expect(rest).toHaveLength(6);
+        for (const tag of rest) {
+          expect(tag).toContain(`data-border-color="${th.line}"`);
+          expect(tag).not.toContain('data-outline-color');
+        }
+        focus.all = true;
+        const typed = fields(render(Editor, 'android', 'en', mode).html);
+        expect(typed).toHaveLength(6);
+        for (const tag of typed) expect(typedIn(tag, th), tag).toBe(true);
+      } finally {
+        appStore.deleteActivity('lift');
+      }
+    });
+  }
+  it('rings the fields of the sheets too: the value, a day\'s note and the words for "Other"', () => {
+    const today = appStore.getState().today;
+    const run = { ...newDraft('run', today), name: 'Run', record: 'amount' as const, unit: 'km', reminder: null };
+    appStore.upsertActivity(run);
+    appStore.setLog('run', today, 'done', { value: 5 });
+    try {
+      focus.all = true;
+      const sheet = (mode: 'full' | 'skip') => fields(render(() => createElement(LogSheet, { activity: run, date: today, mode, visible: true, onClose: () => {} }), 'ios', 'en').html);
+      const day = sheet('full');
+      expect(day).toHaveLength(2); // the value and the note
+      appStore.setLog('run', today, 'skip', { reason: 'other' });
+      const other = sheet('skip');
+      expect(other).toHaveLength(1);
+      for (const tag of [...day, ...other]) expect(typedIn(tag, dark), tag).toBe(true);
+    } finally {
+      appStore.deleteActivity('run');
+    }
+  });
+  it("draws Android's time field, a button that looks like a field, in the accent border pressed, and rings it for keyboard focus only", async () => {
+    const { TimeField } = await vi.importActual<typeof import('../ui/TimeField')>('../ui/TimeField');
+    const field = () => {
+      render(() => createElement(TimeField, { value: '08:00', onChange: () => {}, accessibilityLabel: 'Time' }), 'android', 'en');
+      return pressables.find((p) => p.label === 'Time, 08:00')?.style;
+    };
+    expect(field()).toMatchObject({ borderColor: dark.line });
+    expect(field()).not.toHaveProperty('outlineColor');
+    pointer.pressed = true;
+    expect(field()).toMatchObject({ borderColor: dark.accent });
+    expect(field()).not.toHaveProperty('outlineColor');
+    pointer.pressed = false;
+    focus.all = true;
+    expect(field()).toMatchObject({ borderColor: dark.accent, outlineColor: dark.accent, outlineWidth: 2, outlineOffset: 2 });
+  });
 });
 
 describe('Icon buttons (TR-148)', () => {

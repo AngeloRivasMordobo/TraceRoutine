@@ -7,9 +7,9 @@ import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, Sty
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '../i18n';
 import { useReduceMotion } from './motion';
-import { usePressState } from './states';
+import { useFieldFocus, usePressState } from './states';
 import { useTheme } from './theme';
-import { accentRamp, DISABLED_OPACITY, elevation, focusRing, font, neutral, radius, rgba, space, stateFill, stateLine, TOUCH, track } from './tokens';
+import { accentRamp, DISABLED_OPACITY, elevation, fieldFocus, focusRing, font, neutral, radius, rgba, space, stateFill, stateLine, TOUCH, track } from './tokens';
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
@@ -189,19 +189,22 @@ export const inputStyle = (th: ReturnType<typeof useTheme>) => ({
   fontFamily: font.family,
 });
 
-/** The canvas's `.input`: an accent caret and an accent border while focused; one that can't be edited is dimmed, as a disabled control is. */
+/**
+ * The canvas's `.input`: an accent caret, and while it holds focus (it is typed in) the accent border with Nocturne's
+ * 2-point accent ring round it, from a tap as from a keyboard (`fieldFocus`, TR-150). Every text field of the app is
+ * one. One that can't be edited is dimmed, as a disabled control is.
+ */
 export function Input({ style, onFocus, onBlur, placeholderTextColor, ...props }: TextInputProps) {
   const th = useTheme();
-  const [focused, setFocused] = useState(false);
+  const field = useFieldFocus({ onFocus, onBlur });
   return (
     <TextInput
       {...props}
       selectionColor={th.accent}
       cursorColor={th.accent}
       placeholderTextColor={placeholderTextColor ?? th.faint}
-      onFocus={(e) => { setFocused(true); onFocus?.(e); }}
-      onBlur={(e) => { setFocused(false); onBlur?.(e); }}
-      style={[inputStyle(th), focused && { borderColor: th.accent }, props.editable === false && { opacity: DISABLED_OPACITY }, style]}
+      {...field.handlers}
+      style={[inputStyle(th), field.focused && fieldFocus(th), props.editable === false && { opacity: DISABLED_OPACITY }, style]}
     />
   );
 }

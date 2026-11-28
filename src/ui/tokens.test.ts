@@ -14,7 +14,7 @@ import type { CellLook } from './tokens';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
+const { accentRamp, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -153,6 +153,23 @@ describe('interaction states, defined once (TR-150)', () => {
       for (const ground of [th.surface2, th.bg]) expect(contrast(cellFocusRing(th, false).outlineColor, ground), th.name).toBeGreaterThanOrEqual(3);
       expect(cellFocusRing(th, false)).toEqual(focusRing(th, true)); // the accent ring everywhere else
     }
+  });
+  it("draws a text field being typed in with its accent border and the 2-point accent ring 2 off it, Nocturne's focus ring", () => {
+    // It drew the border alone. The ring is the one a control takes for keyboard focus; a field takes it from a tap too.
+    for (const th of [dark, light]) expect(fieldFocus(th)).toEqual({ borderColor: th.accent, ...focusRing(th) });
+    expect(fieldFocus(light)).toMatchObject({ outlineWidth: 2, outlineColor: light.accent, outlineOffset: 2 });
+  });
+  it('types every word of the app into the shared Input, so every field takes that look', () => {
+    // The editor's fields, the value and a day's note, the words for "Other" and the word that confirms Delete all data.
+    const fields: string[] = [];
+    for (const dir of ['app', 'src']) {
+      for (const rel of readdirSync(join(root, dir), { recursive: true }) as string[]) {
+        if (!/\.tsx?$/.test(rel) || rel.includes('.test.')) continue;
+        const source = readFileSync(join(root, dir, rel), 'utf8');
+        for (const m of source.matchAll(/<TextInput\b/g)) fields.push(`${dir}/${rel}:${source.slice(0, m.index).split('\n').length}`);
+      }
+    }
+    expect(fields.map((f) => f.split(':')[0]), 'a TextInput of its own: use Input (src/ui/controls.tsx)').toEqual(['src/ui/controls.tsx']);
   });
   it("keeps the pressed step of the readme: accent-400 on the dark ground, accent-600 on the light one", () => {
     expect(dark.pressed).toBe(accentRamp[400]);
