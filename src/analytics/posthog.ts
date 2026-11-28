@@ -35,6 +35,15 @@ export function initPostHog(): PostHog | null {
   return client;
 }
 
-export function flushAnalytics(): Promise<void> {
-  return client?.flush() ?? Promise.resolve();
+/**
+ * Sends what PostHog has queued, waiting `withinMs` at most when given: a reminder's background task ends when this
+ * resolves (src/reminders/backgroundTask.android.ts), and offline PostHog retries for most of a minute. A send that
+ * fails or takes longer leaves the events in PostHog's queue, which it keeps on the phone for the next start.
+ */
+export async function flushAnalytics(withinMs?: number): Promise<void> {
+  const flushing = (client?.flush() ?? Promise.resolve()).catch(() => {});
+  if (withinMs === undefined) return flushing;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([flushing, new Promise<void>((resolve) => (timer = setTimeout(resolve, withinMs)))]);
+  clearTimeout(timer);
 }

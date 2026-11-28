@@ -41,6 +41,9 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
   // The value of the last time before this day, offered as one tap (TR-44). Only an activity with a value reads it.
   const logs = useAppStore((s) => s.logs);
   const last = useMemo(() => (hasValue ? lastValue(Object.values(logs), activity.id, date) : null), [hasValue, logs, activity.id, date]);
+  // Done from Today's value sheet, with a number or without one, is the check's Done for an activity logged in minutes
+  // or an amount: it sends the same event, with the frequency type alone (TR-163). It used to send nothing.
+  const trackDone = () => track('complete', { type: activity.freq.type });
   const confirm = () => {
     const n = value.trim() === '' ? null : Number(value.replace(',', '.'));
     // The words on screen become the day's note, and a blank field means no note. With no field on screen (the
@@ -54,6 +57,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
     if (state === 'done' || state === 'min') onDone?.();
     if (state === 'skip') track('skip', { reason: reason ?? 'none' });
     else if (mode === 'full') track('edit_past', { state: state ?? 'empty' });
+    else if (mode === 'value') trackDone();
     onClose();
   };
   const title = mode === 'skip' ? t('today.skipTitle', { name: activity.name }) : mode === 'value' ? t('today.valueTitle') : t('month.editCell', { name: activity.name, date: formatShortDate(date) });
@@ -126,7 +130,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
         </View>
       )}
       <Button label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
-      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); onClose(); }} />}
+      {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); trackDone(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>
   );

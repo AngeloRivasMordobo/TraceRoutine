@@ -33,7 +33,8 @@ import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral
 /**
  * The route params of the screen rendered (`useLocalSearchParams`), the params a link brings it while it is open
  * (`relinked`), whether there is a screen under it (`canGoBack`), where the screens navigated to (`backs` counts the
- * goes back), the props of each <Link> drawn, the options the tab bar was given and each tab's own, by its name.
+ * goes back), the props of each <Link> drawn, the options the tab bar was given and each tab's own, by its name, and
+ * the listeners it gives each tab's screen.
  */
 const route = vi.hoisted(() => ({
   params: {} as Record<string, string>,
@@ -47,6 +48,7 @@ const route = vi.hoisted(() => ({
   links: [] as Record<string, unknown>[],
   tabs: {} as Record<string, unknown>,
   screens: {} as Record<string, Record<string, unknown>>,
+  listeners: null as ((props: { route: { name: string } }) => Record<string, () => void>) | null,
 }));
 
 vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub);
@@ -84,10 +86,12 @@ vi.mock('expo-router', async () => {
       return children;
     },
     Stack: { Screen: () => null },
-    // The tab bar keeps the options it is given, and each tab's; a tab draws only the button it brings (the "+").
+    // The tab bar keeps the options it is given, each tab's, and the listeners it gives each tab's screen (React
+    // Navigation calls `focus` each time a tab comes into view); a tab draws only the button it brings (the "+").
     Tabs: Object.assign(
-      ({ screenOptions, children }: { screenOptions?: Record<string, unknown>; children?: unknown }) => {
+      ({ screenOptions, screenListeners, children }: { screenOptions?: Record<string, unknown>; screenListeners?: typeof route.listeners; children?: unknown }) => {
         route.tabs = screenOptions ?? {};
+        route.listeners = screenListeners ?? null;
         return children;
       },
       {
@@ -231,6 +235,7 @@ afterEach(() => {
   route.links = [];
   route.tabs = {};
   route.screens = {};
+  route.listeners = null;
   notifications.granted = false;
   notifications.asked = 0;
   haptics.played = [];
@@ -1089,6 +1094,27 @@ describe("The tab bar's tabs (TR-150)", () => {
     render(TabBar, 'android', 'en');
     expect(named()).toEqual([undefined, undefined, undefined, undefined]);
   });
+});
+
+describe('Month coming into view (TR-163)', () => {
+  // docs/metrics.md counts "open_grid" each time Month is shown: it was defined, and nothing sent it.
+  const events: [string, unknown][] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  afterEach(() => {
+    events.length = 0;
+    appStore.setLastTab('index'); // each focus below saved its tab
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`sends "open_grid" once each time Month comes into view, with nothing in it, and for no other tab (${os})`, () => {
+      render(TabBar, os, 'en');
+      const shown = (name: string) => route.listeners?.({ route: { name } }).focus();
+      for (const name of ['index', 'month', 'stats', 'month', 'settings']) shown(name);
+      expect(events).toEqual([['open_grid', undefined], ['open_grid', undefined]]);
+      expect(appStore.lastTab()).toBe('settings'); // the tab the app reopens on still follows each one shown (TR-146)
+    });
+  }
 });
 
 describe('Keyboard focus on a Month cell (TR-150)', () => {
@@ -1980,6 +2006,24 @@ describe('The sheets Today opens from a row', () => {
     press(t('today.confirmSkip', undefined, 'en'));
     expect(logLookup(appStore.getState().logs)('ink', today())).toBe('skip');
     expect(onDone).not.toHaveBeenCalled();
+  });
+  it('send the check\'s "complete" for Done, with a number or without one, carrying the frequency type alone (TR-163)', () => {
+    // The check sends it for an activity logged by a tick; for one logged in minutes or an amount, Done goes through this
+    // sheet, which sent nothing. The number, the note and the name stay on the phone.
+    const events: [string, unknown][] = [];
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    try {
+      appStore.setLog('ink', today(), 'min', { value: 250, note: 'Blue-black' }); // the sheet opens on 250
+      render(sheet('value', () => {}), 'ios', 'en');
+      press(t('today.confirm', undefined, 'en'));
+      expect(appStore.getState().logs[`ink|${today()}`]).toMatchObject({ state: 'done', value: 250, note: 'Blue-black' });
+      render(sheet('value', () => {}), 'android', 'en');
+      press(t('today.noValue', undefined, 'en'));
+      // newDraft's rule, every 2 days, is the activity's: the event the check sends for it.
+      expect(events).toEqual([['complete', { type: 'everyN' }], ['complete', { type: 'everyN' }]]);
+    } finally {
+      setAnalyticsSink({ track: () => {} });
+    }
   });
 });
 

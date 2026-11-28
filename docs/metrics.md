@@ -16,7 +16,7 @@ No metric here needs personal data, and none may.
 - **Events** are the names in `EventName` (`src/analytics/index.ts`), with only the properties `ALLOWED_PROPS` lets through. `sanitize()` drops any other property and any string with a space or longer than 24 characters, so an activity's name or a note never leaves the phone.
 - **Super properties** travel with every event: `active_activities`, `frequency_types`, `lang`, `theme` and `reminders_enabled` (`src/analytics/watch.ts`), and `platform` (`src/analytics/posthog.ts`). Counts and types, never names.
 - **Opt-out**: with Settings → "Share anonymous usage stats" off, `track` drops every event before it is sent, so the people who opt out are in no number.
-- **No screen or app-open events**: PostHog runs with `captureAppLifecycleEvents: false` and no screen tracking, so an installation that opens the app and logs nothing leaves no trace. "Active" below means it logged something.
+- **No app-open events**: PostHog runs with `captureAppLifecycleEvents: false` and no screen tracking; the one screen the app counts is Month (`open_grid`). An installation that opens the app and logs nothing sends at most `open_grid` and `reminders_scheduled`, neither of them a use event. "Active" below means it logged something.
 - **Days** are the PostHog project's days, counted from an installation's first event.
 
 ## The events
@@ -28,8 +28,8 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `onboarding_completed` | none | Onboarding finished with "Start": the first event of an installation |
 | `onboarding_skipped` | none | Onboarding left with "Skip" |
 | `create_activity` | `type`, `anchor`, `first_activity` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity |
-| `complete` | `type`, `source` | A day marked done on Today (with `type`), or with "Done" on a reminder while the app is running (with `source` = `notification`) |
-| `minimum` | `type`, `source` | The same for the minimum version |
+| `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends) |
+| `minimum` | `type`, `source` | The same for the minimum version, which Today logs with no sheet |
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
 | `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
 | `free_limit_reached` | `active` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active |
@@ -40,7 +40,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `language` | `lang` | The language changed in Settings |
 | `theme` | `theme` | The theme changed in Settings |
 | `reminders_scheduled` | `count` | The reminder plan scheduled again (at launch, on return to the app, after any change), when notifications are allowed |
-| `open_grid` | none | Defined, but no screen sends it yet |
+| `open_grid` | none | Month comes into view, once each time it does (its focus): its tab chosen, the app opening on it, or a screen over it closing |
 
 ## The metrics
 
@@ -53,7 +53,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 
 ### Retention: D1, D7 and D30
 
-- **Active day**: a day on which an installation sends a use event: `create_activity`, `complete`, `minimum`, `skip` or `edit_past`. Settings, exports, backups and `reminders_scheduled`, which the app sends on its own, do not make a day active.
+- **Active day**: a day on which an installation sends a use event: `create_activity`, `complete`, `minimum`, `skip` or `edit_past`. Opening Month (`open_grid`), Settings, exports, backups and `reminders_scheduled`, which the app sends on its own, do not make a day active.
 - **Definition**: of the installations whose first event fell on day 0, the share active on day 1, on day 7 and on day 30 (that day exactly).
 - **Computed**: a PostHog retention insight with daily periods. Start event: `onboarding_completed` or `onboarding_skipped`, first time. Return event: any use event. Read at days 1, 7 and 30.
 - **Reference**: a D30 above 10 % is already good (plan §12). D1 and D7 have no target yet: watch how they move.
@@ -143,9 +143,6 @@ Fifteen minutes:
 ## Before analytics is turned on (TR-104)
 
 1. Data safety in Play Console, `docs/privacy.html` and the Play record (conflict 3), before the build with the keys goes out. iOS stays off.
-2. Close the gaps that would skew these numbers:
-   - Done on a minutes or amount activity goes through Today's value sheet, whose `onDone` only plays the pop and the haptic: it sends no `complete` (`app/(tabs)/index.tsx`, `src/ui/LogSheet.tsx`).
-   - Done or Minimum on a reminder taken by Android's background task, with the app closed, sends nothing: PostHog starts in the app's root layout (`app/_layout.tsx`), which a background start does not draw.
-   - Nothing sends `open_grid`.
+2. The gaps that would have skewed these numbers are closed in the code (TR-163): Done in Today's value sheet sends the check's `complete` (`src/ui/LogSheet.tsx`); Done and Minimum taken by Android's background task, with the app closed, send the listener's events, since the task starts PostHog itself once the store has applied the switch and waits up to 5 seconds for the send (`src/reminders/backgroundTask.android.ts`); and Month sends `open_grid` each time it comes into view (`app/(tabs)/_layout.tsx`). Check them in PostHog's live events on the first build with a key.
 3. Check on a device that turning the switch off also stops Sentry's sessions and native crash reports: `beforeSend` in `src/analytics/sentry.ts` drops the events it sees, and the native SDK sends its own.
 4. Build the dashboard: one insight per metric above, and the two alerts.

@@ -2,6 +2,7 @@ import { Tabs, useRouter } from 'expo-router';
 import type { BottomTabBarButtonProps } from 'expo-router/tabs';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { track } from '@/src/analytics';
 import { t } from '@/src/i18n';
 import { isTab, noteTabsShown, tabHref, tabToRestore } from '@/src/navigation/links';
 import { appStore, useAppStore } from '@/src/store/appStore';
@@ -132,6 +133,8 @@ export default function TabLayout() {
       screenListeners={({ route }) => ({
         focus: () => {
           if (isTab(route.name)) appStore.setLastTab(route.name);
+          // Month comes into view: the "open_grid" docs/metrics.md counts, once each time (TR-163).
+          if (route.name === 'month') track('open_grid');
         },
       })}
       screenOptions={{

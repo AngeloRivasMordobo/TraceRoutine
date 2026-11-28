@@ -8,17 +8,28 @@
  *
  * iOS needs no task: it launches the app for the button, and the service reads that tap at launch. iOS and the web
  * get backgroundTask.ts, which is empty, and package.json keeps expo-task-manager unlinked on iOS.
+ *
+ * The day it logs is counted as the listener counts it, "complete" or "minimum" with source "notification" (TR-163).
+ * The root layout starts PostHog (app/_layout.tsx), and a start with no screen draws none, so the task starts it, once
+ * the store has applied the usage-stats switch, and sends the event before its run ends. With no key in the build,
+ * PostHog does not start and nothing is sent; with the switch off, nothing is counted.
  */
 import type { NotificationTaskPayload } from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+import { flushAnalytics, initPostHog } from '../analytics/posthog';
 import { ensureStore } from '../store/appStore';
 import { fromTaskPayload } from './responses';
 import { handleResponse, RESPONSE_TASK } from './service';
+
+/** How long the run waits for PostHog to send the event; offline it would retry for most of a minute. */
+export const FLUSH_WAIT_MS = 5000;
 
 TaskManager.defineTask<NotificationTaskPayload>(RESPONSE_TASK, async ({ data }) => {
   const response = fromTaskPayload(data);
   if (!response) return;
   await ensureStore(false, Platform.OS);
+  initPostHog(); // the screens' own, if they started it in this run
   await handleResponse(response);
+  await flushAnalytics(FLUSH_WAIT_MS);
 });

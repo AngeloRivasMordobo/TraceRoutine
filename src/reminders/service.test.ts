@@ -47,12 +47,37 @@ const native = vi.hoisted(() => ({
 const disk = vi.hoisted(() => ({
   activities: [] as Activity[],
   logs: [] as Log[],
+  /** Settings saved on top of those every launch here has (onboarded, no morning summary). */
+  settings: {} as Record<string, string>,
   writes: [] as string[],
   /** The whole log each write carried: the database writes every column of the row. */
   rows: [] as Partial<Log>[],
   gate: Promise.resolve(),
 }));
 const analytics = vi.hoisted(() => ({ events: [] as string[] }));
+/** PostHog, as src/analytics/posthog.ts starts it: each client made, what it captured, its flushes and what they sent. */
+const posthog = vi.hoisted(() => ({
+  created: [] as string[],
+  captured: [] as string[],
+  optedOut: [] as boolean[],
+  /** What had been captured at each flush. */
+  flushed: [] as string[][],
+  /** What a flush waits on: a send that never ends (offline), or one that fails. */
+  sending: Promise.resolve() as Promise<void>,
+}));
+vi.mock('posthog-react-native', () => ({
+  PostHog: class {
+    constructor(key: string) { posthog.created.push(key); }
+    register() { return Promise.resolve(); }
+    capture(event: string, props?: object) { posthog.captured.push(`${event}:${JSON.stringify(props ?? {})}`); }
+    optIn() { posthog.optedOut.push(false); return Promise.resolve(); }
+    optOut() { posthog.optedOut.push(true); return Promise.resolve(); }
+    flush() {
+      posthog.flushed.push([...posthog.captured]);
+      return posthog.sending;
+    }
+  },
+}));
 /** The platform the app runs on, and each Android system toast (`ToastAndroid.show`) by its words. */
 const rn = vi.hoisted(() => ({ OS: 'ios', toasts: [] as string[] }));
 
@@ -123,7 +148,7 @@ vi.mock('expo-task-manager', () => ({
 }));
 vi.mock('../data/persistence', () => {
   const persister = (): Persister => ({
-    load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0' } }),
+    load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0', ...disk.settings } }),
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async (activityId, date, state, extra) => {
@@ -143,13 +168,17 @@ const gym: Activity = { id: 'gym', name: 'Gym', icon: 'barbell', color: 'sky', r
 /** A tap as the listener (or the launch read) gets it. */
 const tap = (action: string, identifier = `act:gym:${DAY}`, data: object = { activityId: 'gym', date: DAY }) => ({ actionIdentifier: action, notification: { request: { identifier, content: { data } } } });
 
-/** The app as it starts on `os`, at 07:00 on DAY: fresh modules (the service and the store keep state), store loaded or not. */
-async function start(os: 'ios' | 'android', { loaded = true } = {}) {
+/**
+ * The app as it starts on `os`, at 07:00 on DAY: fresh modules (the service and the store keep state), store loaded or
+ * not. Its events go to `analytics.events`, or, with `sink` false, where the app itself sends them: nowhere until
+ * PostHog starts.
+ */
+async function start(os: 'ios' | 'android', { loaded = true, sink = true } = {}) {
   vi.resetModules();
   rn.OS = os;
   rn.toasts = [];
   const { setAnalyticsSink } = await import('../analytics');
-  setAnalyticsSink({ track: (event, props) => analytics.events.push(`${event}:${JSON.stringify(props ?? {})}`) });
+  if (sink) setAnalyticsSink({ track: (event, props) => analytics.events.push(`${event}:${JSON.stringify(props ?? {})}`) });
   const store = await import('../store/appStore');
   const service = await import('./service');
   const responses = await import('./responses');
@@ -162,8 +191,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
   Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, contentOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {}, refused: [], afterCancel: () => {} });
-  Object.assign(disk, { activities: [gym], logs: [], writes: [], rows: [], gate: Promise.resolve() });
+  Object.assign(disk, { activities: [gym], logs: [], settings: {}, writes: [], rows: [], gate: Promise.resolve() });
   analytics.events = [];
+  Object.assign(posthog, { created: [], captured: [], optedOut: [], flushed: [], sending: Promise.resolve() });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -288,6 +318,81 @@ describe('the background task (Android, TR-151)', () => {
     await native.defined[app.RESPONSE_TASK]({ data: { notification: null, data: { dataString: '{}' } } });
     expect(app.appStore.getState().ready).toBe(false);
     expect(disk.writes).toEqual([]);
+  });
+});
+
+describe('what the background task counts (Android, TR-163)', () => {
+  // A start with no screen draws no root layout, which is where PostHog starts: Done and Minimum logged there used to
+  // reach no sink at all. The task starts PostHog itself, once the store has applied the usage-stats switch.
+  const saved = process.env.EXPO_PUBLIC_POSTHOG_KEY;
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_POSTHOG_KEY = 'phc_test';
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
+    else process.env.EXPO_PUBLIC_POSTHOG_KEY = saved;
+  });
+  const payload = (action: 'done' | 'min') => ({ actionIdentifier: action, notification: { request: { identifier: `act:gym:${DAY}`, content: { dataString: JSON.stringify({ activityId: 'gym', date: DAY }) } } } });
+  /** The app's JavaScript started by a tap on a reminder's button, with no screen: the task's run, and the task file. */
+  async function closedApp() {
+    const app = await start('android', { loaded: false, sink: false });
+    const task = await import('./backgroundTask.android');
+    return { ...app, ...task, run: (action: 'done' | 'min') => native.defined[app.RESPONSE_TASK]({ data: payload(action) }) };
+  }
+  const counted = () => posthog.captured.filter((e) => /^(?:complete|minimum):/.test(e));
+
+  for (const [action, event] of [['done', 'complete'], ['min', 'minimum']] as const) {
+    it(`sends the listener's "${event}", with source "notification" alone, before its run ends`, async () => {
+      const app = await closedApp();
+      await app.run(action);
+      expect(disk.writes).toEqual([`gym|${DAY}|${action}`]);
+      expect(posthog.created).toEqual(['phc_test']);
+      expect(counted()).toEqual([`${event}:{"source":"notification"}`]);
+      // Sent, not left queued for the next start: the run flushed it.
+      expect(posthog.flushed.at(-1)).toContain(`${event}:{"source":"notification"}`);
+    });
+  }
+  it('starts PostHog once in a run, the one the screens may have started already', async () => {
+    const app = await closedApp();
+    await app.run('done');
+    await app.run('min');
+    expect(posthog.created).toEqual(['phc_test']);
+    expect(counted()).toEqual(['complete:{"source":"notification"}', 'minimum:{"source":"notification"}']);
+  });
+  it('counts nothing for someone who turned usage stats off, and still logs the day', async () => {
+    disk.settings = { analyticsOptOut: '1' };
+    const app = await closedApp();
+    await app.run('done');
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(posthog.captured).toEqual([]);
+  });
+  it('sends nothing in a build with no key, and logs the day as before', async () => {
+    delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
+    const app = await closedApp();
+    await expect(app.run('done')).resolves.toBeUndefined();
+    expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+    expect(app.toasts).toEqual(['Gym: done']);
+    expect(posthog.created).toEqual([]);
+  });
+  it('ends its run when PostHog cannot send: a send that fails, and one that never ends, after the wait at most', async () => {
+    posthog.sending = Promise.reject(new Error('offline'));
+    posthog.sending.catch(() => {});
+    const failing = await closedApp();
+    await expect(failing.run('done')).resolves.toBeUndefined();
+    // Offline, PostHog retries for most of a minute; the run waits FLUSH_WAIT_MS for it, then ends.
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(`${DAY}T07:00:00`));
+    posthog.sending = new Promise<void>(() => {});
+    const offline = await closedApp();
+    let ended = false;
+    const run = offline.run('min').then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(offline.FLUSH_WAIT_MS - 1);
+    expect(disk.writes.at(-1)).toBe(`gym|${DAY}|min`); // the day is logged meanwhile
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await run;
+    expect(ended).toBe(true);
   });
 });
 
