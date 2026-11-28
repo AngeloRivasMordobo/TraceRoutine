@@ -35,13 +35,16 @@ export interface LimitedImport {
  * What is active on the phone stays active (`here`: the phone's activities on a Merge, none on a Replace), and so does
  * an activity the backup has active as well, in one place. The backup's other active ones fill the places left, in the
  * file's order, and the rest come in archived on `today` with their whole history, to be brought back from Settings →
- * Archived, where Unarchive applies the limit. One the backup has archived or ended comes in as it is. A phone already
- * over the limit (a backup imported by build 1.0.0) keeps what it has active, and nothing more comes in active.
+ * Archived, where Unarchive applies the limit. One of them the phone has archived already stays archived from the day
+ * it was, as archiving it again keeps that day (`setArchived`): the stats end its history there (TR-115), not on the
+ * import day. One the backup has archived or ended comes in as it is. A phone already over the limit (a backup imported
+ * by build 1.0.0) keeps what it has active, and nothing more comes in active.
  */
 export function importWithinLimit(here: readonly Activity[], backup: readonly Activity[], today: DateKey): LimitedImport {
   const kept = new Map(backup.map((a) => [a.id, a] as const));
   const incoming = [...kept.values()];
   const activeHere = new Set(here.filter((a) => isActive(a, today)).map((a) => a.id));
+  const archivedHere = new Map(here.filter((a) => a.archived).map((a) => [a.id, a.archivedOn ?? null] as const));
   const staying = [...activeHere].filter((id) => {
     const imported = kept.get(id);
     return !imported || isActive(imported, today);
@@ -55,7 +58,7 @@ export function importWithinLimit(here: readonly Activity[], backup: readonly Ac
       return a;
     }
     archived += 1;
-    return { ...a, archived: true, archivedOn: today };
+    return { ...a, archived: true, archivedOn: archivedHere.has(a.id) ? (archivedHere.get(a.id) ?? null) : today };
   });
   return { activities, archived };
 }

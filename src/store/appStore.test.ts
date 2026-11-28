@@ -290,10 +290,16 @@ describe('a backup import and the limit of 5 active activities (TR-161)', () => 
     expect(get('h1')?.name).toBe('Walk');
     expect(archivedOn()).toEqual({ b2: today() });
   });
-  it('Merge: one archived on the phone that the backup has active needs a place, like a new one', async () => {
-    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5'].map((id) => make(id)), make('old', { archived: true, archivedOn: '2026-03-01' }));
-    expect(await appStore.importSnapshot(file([make('old')]), 'merge')).toBe(1);
-    expect(get('old')).toMatchObject({ archived: true, archivedOn: today() });
+  it('Merge: one archived on the phone that the backup has active needs a place, like a new one, and with none keeps the day it was archived', async () => {
+    // As archiving it again does (setArchived): the stats end its history on that day (TR-115). On the import day, Stats
+    // listed it at 0 % in every month since, months it spent archived and that the backup knows nothing of.
+    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5'].map((id) => make(id)), make('old', { archived: true, archivedOn: '2026-03-01' }), make('older', { archived: true }));
+    const snap = file([make('old'), make('older')]);
+    expect(appStore.archivedByImport(snap, 'merge')).toBe(2);
+    expect(await appStore.importSnapshot(snap, 'merge')).toBe(2);
+    expect(get('old')).toMatchObject({ archived: true, archivedOn: '2026-03-01' });
+    expect(get('older')).toMatchObject({ archived: true, archivedOn: null }); // archived before the app kept the day: still none
+    expect(device.importedActivities?.filter((a) => a.archived).map((a) => [a.id, a.archivedOn])).toEqual([['old', '2026-03-01'], ['older', null]]);
     expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'h5']);
   });
   it('Merge into a phone already over the limit (an import of build 1.0.0) archives nothing there and brings nothing more in active', async () => {
