@@ -113,4 +113,4 @@ npx eas build --profile qa --platform ios
 
 - 2026-11-21: per-icon and per-weight imports, plus the CI budget (8 MB of bundle and 2 MB of assets per platform). Android went from 20.21 to 8.57 MB, iOS from 19.03 to 7.39 MB.
 - 2026-11-21 (0b083ed): the engine reads each history once per log lookup. Month grid 21 → 2.0 ms and Stats 87 → 8.4 ms in Node.
-- 2026-11-28 (TR-161): an import keeps at most 5 activities active, so the rows that load 7 or 10 use the new `qa` profile.
+- 2026-11-28 (TR-161): an import brings in no more active activities than the limit of 5 allows, so the rows that load 7 or 10 use the new `qa` profile.

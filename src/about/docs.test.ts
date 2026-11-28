@@ -5,9 +5,10 @@
  * their owner, date and evidence that still exists, and no doc waits for the interviews TR-85 closed as superseded.
  * docs/how-we-work.md (TR-83) keeps the roles, the Kanban flow, the sizes and the definition of done the owner decided,
  * with commands package.json really has. docs/RELEASE-IOS.md tells device QA what each change of the code does (§0),
- * so where a row states a rule a tester checks by hand, the rule is run here against it.
+ * so where a row states a rule a tester checks by hand, the rule is run here against it. No doc says an import keeps
+ * at most 5 activities active, which a Merge onto a phone already over the limit does not do (TR-161).
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -15,10 +16,12 @@ import { ALLOWED_PROPS, type EventName } from '../analytics';
 import { analyticsAllowed } from '../analytics/policy';
 import type { Activity, Log, LogLookup } from '../engine';
 import { monthStats } from '../stats/statsModel';
-import { showsPro } from '../store/limits';
+import { FREE_ACTIVE_LIMIT, importWithinLimit, isActive, showsPro } from '../store/limits';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
+/** A daily activity logged with a check, from Monday 2 November 2026. */
+const daily = (id: string, extra: Partial<Activity> = {}): Activity => ({ id, name: id, icon: 'book', color: 'accent', record: 'check', start: '2026-11-02', end: null, freq: { type: 'daily' }, ...extra });
 
 /** The rows of the first Markdown table after `heading`, split into cells. */
 function tableAfter(md: string, heading: string): string[][] {
@@ -199,5 +202,29 @@ describe("the iOS runbook's changes of the code (docs/RELEASE-IOS.md §0)", () =
       row.includes('en una de "N veces por semana", los de las semanas enteras del mes'),
       wholeWeeks ? 'October averages 28 September, a day of its first whole week: the row has to tell QA so' : 'October no longer averages the days of its whole weeks: rewrite the row',
     ).toBe(wholeWeeks);
+  });
+});
+
+describe('the limit on an import, in the docs (TR-161)', () => {
+  /** The repo's own docs: every Markdown file of docs/, CLAUDE.md and README.md. */
+  const docs = [...readdirSync(join(root, 'docs')).filter((file) => file.endsWith('.md')).map((file) => `docs/${file}`), 'CLAUDE.md', 'README.md'];
+
+  it('never says an import keeps at most 5 activities active, which a Merge onto a phone over the limit does not', () => {
+    // A phone a backup merged in by build 1.0.0 left over the limit (that build applied none) keeps what it has active
+    // on a Merge, merged as importSnapshot merges (src/store/appStore.ts), and the backup's new one comes in archived:
+    // an import brings in no more active activities than the limit allows, yet can leave more than it active.
+    const today = '2026-11-28';
+    const here = Array.from({ length: FREE_ACTIVE_LIMIT + 2 }, (_, i) => daily(`h${i}`));
+    const merged = new Map(here.map((a) => [a.id, a] as const));
+    for (const a of importWithinLimit(here, [daily('b')], today).activities) merged.set(a.id, a);
+    expect([...merged.values()].filter((a) => isActive(a, today)), 'a Merge onto a phone over the limit').toHaveLength(FREE_ACTIVE_LIMIT + 2);
+    const atMost = new RegExp(`\\b(?:at most|no more than|como mucho|como máximo|a lo sumo) ${FREE_ACTIVE_LIMIT}\\b`, 'i');
+    const promised = docs.flatMap((file) =>
+      read(file)
+        .split(/(?<=[.;:!?])\s+|\n/)
+        .filter((sentence) => /\bimport(?!an)/i.test(sentence) && atMost.test(sentence))
+        .map((sentence) => `${file}: "${sentence.trim()}"`),
+    );
+    expect(promised, `say that an import brings in no more active activities than the limit of ${FREE_ACTIVE_LIMIT} allows`).toEqual([]);
   });
 });
