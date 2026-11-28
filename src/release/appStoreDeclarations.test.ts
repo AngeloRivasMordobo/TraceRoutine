@@ -46,6 +46,8 @@ const RECORD = 'store/app-store/APP-STORE-CONNECT.md';
 const JSON_FILE = 'store/app-store/app-store-declarations.json';
 const LISTING = 'store/app-store/LISTING.md';
 const PLAY_RECORD = 'store/google-play/GOOGLE-PLAY-CONSOLE.md';
+/** The Google Play listing as it is live (TR-80): it makes the same promises, so its lines are CLAIMS too. */
+const PLAY_LISTING = 'store/google-play/LISTING.md';
 const recordMd = read(RECORD);
 const listingMd = read(LISTING);
 const privacyHtml = read('docs/privacy.html');
@@ -503,7 +505,7 @@ const same = (derive: () => Finding) => (declared: unknown) => {
   return isDeepStrictEqual(finding.now, declared) ? null : finding;
 };
 const LISTING_NUMBERS = 'Version → Description in every localization and App Review Information → Notes, which quote this number (a description only changes with a new version).';
-const LISTING_NUMBERS_ALSO = 'the LISTING.md blocks that quote it (Description in every locale, the review "Notes") and docs/support.html.';
+const LISTING_NUMBERS_ALSO = 'the LISTING.md blocks that quote it (Description in every locale, the review "Notes") and docs/support.html; on Google Play, the full description where it quotes it (store/google-play/LISTING.md, checked by playListing.test.ts).';
 const LISTING_FEATURES = 'Version → Description (and Promotional text if it names it) in every entered localization, and App Review Information → Notes where they describe it; a description and screenshots only change with a new version, the promotional text at any time.';
 
 const CHECKS: Record<Key, Check> = {
@@ -618,7 +620,7 @@ const CHECKS: Record<Key, Check> = {
       return now === d.mode ? null : { now: { mode: now, gate: d.gate }, evidence: `${d.gate?.constant} is ${gate.value} in ${d.gate?.file}: the login went from ${d.mode} to ${now}` };
     },
     asc: 'App Review Information → Sign-In Information: "Sign-in required" and a demo account (its credentials only in App Store Connect, never in the repo). An optional login still needs the demo account for the features behind it (guideline 2.1); a required login needs real account-based features to justify it (guideline 5.1.1(v)) and a line in the review Notes saying why. App Privacy → the data the account holds (Contact Info, Identifiers → User ID, linked to the user). In-app account deletion if accounts can be created (guideline 5.1.1(v)). Sign in with Apple if a third-party login is offered (guideline 4.8).',
-    also: 'every "no account" line, word for word in CLAIMS below: LISTING.md (header, Promotional text and Description in every locale, App Privacy, App Review information, review Notes), docs/privacy.html, docs/support.html, docs/index.html (the product page), docs/RELEASE-IOS.md §5 and §7, README.md, CLAUDE.md, and the Settings footer settings.localData (src/i18n/*.json, screenshot 08); on Google Play (store/google-play/GOOGLE-PLAY-CONSOLE.md), App access, Data safety and account deletion.',
+    also: 'every "no account" line, word for word in CLAIMS below: LISTING.md (header, Promotional text and Description in every locale, App Privacy, App Review information, review Notes), docs/privacy.html, docs/support.html, docs/index.html (the product page), docs/RELEASE-IOS.md §5 and §7, README.md, CLAUDE.md, and the Settings footer settings.localData (src/i18n/*.json, screenshot 08); on Google Play, the listing (store/google-play/LISTING.md: "Todo vive en tu teléfono, sin cuenta ni registro") and, in store/google-play/GOOGLE-PLAY-CONSOLE.md, App access, Data safety and account deletion.',
   },
   accountCreation: {
     verify: (declared) => {
@@ -658,7 +660,7 @@ const CHECKS: Record<Key, Check> = {
       return { now: hits.length > 0, evidence: list(hits, 'analyticsAllowed("ios") is false and no other data-collecting SDK ships') };
     }),
     asc: 'App Privacy → Get Started → "Yes, we collect data from this app", then every data type with its purpose, linkage and tracking (RELEASE-IOS.md §5 has the expected answers for PostHog and Sentry); App Privacy → User Privacy Choices URL, now that there is something to opt out of.',
-    also: 'every "no data" and "your data stays on your device" line, word for word in CLAIMS below: docs/privacy.html ("La versión actual no transmite ningún dato"), LISTING.md (header, Description "TUS DATOS…", captions 8, App Privacy, review Notes "the app sends no data"), docs/support.html, docs/index.html (the product page), docs/RELEASE-IOS.md §5, CLAUDE.md, and the Settings footer settings.localData (src/i18n/*.json), plus the usage-stats switch that then shows in Settings (screenshot 08).',
+    also: 'every "no data" and "your data stays on your device" line, word for word in CLAIMS below: docs/privacy.html ("La versión actual no transmite ningún dato"), LISTING.md (header, Description "TUS DATOS…", captions 8, App Privacy, review Notes "the app sends no data"), docs/support.html, docs/index.html (the product page), docs/RELEASE-IOS.md §5, CLAUDE.md, and the Settings footer settings.localData (src/i18n/*.json), plus the usage-stats switch that then shows in Settings (screenshot 08); on Google Play, the line "Todo vive en tu teléfono" of the listing (store/google-play/LISTING.md).',
   },
   networkCalls: {
     verify: same(() => ({ now: codeMatching(NETWORK_CODE), evidence: 'fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon / expo-file-system uploads and downloads in app/ and src/' })),
@@ -1147,6 +1149,8 @@ const CLAIMS: { file: string; quote: string; while: Holds[]; where?: string }[] 
   { file: 'docs/support.html', quote: 'the app sends them nowhere', while: ON_DEVICE },
   { file: 'docs/index.html', quote: 'Sin cuenta: tus datos viven en tu dispositivo.', while: ON_DEVICE, where: 'product page, the Marketing URL to be' },
   { file: 'docs/index.html', quote: 'No account: your data lives on your device.', while: ON_DEVICE, where: 'product page, the Marketing URL to be' },
+  { file: PLAY_LISTING, quote: '• Todo vive en tu teléfono, sin cuenta ni registro', while: ON_DEVICE, where: 'Google Play, es-419 full description, live' },
+  { file: PLAY_LISTING, quote: '• Everything lives on your phone, no account or registration required', while: ON_DEVICE, where: "Google Play, en-US full description: Google's automatic translation of the es-419 one" },
 
   { file: LISTING, quote: 'no analytics or crash reporting', while: NO_DATA, where: 'header' },
   { file: LISTING, quote: '**No, we do not collect data from this app**', while: NO_DATA, where: 'App Privacy' },
@@ -1171,7 +1175,11 @@ describe('App Store declarations: what the texts claim', () => {
         problems.push(`${where} no longer says "${claim.quote}" word for word. If it was reworded, quote the new words in CLAIMS (src/release/appStoreDeclarations.test.ts) and in the row that names it in ${RECORD}; if the line is gone, drop it from both.`);
       }
       if (broken.length && text.includes(claim.quote)) {
-        const store = claim.file === LISTING ? ' and in App Store Connect (Promotional text at any time, the rest with the next version)' : claim.file.startsWith('src/i18n/') ? ', and retake screenshot 08 in both sets' : '';
+        const store =
+          claim.file === LISTING ? ' and in App Store Connect (Promotional text at any time, the rest with the next version)'
+          : claim.file === PLAY_LISTING ? ' and in Play Console (Store presence → Main store listing → Full description, which goes through review), then copy it here'
+          : claim.file.startsWith('src/i18n/') ? ', and retake screenshot 08 in both sets'
+          : '';
         problems.push(`${where} still says "${claim.quote}", but ${broken.map((h) => HOLDS[h].stops).join(' and ')}: rewrite it in this PR${store}.`);
       }
     }
@@ -1605,7 +1613,7 @@ describe('App Store declarations: what build 1.0.0 (1) does not do', () => {
 // ---------------------------------------------------------------------------------------------------------
 
 /** Every file in this public repo that talks about the store accounts. */
-const PUBLIC_FILES = [RECORD, JSON_FILE, LISTING, PLAY_RECORD, 'store/app-store/screenshots/README.md', 'docs/RELEASE-IOS.md', 'docs/privacy.html', 'docs/support.html', 'docs/index.html', 'README.md', 'CLAUDE.md', 'AGENTS.md'];
+const PUBLIC_FILES = [RECORD, JSON_FILE, LISTING, PLAY_RECORD, PLAY_LISTING, 'store/app-store/screenshots/README.md', 'docs/RELEASE-IOS.md', 'docs/privacy.html', 'docs/support.html', 'docs/index.html', 'README.md', 'CLAUDE.md', 'AGENTS.md'];
 /** MORDOBO TECHNOLOGIES LLC's Team ID: public (it signs every binary) and quoted in LISTING.md and RELEASE-IOS.md. */
 const PUBLIC_APPLE_IDS = ['CTC5PRH3D3'];
 

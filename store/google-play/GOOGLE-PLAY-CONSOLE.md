@@ -20,8 +20,9 @@ Estados: `declarado AAAA-MM-DD` · `publicado AAAA-MM-DD` · **(verificar)**: to
 | Categoría | Aplicación → Productividad | declarado 2026-09-10 (verificar) |
 | Correo de contacto (público en la ficha) | `angelo.rivas@mordobo.com` | declarado 2026-09-10 (verificar). **No es el de iOS** ([conflicto 2](#conflictos-con-ios)). |
 | URL de la política de privacidad | `https://angelorivasmordobo.github.io/TraceRoutine/privacy.html` | declarado 2026-09-10 (verificar) |
-| Nombre, descripción breve, descripción completa, gráfico de funciones y capturas | No están en el repo | (verificar: copiarlos aquí la próxima vez que se abra la ficha, para poder revisar sus frases de "sin cuenta" y "tus datos en tu teléfono" como las de `LISTING.md`) |
-| Notas de la versión | En es-419 | declarado 2026-09-10 |
+| Nombre, descripción breve y descripción completa | En [`LISTING.md`](LISTING.md), copiados de la página pública de la ficha el 27 de noviembre de 2026 (TR-80). Solo hay ficha en es-419, el idioma predeterminado: el inglés que muestra Play es su traducción automática. La frase "Todo vive en tu teléfono, sin cuenta ni registro" está en `CLAIMS`, y las cifras de la descripción se comparan con el código (`src/release/playListing.test.ts`). | publicado 2026-09-17 (verificar en Play Console que son los mismos textos) |
+| Gráfico de funciones y capturas | No están en el repo | (verificar) |
+| Notas de la versión | En es-419, sin traducción; el texto está en [`LISTING.md`](LISTING.md) | declarado 2026-09-10 |
 
 ## 2. Producción
 
@@ -32,7 +33,7 @@ Estados: `declarado AAAA-MM-DD` · `publicado AAAA-MM-DD` · **(verificar)**: to
 | Precio | Gratis, sin productos dentro de la app | (verificar) |
 | Publicación gestionada | Desactivada: lo que se aprueba se publica solo | (verificar) |
 
-**Próximo build (1.0.1, todavía sin subir): el permiso VIBRATE.** TR-40 añade `expo-haptics` (la vibración ligera al marcar una actividad como hecha o la mínima en Hoy), y su manifiesto declara `android.permission.VIBRATE`. Es un permiso normal: Android lo concede al instalar, sin aviso, y Play Console no pide declararlo (solo los sensibles o restringidos tienen formulario en Contenido de la app). La plantilla de Android de Expo ya lo incluye y `app.json` no tiene `android.permissions`, así que el AAB 1.0.0 (versionCode 2) probablemente ya lo declaraba (verificar en Play Console → Explorador de app bundles → la versión → Permisos). Seguridad de los datos no cambia: vibrar no recopila ni envía nada. En App Store Connect tampoco cambia nada: iOS no pide permiso para la vibración.
+**Próximo build (1.0.1, todavía sin subir): el permiso VIBRATE.** TR-40 añade `expo-haptics` (la vibración ligera al marcar una actividad como hecha o la mínima en Hoy), y su manifiesto declara `android.permission.VIBRATE`. Es un permiso normal: Android lo concede al instalar, sin aviso, y Play Console no pide declararlo (solo los sensibles o restringidos tienen formulario en Contenido de la app). La plantilla de Android de Expo ya lo incluye y `app.json` no tiene `android.permissions`, así que el AAB 1.0.0 (versionCode 2) probablemente ya lo declaraba (verificar en Play Console → Explorador de app bundles → la versión → Permisos). La página pública de la ficha lo confirma: el 27 de noviembre de 2026 lista "control vibration" entre los permisos de la 1.0.0, junto a los de almacenamiento y "draw over other apps" que añade la misma plantilla ([`LISTING.md`](LISTING.md)). Seguridad de los datos no cambia: vibrar no recopila ni envía nada. En App Store Connect tampoco cambia nada: iOS no pide permiso para la vibración.
 
 **Próximo build (1.0.1): `expo-task-manager`, sin permisos nuevos.** TR-151 lo añade para que "Hecha" y "Mínima" de un recordatorio registren el día con la app cerrada o en segundo plano. Su manifiesto solo añade un receptor no exportado (`TaskBroadcastReceiver`) y un servicio de trabajos (`TaskJobService`, que exige `BIND_JOB_SERVICE` a quien lo llame): ningún `uses-permission`. El receptor escucha también el reinicio del teléfono, con el `RECEIVE_BOOT_COMPLETED` que `expo-notifications` ya declaraba, así que la lista de permisos del AAB no cambia (verificar en el Explorador de app bundles cuando se suba). Seguridad de los datos tampoco: la tarea solo escribe en la base de datos del teléfono y no envía nada. En iOS el módulo no se enlaza (`package.json`, `expo.autolinking.ios.exclude`), y en App Store Connect no cambia nada.
 
@@ -64,8 +65,8 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 
 | Si cambia… | Cambiar en Play Console | Y además |
 |---|---|---|
-| El inicio de sesión (`signIn` deja de ser `none`, u opcional pasa a obligatorio) | Acceso a la app → instrucciones y credenciales de prueba (solo en Play Console, nunca aquí). Seguridad de los datos → los datos de la cuenta. Eliminación de la cuenta → la URL y la forma de borrarla desde la app. | Las frases de "sin cuenta" de la ficha de Play (§1) y la política |
-| Los datos que salen del dispositivo (`analyticsAllowed('android')` con claves en EAS, un SDK o código de red nuevos) | Seguridad de los datos | `docs/privacy.html` |
+| El inicio de sesión (`signIn` deja de ser `none`, u opcional pasa a obligatorio) | Acceso a la app → instrucciones y credenciales de prueba (solo en Play Console, nunca aquí). Seguridad de los datos → los datos de la cuenta. Eliminación de la cuenta → la URL y la forma de borrarla desde la app. | La frase de la ficha "Todo vive en tu teléfono, sin cuenta ni registro" ([`LISTING.md`](LISTING.md), en `CLAIMS`) y la política |
+| Los datos que salen del dispositivo (`analyticsAllowed('android')` con claves en EAS, un SDK o código de red nuevos) | Seguridad de los datos | `docs/privacy.html` y la frase de la ficha "Todo vive en tu teléfono" ([`LISTING.md`](LISTING.md)) |
 | Los anuncios o un SDK de atribución | Anuncios, ID de publicidad, Seguridad de los datos | `docs/privacy.html` |
 | La edad (una edad mínima en el código o un público nuevo) | Público objetivo y, si cambia el contenido, la clasificación IARC | `docs/privacy.html` → "Menores" |
 | Contenido de salud o datos de Health Connect | Apps de salud y, con Health Connect, su declaración de permisos | El registro de iOS (§4 y §5) |
@@ -73,7 +74,7 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | Las compras (TR-96) | Productos dentro de la app, perfil de pagos (todavía no existe) y Seguridad de los datos → compras | La ficha |
 | `SUPPORT_EMAIL` | Correo de contacto, si se alinea con iOS (conflicto 2) | — |
 | `privacyPolicyUrl` | Política de privacidad | — |
-| Las cifras de la ficha (5 activas, de 1 a 30, 12 semanas) o las pantallas | Ficha de Play Store: descripción y capturas (copiarlas antes a §1) | — |
+| Las cifras de la ficha (5 activas y 12 semanas, en la descripción completa) o las pantallas | Ficha de Play Store: la descripción completa y las capturas | [`LISTING.md`](LISTING.md), cuyas cifras compara `src/release/playListing.test.ts` con el código |
 
 ## Pendiente de verificar
 
@@ -81,7 +82,7 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 2. Si hay alguna versión publicada después de 1.0.0 (versionCode 2).
 3. La respuesta de "Acceso a la app".
 4. La clasificación IARC resultante y los tramos de edad del público objetivo.
-5. Los textos de la ficha (nombre, descripción breve y completa) y sus capturas, para copiarlos aquí.
+5. Que los textos de [`LISTING.md`](LISTING.md), copiados de la página pública el 27 de noviembre de 2026, son los de Play Console, y que no hay una ficha en inglés introducida (solo la traducción automática); el gráfico de funciones y las capturas, para copiarlos aquí.
 6. La decisión sobre el correo de contacto (conflicto 2). La de la declaración de salud (conflicto 1) está tomada: se mantiene (27 de noviembre de 2026).
 
 ## Historial
@@ -95,3 +96,4 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | 2026-11-21 | Se anota en §2 el permiso VIBRATE que trae `expo-haptics` (TR-40) para la 1.0.1. Nada cambia en Play Console. | 2 |
 | 2026-11-21 | Se anota en §2 que `expo-task-manager` (TR-151) llega en la 1.0.1 sin permisos nuevos. Nada cambia en Play Console. | 2 |
 | 2026-11-27 | Decisión del dueño sobre el conflicto 1 (TR-81): la declaración de salud "Medication and Treatment Management" se mantiene tal como está, e iOS sigue con No y None. Nada cambia en Play Console ni en App Store Connect. | 2 |
+| 2026-11-27 | Se copian a [`LISTING.md`](LISTING.md) el nombre, la descripción breve, la descripción completa y las notas de la versión tal como las muestra ese día la página pública de la ficha (TR-80): es-419 es el idioma predeterminado y el inglés es la traducción automática de Google Play. Su frase "Todo vive en tu teléfono, sin cuenta ni registro" entra en `CLAIMS`, y sus cifras (5 activas, 12 semanas) se comparan con el código. La página también lista "control vibration" entre los permisos de la 1.0.0 (§2). `LISTING.md` anota dos frases que la 1.0.0 no cumple del todo y dos cambios para la próxima edición de la ficha. Nada cambia en Play Console. | 2 |
