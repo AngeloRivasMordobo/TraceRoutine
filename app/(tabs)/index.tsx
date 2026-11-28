@@ -14,7 +14,7 @@ import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -153,14 +153,20 @@ export default function TodayScreen() {
   );
 }
 
-/** A row of "Coming up": a tap opens the activity's editor. Keyboard focus rings it inside, as a row it is (TR-150). */
+/**
+ * A row of "Coming up": a tap opens the activity's editor. Pressed or hovered it takes a secondary control's tint,
+ * which the canvas leaves out; keyboard focus rings it inside, as a row it is (TR-150).
+ */
 function UpcomingRow({ a, d, today }: { a: Activity; d: string; today: string }) {
   const th = useTheme();
   const ui = usePressState();
   return (
     // asChild renders a Slot, which rejects an array style on its child.
     <Link href={{ pathname: '/editor', params: { id: a.id } }} asChild>
-      <Pressable style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line }, ui.focused && focusRing(th, true)])} accessibilityRole="button" {...ui.handlers}>
+      <Pressable
+        style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)])}
+        accessibilityRole="button"
+        {...ui.handlers}>
         <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
         <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
         <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>

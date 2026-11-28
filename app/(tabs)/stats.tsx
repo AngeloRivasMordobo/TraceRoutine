@@ -12,7 +12,7 @@ import { ActivityIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, focusRing, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, mix, radius, rgba, space, stateFill, track as trackEm } from '@/src/ui/tokens';
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -149,19 +149,22 @@ export default function StatsScreen() {
 
 /**
  * An activity's row of the month: its name, how many times and its number over a meter in its colour. A tap shows
- * the patterns and the trend of that activity alone. Keyboard focus rings it inside, as the rows touch (TR-150).
+ * the patterns and the trend of that activity alone. Pressed or hovered it takes a secondary control's tint, which the
+ * canvas leaves out, mixed into the chosen row's own ground; keyboard focus rings it inside, as the rows touch (TR-150).
  */
 function BarRow({ activity: a, pct, done, on, onPress }: { activity: Activity; pct: number | null; done: number; on: boolean; onPress: () => void }) {
   const th = useTheme();
   const color = activityColor(a.color, th);
   const ui = usePressState();
+  // The chosen row's ground: its hue at 8 % over the screen's ground, opaque so a press can mix its tint into it.
+  const ground = on ? mix(th.bg, color, 0.08) : undefined;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       {...ui.handlers}
-      style={[styles.barRow, on && { backgroundColor: rgba(color, 0.08), borderColor: rgba(color, 0.4) }, ui.focused && focusRing(th, true)]}>
+      style={[styles.barRow, on && { borderColor: rgba(color, 0.4) }, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground }, ui.focused && focusRing(th, true)]}>
       <View style={styles.barTop}>
         <ActivityIcon name={a.icon} color={color} size={13} />
         <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>

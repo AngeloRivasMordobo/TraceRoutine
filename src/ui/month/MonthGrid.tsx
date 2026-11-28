@@ -22,7 +22,7 @@ import { LogSheet } from '../LogSheet';
 import { usePressState } from '../states';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
-import { activityColor, focusRing, font, space, TEXT_SCALE } from '../tokens';
+import { activityColor, focusRing, font, radius, space, stateFill, TEXT_SCALE } from '../tokens';
 import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
@@ -143,7 +143,8 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
 
 /**
  * A row's header: the activity, its frequency and its month's number. A tap opens the editor, a long-press its quick
- * menu. Keyboard focus rings it inside, where the cells under it cannot cover the ring (TR-150).
+ * menu. Pressed or hovered it takes a secondary control's tint, which the canvas leaves out; keyboard focus rings it
+ * inside, where the cells under it cannot cover the ring (TR-150).
  */
 function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct: number | null; hue: string; act: ReturnType<typeof useRowActions>; onMenu: () => void }) {
   const th = useTheme();
@@ -163,7 +164,7 @@ function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct:
       delayLongPress={400}
       hitSlop={6}
       {...ui.handlers}
-      style={[styles.rowHead, ui.focused && focusRing(th, true)]}>
+      style={[styles.rowHead, { backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)]}>
       <ActivityIcon name={activity.icon} color={hue} size={14} />
       <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{activity.name}</Text>
       <Text style={[styles.rowFreq, { color: th.subtle }]} numberOfLines={1}>{freqLabel(activity.freq)}</Text>
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
   ghost: { paddingHorizontal: H_PAD, gap: space[3], opacity: 0.35 },
   dayStrip: { flexDirection: 'row', marginBottom: space[1] },
   dayLabel: { fontFamily: font.family, textAlign: 'center' },
-  rowHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginBottom: space[2] },
+  rowHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginBottom: space[2], borderRadius: radius.sm },
   rowName: { flex: 1, fontFamily: font.medium, fontSize: font.size.label },
   rowFreq: { fontFamily: font.family, fontSize: font.size.meta, marginRight: space[2], flexShrink: 1 },
   rowPct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.meta },

@@ -10,7 +10,7 @@ import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { focusRing, font, space, TOUCH } from '@/src/ui/tokens';
+import { focusRing, font, radius, space, stateFill, TOUCH } from '@/src/ui/tokens';
 
 /**
  * The month's arrows are the canvas's 34-point round buttons, 5.6 apart: each takes taps over 44 points except toward
@@ -54,14 +54,15 @@ export default function MonthScreen() {
           {step(-1, t('month.prev'), 'back')}
           {step(1, t('month.next'), 'forward')}
         </View>
-        {/* The month's number opens Stats on this month (TR-118, TR-53), "–" included. It looks as the canvas draws it. */}
+        {/* The month's number opens Stats on this month (TR-118, TR-53), "–" included. At rest it looks as the canvas
+            draws it; pressed or hovered, it takes a secondary control's tint, which the canvas leaves out (TR-150). */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t('month.overall')}: ${overall.pct === null ? t('stats.noData') : `${overall.pct}%`}`}
           accessibilityHint={t('month.openStats')}
           onPress={() => router.navigate({ pathname: '/(tabs)/stats', params: { y, m, at: String(Date.now()) } })}
           {...overallUi.handlers}
-          style={overallUi.focused && focusRing(th)}>
+          style={[styles.overallBlock, { backgroundColor: stateFill(th, 'secondary', overallUi) }, overallUi.focused && focusRing(th)]}>
           <View style={styles.barRow}>
             <View style={{ flex: 1 }}><Bar pct={overall.pct ?? 0} height={5} /></View>
             <Text style={[styles.pct, { color: th.accentText }]}>{overall.pct === null ? '–' : `${overall.pct}%`}</Text>
@@ -90,6 +91,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { paddingHorizontal: space[6], paddingTop: space[5] },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  /** The corners of the pressed tint (and of the focus ring) round the number, its bar and its label. */
+  overallBlock: { borderRadius: radius.md },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[5] },
   pct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.mono },
   overall: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[1], marginBottom: space[5] },

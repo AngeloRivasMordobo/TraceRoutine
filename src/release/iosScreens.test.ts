@@ -1029,6 +1029,61 @@ describe('Disabled controls (TR-150)', () => {
   });
 });
 
+describe('Rows the canvas gives no state, pressed or hovered (TR-150, TR-118)', () => {
+  // Month's overall number, a Month row's header, a Stats row and a "Coming up" row on Today each take a tap, and showed
+  // nothing while pressed. They take a secondary control's tint now, the theme's text at 14 % pressed and 7 % hovered,
+  // mixed into a chosen Stats row's own ground; at rest they are as before.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    for (let day = 1; day <= 13; day++) appStore.setLog('walk', `2026-08-${String(day).padStart(2, '0')}`, 'done');
+    // Due from tomorrow: Today lists it under "Coming up".
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-28'), name: 'Swim', reminder: null, freq: { type: 'daily' } });
+  });
+  afterAll(() => {
+    for (const id of ['walk', 'swim']) appStore.deleteActivity(id);
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(() => {
+    pointer.pressed = false;
+    pointer.hovered = false;
+  });
+  /** The ground each row is drawn on in the theme `mode`: Month's number and Walk's header, Walk's Stats row, Swim's "Coming up" row. */
+  function grounds(mode: ThemeMode) {
+    const ground = (match: (label: string) => boolean) => pressables.find((p) => match(p.label))?.style.backgroundColor;
+    render(Month, 'ios', 'en', mode);
+    const month = ground((l) => l.startsWith(`${t('month.overall', undefined, 'en')}: `));
+    const header = ground((l) => l.startsWith('Walk, ') && !l.includes(': '));
+    render(Stats, 'ios', 'en', mode);
+    const stats = ground((l) => l.startsWith('Walk'));
+    render(Today, 'ios', 'en', mode);
+    const comingUp = ground((l) => l.startsWith('Swim'));
+    return { month, header, stats, comingUp };
+  }
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`draws nothing at rest, the text at 14 % pressed and at 7 % hovered (${mode})`, () => {
+      expect(grounds(mode)).toEqual({ month: undefined, header: undefined, stats: undefined, comingUp: undefined });
+      pointer.pressed = true;
+      const pressed = rgba(th.text, 0.14);
+      expect(grounds(mode)).toEqual({ month: pressed, header: pressed, stats: pressed, comingUp: pressed });
+      pointer.pressed = false;
+      pointer.hovered = true;
+      const hovered = rgba(th.text, 0.07);
+      expect(grounds(mode)).toEqual({ month: hovered, header: hovered, stats: hovered, comingUp: hovered });
+    });
+    it(`mixes the tint into a chosen Stats row's ground, its hue at 8 % (${mode})`, () => {
+      route.params = { activity: 'walk', at: '1' };
+      const chosen = mix(th.bg, th.hues.sky, 0.08); // a new activity's colour
+      expect(grounds(mode).stats).toBe(chosen);
+      pointer.pressed = true;
+      expect(grounds(mode).stats).toBe(mix(chosen, th.text, 0.14));
+    });
+  }
+});
+
 describe('Icon buttons (TR-148)', () => {
   // The round buttons were drawn by hand on each screen. They are Button's icon variant now: the canvas's sizes, the
   // line colour at rest, and taps over the 44 points of the touch target.
