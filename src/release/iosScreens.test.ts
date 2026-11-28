@@ -807,8 +807,10 @@ describe('A link that comes while the editor is open (TR-144)', () => {
   // traceroutine://new over a new activity's editor reaches this same screen, which expo-router keeps with the link's
   // params. Over an edit the link opens a new editor on top instead (src/navigation/links.test.ts); one that did reach
   // the edit would still leave it an edit, never a create that takes the edited activity's id, and its history with it.
-  const events: string[] = [];
-  beforeAll(() => setAnalyticsSink({ track: (event) => { events.push(event); } }));
+  // The first activity's editor stays the first activity's. Every new editor lands on Month after Create (TR-37), so
+  // what tells it apart is its arrow, back to the first-activity screen (TR-159), and the create_activity it sends.
+  const events: { event: string; props?: Record<string, unknown> }[] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push({ event, props }); } }));
   afterAll(() => setAnalyticsSink({ track: () => {} }));
   afterEach(() => {
     hideToast();
@@ -829,11 +831,20 @@ describe('A link that comes while the editor is open (TR-144)', () => {
       press(t('editor.save', undefined, 'en'));
       await settle();
       expect(currentToast()).toBe(t('editor.saved', undefined, 'en'));
-      expect(events).not.toContain('create_activity');
+      expect(events.map((e) => e.event)).not.toContain('create_activity');
       expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Gym']);
     });
+    it(`keeps the first activity's editor the first activity's: its arrow still goes back to the first-activity screen (${os})`, () => {
+      route.params = { first: '1', name: 'Read' };
+      route.relinked = {}; // traceroutine://new
+      route.canGoBack = false; // first-activity replaced itself with the editor
+      render(Editor, os, 'en');
+      press(t('editor.cancel', undefined, 'en'));
+      expect(alerts).toEqual([]); // nothing changed: nothing to ask
+      expect(route.replaced).toEqual(['/first-activity']); // a plain new editor's arrow leaves for Today, '/(tabs)'
+    });
   }
-  it("keeps the first activity's editor leading to Month once it is created", async () => {
+  it("keeps the first activity's editor counting its Create as the first activity, and leading to Month", async () => {
     notifications.granted = true;
     route.params = { first: '1', name: 'Read' };
     route.relinked = {}; // traceroutine://new
@@ -842,6 +853,7 @@ describe('A link that comes while the editor is open (TR-144)', () => {
     press(t('editor.create', undefined, 'en'));
     await settle();
     expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
+    expect(events.find((e) => e.event === 'create_activity')?.props).toMatchObject({ first_activity: true });
     expect(route.replaced).toEqual(['/(tabs)/month']);
   });
 });
