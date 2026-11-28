@@ -450,13 +450,21 @@ describe('a number of times a week counts whole weeks, each in the month that ho
     // Wednesday 21 October: done on Monday, and the week has room until Sunday.
     expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-21', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
     expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-21', NONE)).toEqual({ hits: 0, expected: 0, pct: null });
-    // On its Sunday the week is over, and it counts whole.
-    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-25', on(1))).toEqual({ hits: 1, expected: 3, pct: 33 });
-    // October seen on Saturday the 31st: its last week ends on Sunday 1 November, so it is still running.
+    // On its Sunday the week is still running, whatever that day holds: nothing yet, a done that leaves the goal short,
+    // or a skip. Build 1.0.0 (1) counted it whole that day, with the day still open. It counts whole from the Monday after.
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-25', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-25', on(1, 0))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    const skippedSunday: LogLookup = (_id, d) => (weekday(d) === 1 ? 'done' : weekday(d) === 0 ? 'skip' : null);
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-25', skippedSunday)).toEqual({ hits: 1, expected: 1, pct: 100 });
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-26', on(1))).toEqual({ hits: 1, expected: 3, pct: 33 });
+    // October seen on Saturday the 31st: its last week ends on Sunday 1 November, so it is still running, that Sunday too.
     expect(month(a, 2026, 10, on(1), '2026-10-31')).toEqual({ hits: 5, expected: 13, pct: 38 });
+    expect(month(a, 2026, 10, on(1), '2026-11-01')).toEqual({ hits: 5, expected: 13, pct: 38 });
+    expect(month(a, 2026, 10, on(1), '2026-11-02')).toEqual({ hits: 5, expected: 15, pct: 33 });
     // Ended on Tuesday 20 October: that week counts once its Sunday is over, as the two days it had.
     const ended = { ...a, end: '2026-10-20' };
     expect(consistency(ended, '2026-10-19', '2026-10-25', '2026-10-22', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
+    expect(consistency(ended, '2026-10-19', '2026-10-25', '2026-10-25', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
     expect(consistency(ended, '2026-10-19', '2026-10-25', '2026-10-26', on(1))).toEqual({ hits: 1, expected: 2, pct: 50 });
   });
   it('gives whole Monday-to-Sunday weeks, the ranges the 12-week trend asks for, what it gave before', () => {

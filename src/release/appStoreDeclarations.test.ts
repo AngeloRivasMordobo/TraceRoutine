@@ -1132,9 +1132,13 @@ const CHECKS: Record<Key, Check> = {
       const minimum = consistency(a, day(0), day(0), day(1), only(day(0), 'min'));
       const offDay = consistency(a, day(0), day(1), day(2), only(day(0), 'done'));
       const todayPending = consistency(a, day(0), day(0), day(0), NO_LOGS);
+      // A number of times a week seen on its Sunday (FIXTURE_START is a Monday), done on Monday and Wednesday and that
+      // Sunday still to log: the week is still running, so its third session does not count against you yet (TR-157).
+      const weekly = fixture('w', { type: 'perWeek', times: 3 });
+      const sundayPending = consistency(weekly, day(0), day(6), day(6), (_, d) => (d === day(0) || d === day(2) ? 'done' : null));
       return {
-        now: { minimumCountsAsDone: minimum.hits === 1 && minimum.expected === 1, offDaysCount: offDay.expected > 1, todayPendingCounts: todayPending.expected > 0 },
-        evidence: 'consistency() in src/engine/consistency.ts on an every-2-days activity: a minimum on a due day, an off day after a done one, and today still pending',
+        now: { minimumCountsAsDone: minimum.hits === 1 && minimum.expected === 1, offDaysCount: offDay.expected > 1, todayPendingCounts: todayPending.expected > 0 || sundayPending.expected > sundayPending.hits },
+        evidence: 'consistency() in src/engine/consistency.ts on an every-2-days activity: a minimum on a due day, an off day after a done one, and today still pending; and on a 3-times-a-week activity seen on its Sunday, done twice that week and the Sunday still to log',
       };
     }),
     asc: 'Version → Description ("BAD DAYS COUNT TOO": the minimum counts as done; "CONSISTENCY, NOT STREAKS": measured over the days that were due, off days never hurt, today doesn\'t count while it\'s pending) and App Review Information → Notes ("Stats shows consistency over scheduled days only"); screenshot 06 (Stats) if what it shows changes.',

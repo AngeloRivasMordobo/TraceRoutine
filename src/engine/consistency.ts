@@ -18,8 +18,8 @@ import {
  * - Calendar-anchored rules: every due day is expected; done and minimum are hits.
  * - Relative rules: a run of consecutive pending days is a single opportunity.
  * - Flexible (perWeek): whole Monday-to-Sunday weeks, each in the range that holds its Thursday (`countedRange`); per
- *   week, min(hits, times) / times, out of fewer when the activity only had fewer days that week; the current week
- *   does not penalize yet.
+ *   week, min(hits, times) / times, out of fewer when the activity only had fewer days that week; the current week,
+ *   its Sunday included, does not penalize yet.
  * - Today pending never counts as expected.
  */
 export function consistency(
@@ -86,9 +86,11 @@ export function countedRange(a: Activity, from: DateKey, to: DateKey): { from: D
  * A number of times a week (TR-157): each week of `countedRange` counts whole. Its done and minimum days inside the
  * activity's own dates and not after today are the hits, up to `times`, even those before `from` or after `to`. A
  * week the activity covers whole expects `times`; one it only partly covers (it starts on a Saturday, or ends on a
- * Tuesday) expects no more sessions than the days it had. A week whose Sunday is still to come never counts against
- * you: it expects what it holds so far. Build 1.0.0 (1) cut the weeks at the 1st of the month, so its first week lost
- * the sessions it had before the 1st and the one that ran into the next month counted against neither.
+ * Tuesday) expects no more sessions than the days it had. A week never counts against you until its Sunday is over:
+ * up to that Sunday, today, it expects what it holds so far, whatever the day holds, and it counts whole from the
+ * Monday after. Build 1.0.0 (1) counted it whole on its Sunday, with the day still open, so a week whose goal was not
+ * met yet counted against you before it was over. It also cut the weeks at the 1st of the month, so its first week
+ * lost the sessions it had before the 1st and the one that ran into the next month counted against neither.
  */
 function weeklyConsistency(a: Activity, from: DateKey, to: DateKey, today: DateKey, L: LogLookup): Consistency {
   const range = countedRange(a, from, to);
@@ -107,7 +109,7 @@ function weeklyConsistency(a: Activity, from: DateKey, to: DateKey, today: DateK
     const counted = Math.min(done, times);
     const days = daysBetween(first, last) + 1;
     hits += counted;
-    if (isBefore(today, sunday)) expected += counted;
+    if (isSameOrBefore(today, sunday)) expected += counted;
     else expected += days < 7 ? Math.min(times, days) : times;
   }
   return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };

@@ -131,6 +131,18 @@ describe('a number of times a week in Stats and Month: whole weeks, each in the 
     expect(monthStats([read], 2026, 11, DEC_2, monToWed, []).rows[0]).toMatchObject({ done: 12, consistency: { hits: 12, expected: 12 } });
     expect(monthStats([read], 2026, 12, DEC_2, monToWed, []).rows[0]).toMatchObject({ done: 3, consistency: { hits: 3, expected: 3 } });
   });
+  it('never counts the running week against you on its Sunday, in Stats, in Month or in the trend', () => {
+    // Monday, Wednesday and Friday every week, then only Monday 23 and Wednesday 25 November. Seen on Sunday 29
+    // November with nothing logged that day yet, November read 92 % (11 of 12) and the trend's week 67 %, where
+    // Saturday read 100 % in both. The week counts whole from Monday 30.
+    const L = logs((_, d) => ((d <= '2026-11-22' && [1, 3, 5].includes(weekday(d))) || d === '2026-11-23' || d === '2026-11-25' ? 'done' : null));
+    for (const today of ['2026-11-28', '2026-11-29']) {
+      expect(monthStats([read], 2026, 11, today, L, []).overall, today).toEqual({ hits: 11, expected: 11, pct: 100 });
+      expect(buildMonthGrid([read], 2026, 11, today, L).overall, today).toEqual({ hits: 11, expected: 11, pct: 100 });
+      expect(weeklyTrend([read], today, L).points.at(-1), today).toMatchObject({ weekStart: '2026-11-23', partial: true, expected: 2, pct: 100 });
+    }
+    expect(monthStats([read], 2026, 11, '2026-11-30', L, []).overall).toEqual({ hits: 11, expected: 12, pct: 92 });
+  });
   it('makes no month the best one for starting on a Monday', () => {
     // Monday, Wednesday and Friday from Monday 1 June 2026, seen on Friday 27 November: every month is met. Build
     // 1.0.0 (1) named June, the one month of them that starts on a Monday; it is the latest of the best now.
