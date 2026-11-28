@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
-import { holdDraft, type Draft } from '@/src/navigation/links';
+import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
@@ -221,6 +221,12 @@ export default function EditorScreen() {
     if (!existing && warnsAtLimitOnOpen(Platform.OS) && passesActiveLimit(activities, draft, today)) alertActiveLimit(leaveTo, dismiss);
   }, [existing, activities, draft, today, leaveTo, dismiss]);
 
+  /** After Create: the editor closes and the tabs under it turn to Month; with nothing under it, Month takes its place. */
+  const landOnMonth = () => {
+    leaving.current = true;
+    if (router.canGoBack()) router.dismissTo('/(tabs)/month');
+    else router.replace('/(tabs)/month');
+  };
   const save = async () => {
     if (errors.length) {
       setShowErrors(true);
@@ -244,10 +250,11 @@ export default function EditorScreen() {
     if (draft.reminder) await offerReminders();
     // The same verb from the button to the toast: "Create activity" → "Activity created" (TR-37, TR-132).
     showToast(t(existing ? 'editor.saved' : 'editor.created'));
-    if (firstParam === '1') {
-      leaving.current = true;
-      router.replace('/(tabs)/month');
-    } else dismiss();
+    // A new activity lands on Month, as the canvas does, wherever the editor was opened from (TR-37); an edit goes back
+    // to where it was. Opened over another editor that still has changes (traceroutine://new over an edit, TR-144),
+    // Create goes back to that one instead: Month would close it, changes and all.
+    if (existing || heldElsewhere(hold)) dismiss();
+    else landOnMonth();
   };
   const cancel = () => (touched ? askDiscard() : dismiss());
   const remove = () => {

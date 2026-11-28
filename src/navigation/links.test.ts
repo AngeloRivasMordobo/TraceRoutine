@@ -5,7 +5,7 @@ import { CommonActions, StackActions, StackRouter, type ParamListBase, type Rout
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { redirectSystemPath } from '../../app/+native-intent';
 import { requestToday, takeOpenRequest } from '../reminders/openRequest';
-import { ALIASES, editorScreenId, holdDraft, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore, type Draft } from './links';
+import { ALIASES, editorScreenId, heldElsewhere, holdDraft, isTab, noteLaunch, noteTabsShown, resolveSystemPath, tabHref, TABS, tabToRestore, type Draft } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -264,6 +264,17 @@ describe('a link that comes while an editor has unsaved changes (TR-158)', () =>
     edit.release();
     expect(link('traceroutine://today')).toBe('/');
     expect(edit.log).toEqual([]);
+  });
+  it('tells Create in a new editor whether the edit under it still has changes, which Month would close (TR-37)', () => {
+    const edit = editor('edit');
+    const created = editor('new');
+    expect(heldElsewhere(created.draft)).toBe(true);
+    expect(heldElsewhere(edit.draft)).toBe(true); // the new one has changes too
+    edit.draft.discard();
+    expect(heldElsewhere(created.draft)).toBe(false);
+    edit.release();
+    created.release();
+    expect(heldElsewhere(created.draft)).toBe(false);
   });
 
   // What the editor's "close" does to the root Stack (navigation.popTo('(tabs)', undefined, { merge: true })), and

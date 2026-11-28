@@ -12,6 +12,7 @@ import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
+import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -31,15 +32,18 @@ import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral
 
 /**
  * The route params of the screen rendered (`useLocalSearchParams`), the params a link brings it while it is open
- * (`relinked`), where the screens navigated to, the props of each <Link> drawn, the options the tab bar was given and
- * each tab's own, by its name.
+ * (`relinked`), whether there is a screen under it (`canGoBack`), where the screens navigated to (`backs` counts the
+ * goes back), the props of each <Link> drawn, the options the tab bar was given and each tab's own, by its name.
  */
 const route = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   relinked: null as Record<string, string> | null,
+  canGoBack: true,
+  backs: 0,
   navigated: [] as unknown[],
   pushed: [] as unknown[],
   replaced: [] as unknown[],
+  dismissedTo: [] as unknown[],
   links: [] as Record<string, unknown>[],
   tabs: {} as Record<string, unknown>,
   screens: {} as Record<string, Record<string, unknown>>,
@@ -67,11 +71,12 @@ vi.mock('expo-router', async () => {
       return relinked && route.relinked ? route.relinked : route.params;
     },
     useRouter: () => ({
-      canGoBack: () => true,
-      back: () => {},
+      canGoBack: () => route.canGoBack,
+      back: () => { route.backs += 1; },
       replace: (href: unknown) => { route.replaced.push(href); },
       push: (href: unknown) => { route.pushed.push(href); },
       navigate: (href: unknown) => { route.navigated.push(href); },
+      dismissTo: (href: unknown) => { route.dismissedTo.push(href); },
     }),
     useNavigation: () => ({ setOptions: () => {}, addListener: () => () => {}, setParams: () => {} }),
     Link: ({ children, ...props }: { children?: unknown }) => {
@@ -217,9 +222,12 @@ afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
   route.relinked = null;
+  route.canGoBack = true;
+  route.backs = 0;
   route.navigated = [];
   route.pushed = [];
   route.replaced = [];
+  route.dismissedTo = [];
   route.links = [];
   route.tabs = {};
   route.screens = {};
@@ -799,12 +807,73 @@ describe('A link that comes while the editor is open (TR-144)', () => {
     notifications.granted = true;
     route.params = { first: '1', name: 'Read' };
     route.relinked = {}; // traceroutine://new
+    route.canGoBack = false; // first-activity replaced itself with the editor
     render(Editor, 'android', 'en');
     press(t('editor.create', undefined, 'en'));
     await settle();
     expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
     expect(route.replaced).toEqual(['/(tabs)/month']);
   });
+});
+
+describe('Where the app lands after Create (TR-37)', () => {
+  // The canvas lands on Month after Create, wherever the editor was opened from: Today's "+" (or any tab's), Month's
+  // and Stats' "New activity", traceroutine://new, the first activity. The app went back to that screen, all but the
+  // first activity, which already went to Month. An edit still goes back to where it was.
+  const today = () => appStore.getState().today;
+  const releases: (() => void)[] = [];
+  /** Another editor open under this one (traceroutine://new over an edit, TR-144), with changes or with none left. */
+  const editorUnder = (unsaved: boolean) => releases.push(holdDraft({ unsaved: () => unsaved, ask: async () => false, discard: () => {}, close: () => {} }));
+  afterEach(() => {
+    hideToast();
+    for (const release of releases.splice(0)) release();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** Create an activity named Read in the editor opened with `params`, and say where the app went. */
+  async function create(os: 'ios' | 'android', params: Record<string, string> = {}) {
+    notifications.granted = true;
+    route.params = { name: 'Read', ...params };
+    render(Editor, os, 'en');
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
+    expect(currentToast()).toBe(t('editor.created', undefined, 'en'));
+    return { dismissedTo: route.dismissedTo, replaced: route.replaced, backs: route.backs };
+  }
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`closes the editor onto Month, whichever tab is under it (${os})`, async () => {
+      // The same editor opens from the "+", from "New activity" and from traceroutine://new while the app is open.
+      expect(await create(os)).toEqual({ dismissedTo: ['/(tabs)/month'], replaced: [], backs: 0 });
+    });
+    it(`puts Month in place of an editor with nothing under it: the first activity's, or a link's with the app closed (${os})`, async () => {
+      for (const params of [{ first: '1' }, {}] as Record<string, string>[]) {
+        route.canGoBack = false;
+        route.dismissedTo = [];
+        route.replaced = [];
+        expect(await create(os, params), JSON.stringify(params)).toEqual({ dismissedTo: [], replaced: ['/(tabs)/month'], backs: 0 });
+        appStore.deleteActivity(appStore.getState().activities[0].id);
+      }
+    });
+    it(`goes back to another editor open under it that still has changes, which Month would close (${os})`, async () => {
+      editorUnder(true);
+      expect(await create(os)).toEqual({ dismissedTo: [], replaced: [], backs: 1 });
+    });
+    it(`still lands on Month over another editor with no changes left (${os})`, async () => {
+      editorUnder(false);
+      expect(await create(os)).toEqual({ dismissedTo: ['/(tabs)/month'], replaced: [], backs: 0 });
+    });
+    it(`goes back to where it was after an edit is saved (${os})`, async () => {
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('ink', today()), name: 'Ink' });
+      route.params = { id: 'ink' };
+      render(Editor, os, 'en');
+      press(t('editor.save', undefined, 'en'));
+      await settle();
+      expect(currentToast()).toBe(t('editor.saved', undefined, 'en'));
+      expect({ dismissedTo: route.dismissedTo, replaced: route.replaced, backs: route.backs }).toEqual({ dismissedTo: [], replaced: [], backs: 1 });
+    });
+  }
 });
 
 describe('The screen for a link the app has no screen for (TR-145, TR-146)', () => {

@@ -54,6 +54,12 @@ export function holdDraft(draft: Draft): () => void {
   };
 }
 
+/**
+ * Whether an editor other than `own` still has unsaved changes: the edit under a new activity's editor that
+ * traceroutine://new opened over it (TR-144). Create there goes back to it rather than to Month (TR-37).
+ */
+export const heldElsewhere = (own: Draft): boolean => drafts.some((d) => d !== own && d.unsaved());
+
 /** traceroutine://new's route, its query or fragment kept: the editor, which a link reaches without closing it (TR-144). */
 const opensEditor = (path: string) => path === ALIASES.new || path.startsWith(`${ALIASES.new}?`) || path.startsWith(`${ALIASES.new}#`);
 
