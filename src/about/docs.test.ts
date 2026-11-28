@@ -3,6 +3,8 @@
  * events src/analytics really sends, with the properties it lets through, so a renamed event or a dropped property
  * fails here before a dashboard silently counts nothing. docs/backlog.md records TR-90's seven design decisions with
  * their owner, date and evidence that still exists, and no doc waits for the interviews TR-85 closed as superseded.
+ * docs/how-we-work.md (TR-83) keeps the roles, the Kanban flow, the sizes and the definition of done the owner decided,
+ * with commands package.json really has.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -126,5 +128,36 @@ describe('design decisions (TR-90) and the interviews (TR-85)', () => {
     }
     expect(backlog).toContain('Angelo closed TR-85 as superseded');
     expect(read('docs/how-we-work.md')).toContain('the interviews (TR-85) were closed as superseded');
+  });
+});
+
+describe('how we work (docs/how-we-work.md, TR-83)', () => {
+  const doc = read('docs/how-we-work.md');
+
+  it('says who decides product and design, who builds and who tests on a device', () => {
+    const roles = tableAfter(doc, '## Roles');
+    expect(roles.map((row) => row[0].split(' (')[0])).toEqual(['**Angelo**', '**Claude Code**', '**Device QA**']);
+    expect(roles[0][2]).toMatch(/^Product and design/);
+    expect(roles[2][1]).toContain('files what fails as a bug');
+  });
+
+  it('runs a Kanban board with no sprints, sized S, M or L', () => {
+    expect(doc).toContain('A Kanban board, with no sprints');
+    expect(doc, 'sprint names or lengths are gone').not.toMatch(/\bS[1-7]\b|2 weeks|two weeks|end-of-sprint/i);
+    for (const size of ['S', 'M', 'L']) expect(doc).toMatch(new RegExp(`\\n  - \\*\\*${size}\\*\\*: `));
+    expect(doc).toContain('with no points');
+  });
+
+  it('moves tickets To Do, In Progress, Ready QA, QA and Done, and epics through In Review', () => {
+    const flow = tableAfter(doc, '### How a ticket moves').map((row) => row[0]);
+    expect(flow).toEqual(['**To Do**', '**In Progress**', '**Ready QA**', '**QA**', '**Done**']);
+    expect(doc).toContain('Epics move through **In Review**');
+  });
+
+  it('keeps the definition of done, with commands package.json has', () => {
+    expect(doc).toContain('Acceptance criteria met · `npm run lint`, `npm run typecheck`, `npm test` green · reviewed on a real device (iOS and Android) · every visible string in `es.json` and `en.json`.');
+    const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+    for (const script of ['lint', 'typecheck', 'test']) expect(scripts[script], script).toBeTruthy();
+    for (const dict of ['src/i18n/es.json', 'src/i18n/en.json']) expect(existsSync(join(root, dict)), dict).toBe(true);
   });
 });

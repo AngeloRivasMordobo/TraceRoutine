@@ -74,4 +74,5 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 - [x] TR-19 CI workflow (lint, typecheck, tests) + EAS preview job (needs `EXPO_TOKEN`)
 - [x] TR-20 … TR-30 Frequency engine with a 49-case suite (56 with i18n)
 - [x] TR-90 design decisions recorded as built, and TR-85's interviews closed as superseded (`docs/backlog.md`)
-- [ ] TR-83, TR-84, TR-86: team decisions, landing, name check — human tasks
+- [x] TR-83 roles, a Kanban board without sprints, sizes and the definition of done (`docs/how-we-work.md`)
+- [ ] TR-84, TR-86: landing, name check — human tasks
