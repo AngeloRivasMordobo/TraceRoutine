@@ -2,10 +2,10 @@
   "$comment": "TraceRoutine iOS: the App Store Connect declarations that the code makes true, in machine-readable form. The full record, field by field and with dates, is APP-STORE-CONNECT.md (row per key in 'Qué depende de qué'); Google Play's is store/google-play/GOOGLE-PLAY-CONSOLE.md. src/release/appStoreDeclarations.test.ts derives every value below from the code and fails when they diverge. signIn.mode is none | optional | required; when it is not none, signIn.gate names the exported boolean constant that makes the login required (true) or optional (false). localizations are the App Store Connect localizations actually entered (the LISTING.md sections without '· draft, not entered'); uiLanguages are the languages of the binary. record.pending lists every field of this app in App Store Connect that is still unknown or unconfirmed: each line starts with a key that its row in §2–§11 of the record names in backticks, with an Estado that starts with '(verificar)', and every '(verificar)' row there names one of them (account-level checks of §1 and Google Play are only in the record's 'Pendiente de verificar'). patternsAfterScheduledDays, patternsAfterWeekdayDueTimes, weekdayPatternShownAfterDays, trendAfterWeeks and statsAfterCalendarDays are measured by running the stats code (the review notes' weekday line, trendAfterWeeks and statsAfterCalendarDays also behind the gate of the Stats screen, on a daily and a Monday-Wednesday-Friday activity); statsAfterCalendarDays has no App Store Connect field of its own: the review notes' trend line and the What's New of 1.0.1 rest on it; lines of the entered listing that build 1.0.0 (1) does not make true are KNOWN_ISSUES in the test and 'Fallos conocidos' in the record, and LISTING.md holds the texts of the next version, so a line it drops leaves KNOWN_ISSUES for the record's history. Public repo: never put API key IDs, issuer IDs, passwords, demo-account credentials or phone numbers here.",
   "app": "TraceRoutine",
   "record": {
-    "status": "introducido",
+    "status": "parcialmente introducido",
     "enteredOn": "2026-10-21",
     "build": "1.0.0 (1)",
-    "updatedOn": "2026-10-22",
+    "updatedOn": "2026-11-28",
     "pending": [
       "appleId: unknown. Angelo reads it in App Store Connect → App Information → Apple ID; then it goes here (declarations.appleId) and as ascAppId in eas.json submit.production.ios, and src/release/storeConfig.test.ts expects it.",
       "submittedForReview: Angelo was told to Save → Add for Review → Submit for Review on 2026-10-21; not confirmed yet (App Store Connect should show Waiting for Review or In Review).",
@@ -20,7 +20,7 @@
   "declarations": {
     "bundleId": "app.traceroutine",
     "appleId": null,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "name": "TraceRoutine",
     "primaryLanguage": "en-US",
     "localizations": ["en-US"],
