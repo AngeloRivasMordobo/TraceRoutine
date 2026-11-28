@@ -103,7 +103,7 @@ It also fixes:
 • The 12-week trend in Stats now waits for your logs, and no longer draws the weeks before your activities started.
 • Stats no longer shows a percentage after a single day: your numbers appear a week after your first log.
 • Activities done a number of times a week no longer lose the sessions of a week that started the month before: each week now counts whole, in the month that holds most of its days.
-• Importing a backup now keeps at most 5 activities active: the rest come in archived, with their history, and the app says so.
+• Importing a backup no longer brings in more active activities than the limit of 5 allows: the rest come in archived, with their history, and the app says so.
 • Done and Minimum on an activity's notification now log the day even when the app is closed.
 
 Something not working as you expect? Write to support@mordobo.com.
@@ -214,7 +214,7 @@ Además corrige:
 • La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
 • Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen una semana después de tu primer registro.
 • Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días.
-• Al importar un respaldo, ahora quedan como mucho 5 actividades activas: las demás llegan archivadas, con su historial, y la app lo dice.
+• Al importar un respaldo, ya no entran más actividades activas de las que permite el límite de 5: las demás llegan archivadas, con su historial, y la app lo dice.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -325,7 +325,7 @@ Además corrige:
 • La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
 • Estadísticas ya no muestra un porcentaje tras un solo día: tus números aparecen una semana después de tu primer registro.
 • Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días.
-• Al importar una copia de seguridad, ahora quedan como mucho 5 actividades activas: las demás llegan archivadas, con su historial, y la app lo dice.
+• Al importar una copia de seguridad, ya no entran más actividades activas de las que permite el límite de 5: las demás llegan archivadas, con su historial, y la app lo dice.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -357,19 +357,19 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Promotional text | 165 | 170 |
 | en-US | Description | 2584 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
-| en-US | What's New | 1412 | 4000 |
+| en-US | What's New | 1444 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
 | es-MX | Description | 2694 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
-| es-MX | What's New | 1590 | 4000 |
+| es-MX | What's New | 1615 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
 | es-ES | Description | 2702 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
-| es-ES | What's New | 1595 | 4000 |
+| es-ES | What's New | 1620 | 4000 |
 
 **What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1, one line each, and every line has its check in `STATEMENTS` (`src/release/appStoreDeclarations.test.ts`), which reads the screen that offers it and runs its code: a line with no check fails the test. First what is new: a day's note from a hold in Month (TR-121), a cycle's steps reordered by a hold and a drag (TR-137), the value of the last time in the value sheets and the month's average in Stats (TR-44), and a morning summary of one activity sent as that activity's own reminder, with its buttons (TR-110). Then the fixes, from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) and this round, each against what build 1.0.0 (1) does, the build people update from, never against code no build carried: fallo 3, TR-35; fallo 2, TR-33; fallo 7, the trend waiting for your logs (TR-57); Stats' week of logs (TR-117), since build 1.0.0 (1) showed a percentage from the first day, although Stats said "A week of logs and your numbers will appear." (the rule of 7 days with a log that the calendar week replaced was in no build, so the line does not mention it); fallo 4, TR-157; the import that keeps the limit of active activities (TR-161); and fallo 8, TR-151, whose line holds only once an iPhone confirms it (`docs/RELEASE-IOS.md` §4, step 4). The Month tap of fallo 1 (TR-51) has no line: only a phone can tell, and no check derives it. Add a line, with its check, for each change that lands before the build, and read it again before submitting.
 

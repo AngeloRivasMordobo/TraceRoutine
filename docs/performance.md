@@ -98,7 +98,7 @@ The grid timer for the TR-48 rows is temporary and never committed. In `MonthGri
 
 ## The QA build (TR-161)
 
-A store build keeps at most 5 activities active when it imports a backup, as everywhere else: the ones over the limit come in archived (TR-161). The rows above that load 7 or 10 activities need a build that keeps them all active:
+A store build brings in no more active activities than the limit of 5 allows when it imports a backup, as everywhere else: the ones over the limit come in archived (TR-161). The rows above that load 7 or 10 activities need a build that keeps them all active:
 
 ```sh
 npx eas build --profile qa --platform android

@@ -34,7 +34,7 @@ import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, isHit,
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
 import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
-import { FREE_ACTIVE_LIMIT, importWithinLimit, showsPro } from '../store/limits';
+import { FREE_ACTIVE_LIMIT, importWithinLimit, isActive, showsPro } from '../store/limits';
 import { applyDuration, moveCycleStep, newDraft, previewSummary, stepDrag, withType, type DurationKind } from '../ui/editor/editorModel';
 import { buildMonthGrid } from '../ui/month/gridModel';
 
@@ -631,24 +631,39 @@ const monthAverageShown = (() => {
   return wired && average('pages') === 10 && average('check') === null;
 })();
 /**
- * An import keeps at most the limit of active activities (TR-161): the store's import goes through importWithinLimit,
- * which brings in archived, on the import day, the ones the limit has no place for and keeps every activity (so its
- * logs), and Settings says how many in its alert (settings.importArchived). Run on a backup of one more active activity
- * than the limit: the limit stays active. false when that wiring is not found: update this check.
+ * An import brings in no more active activities than the limit allows (TR-161): the store's import goes through
+ * importWithinLimit, which brings in archived, on the import day, the ones the limit has no place for and keeps every
+ * activity (so its logs), and Settings says how many in its alert (settings.importArchived). Run as a Replace on a
+ * backup of one more active activity than the limit: the limit stays active. Run as a Merge, merged as importSnapshot
+ * merges (the backup's copy of an activity wins): onto a phone with two places left, the backup fills them; onto a phone
+ * already over the limit (a backup merged in by build 1.0.0, which applied no limit), what it has active stays active and
+ * nothing more comes in active, so the line cannot promise "at most 5 active" after an import. false when that wiring
+ * is not found: update this check.
  */
 const importKeepsTheLimit = (() => {
+  const store = read('src/store/appStore.ts');
   const wired =
-    read('src/store/appStore.ts').includes("return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);") &&
+    store.includes("return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);") &&
+    store.includes('for (const a of incoming) byId.set(a.id, a);') &&
     read('app/(tabs)/settings.tsx').includes("tCount('settings.importArchived', cameArchived");
   const backup = Array.from({ length: FREE_ACTIVE_LIMIT + 1 }, (_, i) => fixture(`b${i}`, { type: 'daily' }));
   const { activities, archived } = importWithinLimit([], backup, FIXTURE_START);
   const cameArchived = activities.filter((a) => a.archived);
+  /** How many activities are active once `backup` is merged onto a phone with `onPhone` active activities of its own. */
+  const activeAfterMerge = (onPhone: number) => {
+    const here = Array.from({ length: onPhone }, (_, i) => fixture(`h${i}`, { type: 'daily' }));
+    const byId = new Map(here.map((a) => [a.id, a] as const));
+    for (const a of importWithinLimit(here, backup, FIXTURE_START).activities) byId.set(a.id, a);
+    return [...byId.values()].filter((a) => isActive(a, FIXTURE_START)).length;
+  };
   return (
     wired &&
     archived === 1 &&
     activities.length - cameArchived.length === FREE_ACTIVE_LIMIT &&
     cameArchived.every((a) => a.archivedOn === FIXTURE_START) &&
-    isDeepStrictEqual(activities.map((a) => a.id), backup.map((a) => a.id))
+    isDeepStrictEqual(activities.map((a) => a.id), backup.map((a) => a.id)) &&
+    activeAfterMerge(FREE_ACTIVE_LIMIT - 2) === FREE_ACTIVE_LIMIT &&
+    activeAfterMerge(FREE_ACTIVE_LIMIT + 2) === FREE_ACTIVE_LIMIT + 2
   );
 })();
 
@@ -1523,12 +1538,12 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
       ],
     },
     {
-      claim: `activeActivityLimit (${n}) on an imported backup: importWithinLimit in src/store/appStore.ts and the alert of app/(tabs)/settings.tsx (TR-161)`,
+      claim: `activeActivityLimit (${n}) on an imported backup, by a Replace and by a Merge: importWithinLimit in src/store/appStore.ts and the alert of app/(tabs)/settings.tsx (TR-161)`,
       holds: importKeepsTheLimit && n === FREE_ACTIVE_LIMIT,
       phrases: [
-        ['enWhatsNew', `Importing a backup now keeps at most ${n} activities active: the rest come in archived, with their history, and the app says so`],
-        ['mxWhatsNew', `Al importar un respaldo, ahora quedan como mucho ${n} actividades activas: las demás llegan archivadas, con su historial, y la app lo dice`],
-        ['esWhatsNew', `Al importar una copia de seguridad, ahora quedan como mucho ${n} actividades activas: las demás llegan archivadas, con su historial, y la app lo dice`],
+        ['enWhatsNew', `Importing a backup no longer brings in more active activities than the limit of ${n} allows: the rest come in archived, with their history, and the app says so`],
+        ['mxWhatsNew', `Al importar un respaldo, ya no entran más actividades activas de las que permite el límite de ${n}: las demás llegan archivadas, con su historial, y la app lo dice`],
+        ['esWhatsNew', `Al importar una copia de seguridad, ya no entran más actividades activas de las que permite el límite de ${n}: las demás llegan archivadas, con su historial, y la app lo dice`],
       ],
     },
     {
