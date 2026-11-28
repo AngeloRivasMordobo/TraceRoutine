@@ -11,8 +11,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
-import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
+import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
+import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
@@ -1243,6 +1244,51 @@ describe("Today's check", () => {
     expect(stateOf()).toBeNull();
     expect(haptics.played).toEqual([]);
     expect(sequence).not.toHaveBeenCalled();
+  });
+});
+
+describe('Today and Month past midnight with the app open (TR-160)', () => {
+  // The store's day moved only when the app came back to the foreground: past midnight with the app on screen, Today
+  // and Month kept the day before as today, and a tap at 00:05 logged it. The watch moves the day just after midnight,
+  // and the screens, drawn again for the store's change, show the new one.
+  const app = { addEventListener: () => ({ remove: () => {} }) };
+  let stop = () => {};
+  const stateOn = (date: string) => logLookup(appStore.getState().logs)('owl', date);
+  const cell = (date: string, state: CellState) => t('month.cellLabel', { name: 'Owl', date: formatShortDate(date, 'en'), state: t(`states.${state}`, undefined, 'en') }, 'en');
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(2026, 10, 27, 23, 59, 30)); // Friday 27 November, 30 seconds before midnight
+    appStore.refreshToday();
+    appStore.upsertActivity({ ...newDraft('owl', '2026-11-01'), name: 'Owl', reminder: null, freq: { type: 'daily' } });
+    stop = watchMidnight(app);
+  });
+  afterEach(() => {
+    stop();
+    appStore.deleteActivity('owl');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`shows the new day on Today and logs a tap on it, just after midnight (${os})`, () => {
+      expect(render(Today, os, 'en').text).toContain(formatDayMonth('2026-11-27', 'en'));
+      vi.advanceTimersByTime(30_000 + MIDNIGHT_MARGIN_MS);
+      const { text } = render(Today, os, 'en');
+      expect(text).toContain(formatDayMonth('2026-11-28', 'en'));
+      expect(text).not.toContain(formatDayMonth('2026-11-27', 'en'));
+      press('Owl: mark as done');
+      expect(stateOn('2026-11-28')).toBe('done');
+      expect(stateOn('2026-11-27')).toBeNull();
+    });
+  }
+  it('marks the new day as today on Month, and takes a tap on it', () => {
+    render(Month, 'ios', 'en');
+    expect(pressables.map((p) => p.label)).toEqual(expect.arrayContaining([cell('2026-11-27', 'pending'), cell('2026-11-28', 'future')]));
+    vi.advanceTimersByTime(30_000 + MIDNIGHT_MARGIN_MS);
+    render(Month, 'ios', 'en');
+    expect(pressables.map((p) => p.label)).toEqual(expect.arrayContaining([cell('2026-11-27', 'missed'), cell('2026-11-28', 'pending')]));
+    press(cell('2026-11-28', 'pending'));
+    expect(stateOn('2026-11-28')).toBe('done');
   });
 });
 

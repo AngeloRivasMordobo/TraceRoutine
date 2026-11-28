@@ -553,3 +553,27 @@ describe('rescheduleReminders', () => {
     expect(layout).toMatch(/try \{\s*await configureNotifications\(\);\s*await rescheduleReminders\(\);\s*\} finally \{[^}]*stopWatching = watchStoreForReminders\(\);/);
   });
 });
+
+describe('midnight with the app open (TR-160)', () => {
+  for (const os of ['ios', 'android'] as const) {
+    it(`plans the reminders again just after midnight, from the new day (${os})`, async () => {
+      // The watch's timer and the store watcher's wait run on the test's clock too.
+      vi.useRealTimers();
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(`${DAY}T23:59:30`));
+      const app = await start(os);
+      const { MIDNIGHT_MARGIN_MS, watchMidnight } = await import('../store/midnight');
+      await app.rescheduleReminders();
+      // Gym every day at 09:00: today's has passed, so the plan runs from tomorrow to the planner's 14th day.
+      const fromTomorrow = Array.from({ length: 13 }, (_, i) => `act:gym:${addDays(DAY, i + 1)}`);
+      expect(native.scheduled).toEqual(fromTomorrow);
+      const stopReminders = app.watchStoreForReminders();
+      const stopMidnight = watchMidnight({ addEventListener: () => ({ remove: () => {} }) });
+      await vi.advanceTimersByTimeAsync(30_000 + MIDNIGHT_MARGIN_MS + 800);
+      expect(app.appStore.getState().today).toBe(addDays(DAY, 1));
+      expect(native.scheduled).toEqual([...fromTomorrow, `act:gym:${addDays(DAY, 14)}`]);
+      stopMidnight();
+      stopReminders();
+    });
+  }
+});

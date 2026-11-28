@@ -12,7 +12,8 @@ import { watchStoreForAnalytics } from '@/src/analytics/watch';
 import { editorScreenId } from '@/src/navigation/links';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
-import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
+import { ensureStore, useAppStore } from '@/src/store/appStore';
+import { watchMidnight } from '@/src/store/midnight';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -46,11 +47,14 @@ function RootLayout() {
         stopWatching = watchStoreForReminders();
       }
     });
-    // Foreground: re-evaluate "today" (midnight, travel) and reschedule reminders in local time.
+    // "Today" follows the clock: just after midnight with the app on screen, and at each return to the foreground
+    // (midnight, travel) (TR-160). A new day is a store change, which plans the reminders again.
+    const stopMidnight = watchMidnight(AppState);
+    // Foreground: reschedule reminders in local time.
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') { appStore.refreshToday(); void rescheduleReminders(); }
+      if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopWatching?.(); stopAnalytics?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
