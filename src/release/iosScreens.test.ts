@@ -104,13 +104,22 @@ vi.mock('../ui/icons', () => ({
   ICON_KEYS: ['paint', 'barbell', 'book', 'meditate', 'water', 'pill', 'plant', 'guitar', 'run', 'write'],
 }));
 vi.mock('../ui/Logo', () => ({ Logo: () => null }));
-// Every haptic the screens play, by kind ("impact:light", "selection").
+// Every haptic the screens play, by kind: "impact:light", "selection" on iOS, and on Android the system's touch
+// feedback, which its Touch feedback setting turns off (TR-40): "android:confirm", "android:segment-tick" on Android 15.
 const haptics = vi.hoisted(() => ({ played: [] as string[] }));
 vi.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light', Soft: 'soft' },
+  AndroidHaptics: { Confirm: 'confirm', Virtual_Key: 'virtual-key', Clock_Tick: 'clock-tick', Segment_Tick: 'segment-tick' },
   impactAsync: async (style: string) => { haptics.played.push(`impact:${style}`); },
   selectionAsync: async () => { haptics.played.push('selection'); },
+  performAndroidHapticsAsync: async (type: string) => { haptics.played.push(`android:${type}`); },
 }));
+/** The haptic of each moment on each platform (src/ui/haptics.ts): done, a save and a Month tap. */
+const FEEL = {
+  done: { ios: 'impact:light', android: 'android:confirm' },
+  saved: { ios: 'impact:soft', android: 'android:confirm' },
+  tick: { ios: 'selection', android: 'android:segment-tick' },
+} as const;
 // A static render gives no control keyboard focus, and presses or hovers nothing: while `focus.all` is set, every
 // control draws itself focused, and while `pointer.pressed` or `pointer.hovered` is, pressed or hovered.
 const focus = vi.hoisted(() => ({ all: false }));
@@ -645,7 +654,7 @@ describe('Reminders permission', () => {
 
 describe('Saving in the editor (TR-132, TR-37)', () => {
   // The canvas confirms a new activity with a toast in the button's verb; an edit says its changes are saved.
-  // Both play the soft haptic of a save (TR-37).
+  // Both play the haptic of a save (TR-37): a soft impact on iOS, the system's Confirm on Android (TR-40).
   const today = () => appStore.getState().today;
   afterEach(() => {
     hideToast();
@@ -662,7 +671,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
         await settle();
         expect(appStore.getState().activities.map((a) => a.name)).toEqual(['Read']);
         expect(currentToast()).toBe(t('editor.created', undefined, lang));
-        expect(haptics.played).toEqual(['impact:soft']);
+        expect(haptics.played).toEqual([FEEL.saved[os]]);
       });
     }
     it(`says the changes are saved when an activity is edited (${os})`, async () => {
@@ -673,7 +682,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
       press(t('editor.save', undefined, 'es'));
       await settle();
       expect(currentToast()).toBe(t('editor.saved', undefined, 'es'));
-      expect(haptics.played).toEqual(['impact:soft']);
+      expect(haptics.played).toEqual([FEEL.saved[os]]);
     });
   }
   it('says nothing, and saves nothing, while the form has an error', async () => {
@@ -1209,7 +1218,7 @@ describe("Today's check", () => {
       render(Today, os, 'en');
       press('Tea: mark as done');
       expect(stateOf()).toBe('done');
-      expect(haptics.played).toEqual(['impact:light']);
+      expect(haptics.played).toEqual([FEEL.done[os]]);
       expect(sequence).toHaveBeenCalledTimes(1);
     });
   }
@@ -1218,7 +1227,7 @@ describe("Today's check", () => {
     render(Today, 'ios', 'en');
     longPress('Tea: mark as done');
     expect(stateOf()).toBe('min');
-    expect(haptics.played).toEqual(['impact:light']);
+    expect(haptics.played).toEqual([FEEL.done.ios]);
     expect(sequence).toHaveBeenCalledTimes(1);
   });
   it("takes taps over 48 points and still takes the circle's 40 in the row (TR-130)", () => {
@@ -1494,7 +1503,7 @@ describe("Month's day sheet", () => {
     render(sheet(), 'android', 'en');
     press(t('today.confirm', undefined, 'en'));
     expect(stored()).toMatchObject({ state: 'min' });
-    expect(haptics.played).toEqual(['selection']);
+    expect(haptics.played).toEqual([FEEL.tick.android]);
   });
   it('saves a skipped day with no value, though the sheet still holds the minutes (TR-44)', () => {
     // A static render cannot pick the Skipped chip, so the day starts skipped with 30 minutes, as the skip sheet used
@@ -1545,7 +1554,7 @@ describe("Month's cells (TR-51, TR-155)", () => {
         states.push(logLookup(appStore.getState().logs)('walk', '2026-08-26'));
       }
       expect(states).toEqual(['done', 'min', 'skip', null]);
-      expect(haptics.played).toEqual(['selection', 'selection', 'selection', 'selection']);
+      expect(haptics.played).toEqual(Array(4).fill(FEEL.tick[os]));
     });
   }
 });

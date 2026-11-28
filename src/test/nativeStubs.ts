@@ -134,8 +134,15 @@ class AnimatedValue {
   }
 }
 
-/** `Platform.OS` is mutable so one test file can render the same screen as iOS and as Android. */
-export const platform = { OS: 'ios' as string, select: <T,>(o: Record<string, T>): T | undefined => o[platform.OS] ?? o.default };
+/**
+ * `Platform.OS` is mutable so one test file can render the same screen as iOS and as Android. `Platform.Version` is
+ * Android 15's API level on Android and a version string on iOS, as React Native gives them.
+ */
+export const platform = {
+  OS: 'ios' as string,
+  get Version(): number | string { return platform.OS === 'android' ? 35 : '26.0'; },
+  select: <T,>(o: Record<string, T>): T | undefined => o[platform.OS] ?? o.default,
+};
 
 /**
  * Every Pressable of the last renders, by its label (or its text), with its hint, its handlers, its style (unpressed,
