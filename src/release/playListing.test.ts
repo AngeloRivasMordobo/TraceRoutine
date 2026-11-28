@@ -126,6 +126,17 @@ describe('Google Play: what goes in with 1.0.1 (store/google-play/LISTING.md)', 
     }
   });
 
+  it("fixes nothing Play's 1.0.0 did not do: it never vibrated, so the vibration of 1.0.1 is no fix (TR-40)", () => {
+    // Play's only build, 1.0.0 (versionCode 2), had no haptics: expo-haptics comes with 1.0.1 (the Play record, §2).
+    // Vibrating with Android's touch feedback off happened only in unreleased code, which TR-40 then fixed.
+    expect(read('store/google-play/GOOGLE-PLAY-CONSOLE.md'), 'the Play record says 1.0.1 brings the vibration').toContain('TR-40 añade `expo-haptics`');
+    for (const [lang, fixes, vibration] of [['es-419', 'Arreglos:', /vibra|háptic|táctil/i], ['en-US', 'Fixes:', /vibrat|haptic/i]] as const) {
+      const text = blockUnder('Para la 1.0.1', `Notas de la versión 1.0.1 · ${lang}`);
+      expect(text, `${lang}: what 1.0.1 fixes comes after "${fixes}"`).toContain(fixes);
+      expect(text.slice(text.indexOf(fixes)), `${lang}: the users of Play's 1.0.0 never had a vibration to fix`).not.toMatch(vibration);
+    }
+  });
+
   it("keeps each draft within Play's limits, with the numbers the code uses, the non-medical line and no jargon", () => {
     for (const draft of DRAFTS) {
       const short = blockUnder(draft.heading, 'Descripción breve');

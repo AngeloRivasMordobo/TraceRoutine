@@ -164,13 +164,13 @@ Nada de esto está en Play Console: se introduce con el AAB 1.0.1, cuando pase l
 ### Notas de la versión 1.0.1 · es-419 (máx. 500)
 
 ```text
-Novedades: mantén presionado un día en Mes para agregarle una nota, reordena los pasos de un ciclo arrastrándolos, el valor de la última vez a un toque y el promedio del mes en Estadísticas. Si a la hora del resumen solo toca una actividad, llega su aviso con Hecha y Mínima. Arreglos: Hecha y Mínima registran con la app cerrada, tocar un día en Mes cambia ese día, las metas semanales cuentan bien al empezar el mes, la vibración sigue el ajuste de Android y se quitan permisos sin uso.
+Novedades: mantén presionado un día en Mes para agregarle una nota, reordena los pasos de un ciclo arrastrándolos, el valor de la última vez a un toque y el promedio del mes en Estadísticas. Si a la hora del resumen solo toca una actividad, llega su aviso con Hecha y Mínima. Arreglos: Hecha y Mínima registran con la app cerrada, tocar un día en Mes cambia ese día, las metas semanales cuentan bien al empezar el mes y se quitan permisos sin uso.
 ```
 
 ### Notas de la versión 1.0.1 · en-US (máx. 500)
 
 ```text
-New: hold a day in Month to add a note, reorder a cycle's steps by dragging them, your last value one tap away, and the month's average in Stats. On a day only one activity is due by the summary time, its own reminder comes, with Done and Minimum. Fixes: Done and Minimum log the day with the app closed, tapping a day in Month changes that day, weekly goals count right at the start of a month, haptics follow Android's setting, and the app no longer declares permissions it never used.
+New: hold a day in Month to add a note, reorder a cycle's steps by dragging them, your last value one tap away, and the month's average in Stats. On a day only one activity is due by the summary time, its own reminder comes, with Done and Minimum. Fixes: Done and Minimum log the day with the app closed, tapping a day in Month changes that day, weekly goals count right at the start of a month, and the app no longer declares permissions it never used.
 ```
 
 ## Borrador es-419 · ficha sin jerga · por introducir
