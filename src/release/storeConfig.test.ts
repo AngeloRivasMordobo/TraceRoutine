@@ -3,9 +3,9 @@
  * prompt, Spanish and English listed on the App Store, EAS builds on the SDK 57 image and an
  * EAS Submit profile for App Store Connect. Android's live configuration must not move.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import appJson from '../../app.json';
@@ -99,6 +99,118 @@ describe('Reminder buttons with the app closed (TR-151)', () => {
     expect((JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { main?: string }).main).toBe('index.ts');
     const imports = [...readFileSync(join(root, 'index.ts'), 'utf8').matchAll(/^import '([^']+)';$/gm)].map((m) => m[1]);
     expect(imports).toEqual(['./src/reminders/backgroundTask', './src/reminders/service', 'expo-router/entry']);
+  });
+});
+
+describe('Android permissions (TR-162)', () => {
+  type Manifest = { manifest: { $?: Record<string, string>; 'uses-permission'?: { $: Record<string, string> }[] } };
+  type AndroidPrebuild = { exp: { _internal?: { autolinkedModules?: string[] }; android?: { permissions?: string[] } } };
+  const { getPrebuildConfigAsync } = require('@expo/prebuild-config') as { getPrebuildConfigAsync: (projectRoot: string, options: Record<string, unknown>) => Promise<AndroidPrebuild> };
+  const { BaseMods, compileModsAsync } = require('expo/config-plugins') as {
+    BaseMods: { getAndroidModFileProviders: () => { manifest: { read: (path: string, config: object) => Promise<Manifest> } } };
+    compileModsAsync: (config: object, options: Record<string, unknown>) => Promise<{ _internal?: { modResults?: { android?: { manifest?: Manifest } } } }>;
+  };
+  const TEMPLATE = "Expo's template";
+  /**
+   * Every permission the Android build can declare: who declares it (Expo's template, which prebuild starts the
+   * manifest from, or a shipped module's own manifest, "(debug)" for one only a development build merges), and what in
+   * the app needs it. Build 1.0.0 declared every one. One nothing in the app uses is blocked: app.json's
+   * android.blockedPermissions takes it out of the final manifest, whoever declares it.
+   */
+  const PERMISSIONS: Record<string, { by: string[]; needs?: string; unused?: string }> = {
+    'android.permission.POST_NOTIFICATIONS': { by: ['expo-notifications'], needs: 'the reminders: Android 13 and later ask for it before the first one' },
+    'android.permission.RECEIVE_BOOT_COMPLETED': { by: ['expo-notifications'], needs: "the reminders after a restart: expo-notifications plans them again, and the reminder task's receiver (expo-task-manager) listens for it too" },
+    'android.permission.VIBRATE': { by: [TEMPLATE, 'expo-haptics'], needs: 'the light tap of done and the minimum (expo-haptics, TR-40)' },
+    'android.permission.INTERNET': { by: [TEMPLATE, '@sentry/react-native', 'expo-file-system'], needs: 'a development build loading its JavaScript, and PostHog and Sentry once a build carries their keys (TR-104)' },
+    'android.permission.ACCESS_NETWORK_STATE': { by: ['@sentry/react-native'], needs: 'Sentry, which waits for a connection to send a crash report' },
+    'android.permission.READ_EXTERNAL_STORAGE': { by: [TEMPLATE, 'expo-file-system'], unused: "a backup or a CSV is written in the app's cache and handed to the share sheet, and an import reads the copy the file picker leaves in the cache" },
+    'android.permission.WRITE_EXTERNAL_STORAGE': { by: [TEMPLATE, 'expo-file-system'], unused: 'the same: nothing is written outside the app' },
+    'android.permission.SYSTEM_ALERT_WINDOW': { by: [TEMPLATE, 'react-native (debug)'], unused: "nothing draws over other apps; in a development build only React Native's performance monitor would" },
+  };
+  const BLOCKED = Object.keys(PERMISSIONS).filter((p) => PERMISSIONS[p].unused).sort();
+  const RECORD = 'store/google-play/GOOGLE-PLAY-CONSOLE.md §2 says what the build declares: update it with this table';
+
+  let prebuild: Promise<AndroidPrebuild> | undefined;
+  /** The config `expo prebuild --platform android` works from, read once. */
+  const androidPrebuild = () => (prebuild ??= getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package }));
+  /** The `uses-permission` names a manifest declares. */
+  const usesPermissions = (xml: string) => [...xml.matchAll(/<uses-permission\b[^>]*\bandroid:name="([^"]+)"/g)].map((m) => m[1]);
+  const packageDir = (name: string) => {
+    try {
+      return dirname(require.resolve(`${name}/package.json`));
+    } catch {
+      return join(root, 'node_modules', name); // a package whose exports leave out package.json
+    }
+  };
+  /** The manifest of each module an Android build ships: Expo's, as autolinked for Android, the libraries in dependencies, and React Native's own. */
+  async function moduleManifests(): Promise<{ by: string; xml: string }[]> {
+    const deps = Object.keys((JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies);
+    const names = [...new Set([...((await androidPrebuild()).exp._internal?.autolinkedModules ?? []), ...deps])].sort();
+    return names.flatMap((name) => {
+      const src = name === 'react-native' ? join(packageDir(name), 'ReactAndroid', 'src') : join(packageDir(name), 'android', 'src');
+      return (['main', 'debug'] as const)
+        .map((variant) => ({ by: variant === 'main' ? name : `${name} (debug)`, file: join(src, variant, 'AndroidManifest.xml') }))
+        .filter(({ file }) => existsSync(file))
+        .map(({ by, file }) => ({ by, xml: readFileSync(file, 'utf8') }));
+    });
+  }
+  /** Each permission declared, with who declares it. */
+  async function declared(): Promise<Record<string, string[]>> {
+    // Read where there is no Android project, so the provider gives the template prebuild writes the manifest from.
+    const template = await BaseMods.getAndroidModFileProviders().manifest.read(join(root, '.no-android-project', 'AndroidManifest.xml'), { android: { package: appJson.expo.android.package }, modRequest: { introspect: true } });
+    const out: Record<string, string[]> = {};
+    const add = (permission: string, by: string) => (out[permission] = [...new Set([...(out[permission] ?? []), by])].sort());
+    for (const entry of template.manifest['uses-permission'] ?? []) add(entry.$['android:name'], TEMPLATE);
+    for (const { by, xml } of await moduleManifests()) for (const permission of usesPermissions(xml)) add(permission, by);
+    return out;
+  }
+
+  it('blocks storage and drawing over other apps, which nothing in the app uses, and nothing else', () => {
+    // Build 1.0.0's Google Play page listed them: "read the contents of your USB storage", "modify or delete the contents of
+    // your USB storage" and "draw over other apps" (store/google-play/LISTING.md).
+    expect(appJson.expo.android.blockedPermissions).toEqual(['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE', 'android.permission.SYSTEM_ALERT_WINDOW']);
+    expect([...appJson.expo.android.blockedPermissions].sort()).toEqual(BLOCKED);
+    for (const [permission, { needs, unused }] of Object.entries(PERMISSIONS)) expect(!!needs !== !!unused, `${permission}: what needs it, or why nothing does`).toBe(true);
+  });
+
+  it("knows every permission Expo's template or a shipped module declares, and who declares it", async () => {
+    const table = Object.fromEntries(Object.entries(PERMISSIONS).map(([permission, { by }]) => [permission, [...by].sort()]));
+    expect(await declared(), `a module declares a new permission, or no longer one: say what needs it or block it. ${RECORD}`).toEqual(table);
+  });
+
+  it('never blocks one the reminders, their task after a restart, the haptics or the network need', async () => {
+    const manifests = await moduleManifests();
+    for (const name of ['expo-notifications', 'expo-task-manager', 'expo-haptics', '@sentry/react-native']) {
+      const theirs = manifests.filter((m) => m.by === name).flatMap((m) => usesPermissions(m.xml));
+      expect(theirs.filter((p) => BLOCKED.includes(p)), name).toEqual([]);
+    }
+    // A receiver that listens for the phone's restart needs RECEIVE_BOOT_COMPLETED, which expo-notifications declares:
+    // its own (the reminders planned again) and the reminder task's (expo-task-manager, TR-151).
+    expect(manifests.filter((m) => m.xml.includes('android.intent.action.BOOT_COMPLETED')).map((m) => m.by)).toEqual(['expo-notifications', 'expo-task-manager']);
+    expect(BLOCKED).not.toContain('android.permission.RECEIVE_BOOT_COMPLETED');
+  });
+
+  it("needs no storage permission for a backup: it stays in the app's own storage", () => {
+    // The only code that touches a file (TR-65, TR-66): a backup or a CSV is written in the app's cache and handed to
+    // the share sheet, and an import reads the copy the system's file picker leaves in the cache.
+    const code = ['app', 'src'].flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[]).map((rel) => join(dir, rel)).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)),
+    );
+    expect(code.filter((file) => /from 'expo-(?:file-system|document-picker|sharing)'/.test(readFileSync(join(root, file), 'utf8')))).toEqual([join('src', 'data', 'files.ts')]);
+    const files = readFileSync(join(root, 'src/data/files.ts'), 'utf8');
+    expect(files.match(/\bPaths\.\w+/g)).toEqual(['Paths.cache']);
+    expect(files).toContain('copyToCacheDirectory: true');
+  });
+
+  it('marks them removed in the manifest prebuild writes, whoever declares them, and keeps the rest of the template', async () => {
+    const { exp } = await androidPrebuild();
+    // expo-file-system's plugin asks for both storage permissions too; the blocked list takes them out of its request.
+    expect((exp.android?.permissions ?? []).filter((p) => BLOCKED.includes(p))).toEqual([]);
+    const manifest = (await compileModsAsync(exp, { projectRoot: root, platforms: ['android'], introspect: true, assertMissingModProviders: false }))._internal?.modResults?.android?.manifest;
+    const entries = manifest?.manifest['uses-permission'] ?? [];
+    expect(entries.filter((e) => e.$['tools:node'] === 'remove').map((e) => e.$['android:name']).sort()).toEqual(BLOCKED);
+    expect(entries.filter((e) => !e.$['tools:node']).map((e) => e.$['android:name']).sort()).toEqual(['android.permission.INTERNET', 'android.permission.VIBRATE']);
+    expect(manifest?.manifest.$?.['xmlns:tools']).toBe('http://schemas.android.com/tools');
   });
 });
 
