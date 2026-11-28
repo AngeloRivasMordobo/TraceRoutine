@@ -459,6 +459,12 @@
     "treatment": "Tratamiento cada 2 días",
     "read": "Leer 3 veces por semana",
     "practice": "Practicar lunes, miércoles y viernes",
+    "names": {
+      "train": "Entrenar",
+      "treatment": "Tratamiento",
+      "read": "Leer",
+      "practice": "Practicar"
+    },
     "other": "Otra cosa",
     "skip": "Ahora no"
   },

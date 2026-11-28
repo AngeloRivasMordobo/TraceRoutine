@@ -19,13 +19,18 @@ const SUGGESTIONS: Suggestion[] = [
   { key: 'practice', icon: 'guitar', color: 'sky', preset: 'mwf' },
 ];
 
-/** Guided first activity (TR-71): one tap prefills the editor with a real, non-daily frequency. */
+/**
+ * Guided first activity (TR-71): one tap prefills the editor with a real, non-daily frequency. A suggestion says the
+ * activity and its frequency ("Entrenar día por medio"); the editor's name is the activity alone, which has its own
+ * text in each language (`firstActivity.names`). Cut from the suggestion at its frequency words, "Entrenar día por
+ * medio" came whole into the name, since no word of "día por medio" was one to cut at.
+ */
 export default function FirstActivityScreen() {
   const th = useTheme();
   const router = useRouter();
   useAppStore((s) => s.lang);
   const open = (s?: Suggestion) => {
-    const name = s ? t(`firstActivity.${s.key}`).split(/ (every|cada|3 |tres |lunes|Monday)/)[0] : '';
+    const name = s ? t(`firstActivity.names.${s.key}`) : '';
     router.replace({ pathname: '/editor', params: { first: '1', ...(s ? { preset: s.preset, icon: s.icon, color: s.color, name, end: s.key === 'treatment' ? '21d' : '' } : {}) } });
   };
   return (

@@ -842,6 +842,34 @@ describe('A link that comes while the editor is open (TR-144)', () => {
   });
 });
 
+describe('The first activity (TR-71)', () => {
+  // A suggestion says the activity and its frequency, and the editor opens named after the activity alone. The name was
+  // cut from the suggestion at its frequency words ("every", "cada", "3 ", "lunes"…): "Entrenar día por medio" has none
+  // of them, so in Spanish the editor opened named "Entrenar día por medio".
+  /** Each suggestion, as the screen shows it in each language, and the name it means. */
+  const SUGGESTIONS: Record<Lang, Record<string, string>> = {
+    en: { 'Train every other day': 'Train', 'Treatment every 2 days': 'Treatment', 'Read 3 times a week': 'Read', 'Practice Monday, Wednesday and Friday': 'Practice' },
+    es: { 'Entrenar día por medio': 'Entrenar', 'Tratamiento cada 2 días': 'Tratamiento', 'Leer 3 veces por semana': 'Leer', 'Practicar lunes, miércoles y viernes': 'Practicar' },
+  };
+  for (const lang of LANGS) {
+    it(`opens the editor named after the activity each suggestion means, without its frequency (${lang})`, () => {
+      render(FirstActivity, 'ios', lang);
+      const [other, notNow] = [t('firstActivity.other', undefined, lang), t('firstActivity.skip', undefined, lang)];
+      const suggestions = pressables.map((p) => p.label).filter((label) => label !== other && label !== notNow);
+      expect(suggestions, 'every suggestion the screen offers, in its order').toEqual(Object.keys(SUGGESTIONS[lang]));
+      const named = suggestions.map((label) => {
+        press(label);
+        const editor = route.replaced.at(-1) as { pathname: string; params: Record<string, string> };
+        expect(editor.pathname, label).toBe('/editor');
+        return editor.params.name;
+      });
+      expect(named).toEqual(Object.values(SUGGESTIONS[lang]));
+      press(other); // an editor with no name
+      expect(route.replaced.at(-1)).toEqual({ pathname: '/editor', params: { first: '1' } });
+    });
+  }
+});
+
 describe("The editor's back arrow (TR-159)", () => {
   // The first activity's editor has nothing under it: first-activity replaces itself with it. With changes, Android's
   // back asks and Discard goes back to the first-activity screen; the arrow (Cancel to a screen reader) landed on Today,
