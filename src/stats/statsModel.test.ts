@@ -364,4 +364,23 @@ describe("the month's average value of minutes or an amount (TR-44)", () => {
     // A check that once logged an amount (an edit, or a backup) shows none.
     expect(averages([{ ...read, record: 'check' }], [log('2026-08-03', 'done', 10)]).read).toBeNull();
   });
+  it('averages the sessions a number of times a week counts: the whole weeks of the month (TR-157)', () => {
+    // Swum three times a week, in minutes, from Monday 28 September 2026, seen on 10 November. October starts on a
+    // Thursday, so its weeks run from Monday 28 September to Sunday 1 November, and November's from Monday 2 to Sunday 29.
+    const swim: Activity = { ...daily('swim', 0), start: '2026-09-28', freq: { type: 'perWeek', times: 3 }, record: 'minutes' };
+    const list = [
+      log('2026-09-28', 'done', 30, 'swim'),
+      log('2026-09-30', 'done', 20, 'swim'),
+      log('2026-10-14', 'done', 40, 'swim'),
+      log('2026-11-01', 'done', 50, 'swim'), // October's last week
+      log('2026-11-02', 'done', 10, 'swim'),
+      log('2026-11-04', 'min', 0, 'swim'),
+    ];
+    const L = logs((id, d) => list.find((l) => l.activityId === id && l.date === d)?.state ?? null);
+    const row = (m: number) => monthStats([swim], 2026, m, '2026-11-10', L, list).rows[0];
+    // "4 sessions · avg 35 min" and "2 sessions · avg 5 min": the average of the sessions the row counts. Counting
+    // only the days of the month, October read 40 and November 20, with the 1st's 50 minutes.
+    expect(row(10)).toMatchObject({ done: 4, average: 35 });
+    expect(row(11)).toMatchObject({ done: 2, average: 5 });
+  });
 });

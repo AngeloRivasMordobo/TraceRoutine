@@ -85,7 +85,7 @@ export interface MonthRow {
    * included (TR-157).
    */
   done: number;
-  /** Minutes or an amount: the average of the values logged that month (TR-44). Null with none, and for a check. */
+  /** Minutes or an amount: the average of the values logged on the days `done` counts (TR-44). Null with none, and for a check. */
   average: number | null;
 }
 
@@ -96,7 +96,7 @@ export interface MonthRow {
  */
 export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup, logs: Iterable<Log>): { rows: MonthRow[]; overall: Consistency } {
   const { first, last } = monthRange(y, m);
-  const values = monthValues(logs, first, last, today);
+  const values = monthValues(activities, logs, first, last, today);
   const rows = activities
     .map((activity) => ({ activity, consistency: consistency(activity, first, last, today, L), done: doneDays(activity, first, last, today, L), average: averageValue(activity, values.get(activity.id)) }))
     .filter((r) => r.consistency.expected > 0 || countsInTotals(r.activity));
@@ -106,12 +106,18 @@ export function monthStats(activities: Activity[], y: number, m: number, today: 
 
 type Value = { date: DateKey; value: number };
 
-/** The values logged in [first, last] up to today, by activity: done and minimum logs that carry a number (0 is one). */
-function monthValues(logs: Iterable<Log>, first: DateKey, last: DateKey, today: DateKey): Map<string, Value[]> {
+/**
+ * The values logged up to today, by activity, on the days its row counts over [first, last] (`countedRange`, as
+ * `doneDays`: for a number of times a week, the month's whole weeks, TR-157): done and minimum logs that carry a
+ * number (0 is one).
+ */
+function monthValues(activities: readonly Activity[], logs: Iterable<Log>, first: DateKey, last: DateKey, today: DateKey): Map<string, Value[]> {
+  const ranges = new Map(activities.map((a) => [a.id, countedRange(a, first, last)]));
   const byActivity = new Map<string, Value[]>();
   for (const l of logs) {
-    if (!isHit(l.state) || typeof l.value !== 'number' || !Number.isFinite(l.value)) continue;
-    if (isBefore(l.date, first) || isBefore(last, l.date) || isBefore(today, l.date)) continue;
+    const range = ranges.get(l.activityId);
+    if (!range || !isHit(l.state) || typeof l.value !== 'number' || !Number.isFinite(l.value)) continue;
+    if (isBefore(l.date, range.from) || isBefore(range.to, l.date) || isBefore(today, l.date)) continue;
     const list = byActivity.get(l.activityId);
     if (list) list.push({ date: l.date, value: l.value });
     else byActivity.set(l.activityId, [{ date: l.date, value: l.value }]);
