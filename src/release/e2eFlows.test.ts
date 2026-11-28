@@ -1,11 +1,14 @@
 /**
  * The end-to-end flows of .maestro/ (TR-76), checked without Maestro, which only CI runs (.github/workflows/e2e.yml).
- * Each flow is read as Maestro reads it, and every text and test id it looks for has to be one the app shows, in the
- * flow's language, on both platforms. The screens are drawn here, in Node, in the states each flow reaches, and each
- * state is reached through the app's own code: the QA link through app/+native-intent.tsx and the store, a press on
- * the control the flow taps, and, where a flow goes through a sheet a static render cannot open (it opens from a
- * screen's own state), the store call that sheet makes. Layout, gestures, the keyboard and the system's own screens
- * (the link's prompt, the share sheet) are left to the runs on the emulator and the simulator.
+ * Each flow is read as Maestro reads it, and every text and test id it looks for has to be one the app shows in that
+ * flow, in the language it speaks at that step, on both platforms. The screens are drawn here, in Node, in the states
+ * each flow reaches, and each state is reached through the app's own code: the QA link through app/+native-intent.tsx
+ * and the store, a press on the control the flow taps, and, where a flow goes through a sheet a static render cannot
+ * open (it opens from a screen's own state), the store call that sheet makes, the walk naming what that sheet shows
+ * (`offscreen`). Which step of its flow shows a text is not checked here: a check or a tap at the wrong step, or a step
+ * left out, fails only when Maestro runs the flow, so each walk follows its flow's order. Layout, gestures, the keyboard
+ * and the system's own screens (the link's prompt, the share sheet) are left to the runs on the emulator and the
+ * simulator.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -18,6 +21,7 @@ import appJson from '../../app.json';
 import { PRESET_IDS, type DateKey } from '../engine';
 import type { Lang } from '../i18n';
 import { readQaSeed } from '../navigation/qaSeed';
+import { prePromptButtons } from '../reminders/prePrompt';
 import { platform } from '../test/nativeStubs';
 import type { ThemeMode } from '../ui/theme';
 
@@ -173,6 +177,13 @@ interface Reached {
   ids: Map<string, Set<string>>;
   /** Texts the flow looks for that the code gives without drawing them here: a month the arrows reach, the files shared. */
   derived: Record<Lang, Set<string>>;
+  /**
+   * What the sheets, menus and alerts the flow goes through show, where a static render cannot open them (each opens
+   * from a screen's own state): their texts, per platform and language, from the app's strings, and the test ids of
+   * the controls the flow taps there. The walk names them where the flow gets there (`offscreen`); no other flow may
+   * look for them.
+   */
+  offscreen: { shown: Shown; ids: Set<string> };
 }
 const reached = new Map<FlowKey, Reached>();
 let current: Reached;
@@ -233,6 +244,22 @@ const sheet = (id: string, date: DateKey, mode: 'skip' | 'value' | 'full') => {
   if (!activity) throw new Error(`No activity ${id}`);
   draw(() => createElement(app.LogSheet, { activity, date, mode, visible: true, onClose: () => {} }));
 };
+/**
+ * A sheet, a menu or an alert the flow goes through here that a static render cannot open: the texts it shows, in the
+ * store's language (a function of the platform where they differ), and the test ids of the controls the flow taps on
+ * it, each a `testID="…"` of the code. They count for this flow only.
+ */
+function offscreen(texts: string[] | ((os: Os) => string[]), ids: string[] = []): void {
+  const lang = app.appStore.getState().lang;
+  for (const os of PLATFORMS) for (const text of typeof texts === 'function' ? texts(os) : texts) current.offscreen.shown[os][lang].add(text);
+  for (const id of ids) current.offscreen.ids.add(id);
+}
+/**
+ * The explanation before the system's notification permission (common/reminder-prompt.yaml), an Alert the first save
+ * of an activity with a reminder shows when the system was never asked: its title and the button that asks, on each
+ * platform, as src/reminders/service.ts builds it. The flows' start allows notifications, so here nothing is asked.
+ */
+const reminderPrompt = () => offscreen((os) => [app.t('reminders.prePromptTitle'), ...prePromptButtons(os).filter((b) => b.asks).map((b) => app.t(b.label))]);
 /** A control the last render drew, by its test id: what a tap or a hold on it runs. */
 function control(id: string) {
   const props = drawn.controls.get(id);
@@ -287,6 +314,8 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
   '01-onboarding': async () => {
     await open(`traceroutine://qa/seed?today=${DAY}&lang=es&data=first-launch`);
     now('Tu rutina, a tu ritmo.', 'Cualquier actividad. Tu frecuencia real. Sin culpa.', 'No todo es diario', 'Los días malos también cuentan');
+    // "Empezar" takes the place of "Siguiente" on the last page, which the onboarding reaches by its own state.
+    offscreen([], ['onboarding-start']);
     show('FirstActivity');
     now('¿Qué quieres sostener?');
     press('first-read');
@@ -297,6 +326,7 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
     now('Nueva actividad');
     press('editor-save');
     await settle();
+    reminderPrompt();
     expect(route.replaced.at(-1), 'the first activity lands on Month (TR-37)').toBe('/(tabs)/month');
     show('Month');
     now('Leer, 3 veces por semana');
@@ -311,6 +341,7 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
       show('Editor', { name, preset });
       press('editor-save');
       await settle();
+      reminderPrompt();
       expect(route.dismissedTo.at(-1), `${preset}: Create lands on Month (TR-37)`).toBe('/(tabs)/month');
       show('Month');
       now(row);
@@ -347,6 +378,7 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
     now('Leer: mínima, toca para marcar como hecha', '1 de 3 hechas');
     // "Hice la mínima" in the row's menu (which opens from the row's own state) runs the circle's `minimum`, as its
     // screen-reader action does.
+    offscreen([], ['row-menu-minimum']);
     control('check-treatment').onAccessibilityAction?.({ nativeEvent: { actionName: 'minimum' } });
     show('Today');
     now('Tratamiento: mínima, toca para marcar como hecha', '2 de 3 hechas');
@@ -361,6 +393,9 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
     await open(SAMPLE_ES);
     show('TabBar');
     show('Today');
+    // "Omitir" in the row's menu opens the skip sheet, whose field for the words shows once "Otro" is picked: both
+    // open from their own state.
+    offscreen([], ['row-menu-skip', 'log-other-words']);
     sheet('plants', DAY, 'skip');
     now('Omitir Regar plantas hoy');
     // What the skip sheet saves with "Otro" picked and its words typed.
@@ -445,9 +480,11 @@ const WALKS: Record<FlowKey, () => Promise<void>> = {
       await open(`traceroutine://qa/seed?today=${DAY}&lang=${lang}`);
       show('TabBar');
       show('Settings');
-      // The last sheet asks for the word, which its button waits for (deleteAllConfirmWord in appStoreDeclarations.test.ts).
+      // Delete all data opens its two sheets from Settings' own state: the first asks, and the last asks for the word,
+      // which its button waits for (deleteAllConfirmWord in appStoreDeclarations.test.ts).
       expect(app.t('settings.deleteWord')).toBe(word);
       expect(app.t('settings.deleteType')).toBe(title);
+      offscreen([app.t('settings.deleteTitle'), app.t('settings.deleteType')], ['delete-continue', 'delete-word', 'delete-confirm']);
       await app.appStore.clearAll(); // what that button does once the word is typed
       show('Onboarding');
       now(tagline);
@@ -484,7 +521,7 @@ beforeAll(async () => {
   await store.bootstrapStore(false, 'android');
   applyQaSeeds(store.appStore.seedForQa); // as app/_layout.tsx does once the store has loaded
   for (const key of Object.keys(WALKS) as FlowKey[]) {
-    current = { shown: emptyShown(), ids: new Map(), derived: { es: new Set(), en: new Set() } };
+    current = { shown: emptyShown(), ids: new Map(), derived: { es: new Set(), en: new Set() }, offscreen: { shown: emptyShown(), ids: new Set() } };
     reached.set(key, current);
     await WALKS[key]();
   }
@@ -495,23 +532,10 @@ beforeAll(async () => {
 // What a flow may look for
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Every string of a dictionary that takes no parameter: what a screen shows as it is, wherever a static render cannot reach. */
-function plainStrings(lang: Lang): Set<string> {
-  const out = new Set<string>();
-  const walk = (o: unknown) => {
-    if (typeof o === 'string') {
-      if (!o.includes('{')) out.add(o);
-    } else if (Array.isArray(o)) o.forEach(walk);
-    else if (o && typeof o === 'object') Object.values(o).forEach(walk);
-  };
-  walk(JSON.parse(readFileSync(join(root, `src/i18n/${lang}.json`), 'utf8')));
-  return out;
-}
-const PLAIN: Record<Lang, Set<string>> = { es: plainStrings('es'), en: plainStrings('en') };
 /** What the system draws, not the app, and where: the prompt before a link opens the app, the permission alerts, the share sheet. */
 const SYSTEM: Record<string, Os[]> = { Open: ['ios'], Allow: ['ios', 'android'], Close: ['ios'] };
 
-/** Every literal test id in the app's code (`testID="…"`): the controls of sheets and steps a static render cannot open. */
+/** Every literal test id in the app's code (`testID="…"`): what a walk may name for a sheet a static render cannot open. */
 const CODE_IDS = new Set(
   ['app', 'src'].flatMap((dir) =>
     (readdirSync(join(root, dir), { recursive: true }) as string[])
@@ -643,8 +667,8 @@ function textProblem(raw: string, ctx: Context): string | null {
   if (r.derived[ctx.lang].has(raw)) return null;
   if (unescaped(raw)) return `"${raw}" has an unescaped regex character: Maestro reads a text as a regular expression`;
   const text = unescape(raw);
-  const missing = ctx.oses.filter((os) => !(r.shown[os][ctx.lang].has(text) || PLAIN[ctx.lang].has(text) || SYSTEM[text]?.includes(os)));
-  return missing.length ? `"${text}" is not shown in ${ctx.lang} on ${missing.join(' and ')}` : null;
+  const missing = ctx.oses.filter((os) => !(r.shown[os][ctx.lang].has(text) || r.offscreen.shown[os][ctx.lang].has(text) || SYSTEM[text]?.includes(os)));
+  return missing.length ? `"${text}" is not shown in ${ctx.lang} on ${missing.join(' and ')} in this flow: draw it in its walk, or, for a sheet a static render cannot open, name it there with offscreen()` : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -697,7 +721,7 @@ describe('the end-to-end flows (TR-76)', () => {
       }
     }
   });
-  it('use only texts the app shows there, in the language it speaks at that step, on both platforms', () => {
+  it('use only texts the app shows in that flow, in the language it speaks at that step, on both platforms', () => {
     const problems: string[] = [];
     for (const key of flows.keys()) {
       const found = lookFor(key as FlowKey);
@@ -709,13 +733,14 @@ describe('the end-to-end flows (TR-76)', () => {
     }
     expect(problems).toEqual([]);
   });
-  it('use only test ids the app gives its controls, in the states the flows look for', () => {
+  it('use only test ids the app gives the controls of that flow, in the states the flows look for', () => {
     const problems: string[] = [];
     for (const key of flows.keys()) {
       const r = reached.get(key as FlowKey)!;
       for (const { id, ctx, state } of lookFor(key as FlowKey).ids) {
         const states = r.ids.get(id);
         if (!states && !CODE_IDS.has(id)) problems.push(`${ctx.where}: no control has the test id "${id}"`);
+        else if (!states && !r.offscreen.ids.has(id)) problems.push(`${ctx.where}: "${id}" is not drawn in this flow: draw it in its walk, or, on a sheet a static render cannot open, name it there with offscreen()`);
         else if (state && states && !states.has(state)) problems.push(`${ctx.where}: "${id}" is never drawn ${state} there`);
         else if (state && !states) {
           // A control of a sheet a static render cannot open: its state is the code's to say.
@@ -723,6 +748,26 @@ describe('the end-to-end flows (TR-76)', () => {
           const element = new RegExp(`<\\w+[^>]*testID="${id}"[^>]*>`).exec(source)?.[0] ?? '';
           const prop = state === 'selected' || state === 'unselected' ? 'on=' : 'disabled=';
           if (!element.includes(prop)) problems.push(`${ctx.where}: "${id}" has no ${prop} to be ${state} in the code`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+  it('name off screen only what the flow looks for and its walk cannot draw', () => {
+    const problems: string[] = [];
+    for (const key of flows.keys()) {
+      const r = reached.get(key as FlowKey)!;
+      const found = lookFor(key as FlowKey);
+      for (const id of r.offscreen.ids) {
+        if (!found.ids.some((x) => x.id === id)) problems.push(`${key}: its walk names "${id}" off screen, which the flow never looks for`);
+        if (r.ids.has(id)) problems.push(`${key}: its walk names "${id}" off screen, but draws it`);
+      }
+      for (const os of PLATFORMS) {
+        for (const lang of ['es', 'en'] as const) {
+          for (const text of r.offscreen.shown[os][lang]) {
+            if (!found.texts.some((x) => x.ctx.lang === lang && x.ctx.oses.includes(os) && unescape(x.text) === text)) problems.push(`${key}: its walk names "${text}" off screen on ${os}, which the flow never looks for there`);
+            if (r.shown[os][lang].has(text)) problems.push(`${key}: its walk names "${text}" off screen on ${os}, but draws it`);
+          }
         }
       }
     }

@@ -64,7 +64,10 @@ Maestro's latest release; set `MAESTRO_VERSION` in its `env` to pin one.
 The flows find the app's controls by their test ids (`testID`, which changes nothing on screen) and check what it
 says with its words in the flow's language, a regex character escaped (`'¿Borrar todos los datos\?'`): Maestro reads
 a text as a regular expression. `src/release/e2eFlows.test.ts` reads every flow as Maestro does and fails when a text
-or an id is not one the app shows at that step, drawing the screens in the state each flow reaches. When a flow
-reaches a new state, add it to that flow's walk there. Type one ASCII word at a time: Android's text input takes
+or an id is not one the app shows in that flow, in the language the flow speaks at that step, drawing the screens in
+the states each flow reaches. A sheet or an alert it cannot draw counts only in the flow whose walk names it
+(`offscreen()`). It does not check the order of the steps: a check or a tap at the wrong step, or a step left out,
+passes there and fails only when Maestro runs the flow, so keep each walk in its flow's order. When a flow reaches a
+new state, add it to that flow's walk there. Type one ASCII word at a time: Android's text input takes
 nothing else, and a space or Return after a word lets the device keyboard's autocorrect change it, so a name that
 is followed by Return is an English word (Yoga, Piano…).
