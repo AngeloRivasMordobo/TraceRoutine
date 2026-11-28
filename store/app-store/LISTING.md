@@ -8,13 +8,14 @@ Everything App Store Connect asks for the first iOS release, ready to paste. Eac
 - **Every claim is checked against the code**: each feature line and each number of the Promotional text, the Description and the review Notes is derived from the build in `src/release/appStoreDeclarations.test.ts` (`STATEMENTS`, with the declarations of `app-store-declarations.json`), and a number in an entered text that no declaration explains fails the test. [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Qué dice la ficha" maps each line to its code and to the fields to change.
 - **What is actually entered**: [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) records what was entered in App Store Connect, field by field, with dates, builds and where it differs from the blocks below. Each `## <locale>` heading says "entered AAAA-MM-DD" or "draft, not entered"; a draft never counts as entered (`localizations` in `app-store-declarations.json`).
 - **Languages**: **English (U.S.) is the primary language and the only localization entered** (2026-10-21). `eas submit` created the record in English (U.S.), and Angelo keeps the three apps English-only on the App Store. The es-MX and es-ES sections below are **drafts, not entered**, kept ready and still checked by the tests. The app binary is bilingual (English and Spanish, `CFBundleLocalizations`), so the App Store page lists both languages whatever the listing localizations are. The app has one Spanish (`src/i18n/es.json`), so in-app labels quoted in the drafts are the same in both Spanish listings; the es-ES copy only changes the prose around them.
-- **Known issues in build 1.0.0 (1)**, deferred to 1.0.1 (the owner did not ask for a fix before submitting): in Month, tapping a day marks the next day, so "Tap a past cell to edit the past" (Description) and "tap a past cell to change it" (Notes, step 3) only hold once that is fixed. Today does not put pending activities first ("Pending first." in the Description), and two lines of the Notes step 3 say something other than what Stats does ("patterns appear after 14 scheduled days", and "the 12-week trend after two weeks of logs", which build 1.0.0 (1) showed with no logs at all). These are in [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Fallos conocidos" and in `KNOWN_ISSUES` of `src/release/appStoreDeclarations.test.ts`; the lines stay as entered until the next version. Already fixed in the code for 1.0.1, and moved to the record's history: the Cycle steps in Spanish (fallo 2), the editor's month preview (fallo 3), weekly goals, which lost the sessions of a week that started in the month before, so "Stats shows the month's consistency and each activity's" (Description) did not hold for them (fallo 4, TR-157), and the trend (fallo 7): it waits for two weeks of logs (TR-57), and Stats counts its week of logs in calendar days from the first log (TR-117), so an activity done on Monday, Wednesday and Friday gets its numbers on the first Sunday and the trend after two weeks too. Also fixed in the code for 1.0.1, but still listed until an iPhone confirms it: Done and Minimum tapped on a notification with the app not running were lost, so "mark it done or minimum without opening the app" (Description) only held with the app open or in the background (fallo 8, TR-151).
+- **Known issues in build 1.0.0 (1)**, deferred to 1.0.1 (the owner did not ask for a fix before submitting). These are in [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Fallos conocidos" and in `KNOWN_ISSUES` of `src/release/appStoreDeclarations.test.ts`; the lines entered for 1.0.0 stay as they are until the next version. Two are still listed, fixed in the code for 1.0.1 but only a device can confirm it: in Month, tapping a day marked the next day, so "Tap a past cell to edit the past" (Description) and "tap a past cell to change it" (Notes, step 3) hold once a phone confirms TR-51 (fallo 1); and Done and Minimum tapped on a notification with the app not running were lost, so "mark it done or minimum without opening the app" (Description) only held with the app open or in the background (fallo 8, TR-151). Fixed by the 1.0.1 texts below, which differ from what is entered for 1.0.0, and moved to the record's history: Today does not put pending activities first, and the 1.0.1 Description no longer says "Pending first." (fallo 5); the 1.0.0 Notes said "patterns appear after 14 scheduled days" (step 3), and the 1.0.1 ones say when Stats names a weekday, as `weekdayPattern` decides it (fallo 6). Fixed in the code for 1.0.1, and moved to the record's history: the Cycle steps in Spanish (fallo 2), the editor's month preview (fallo 3), weekly goals, which lost the sessions of a week that started in the month before, so "Stats shows the month's consistency and each activity's" (Description) did not hold for them (fallo 4, TR-157), and the trend (fallo 7): it waits for two weeks of logs (TR-57), and Stats counts its week of logs in calendar days from the first log (TR-117), so an activity done on Monday, Wednesday and Friday gets its numbers on the first Sunday and the trend after two weeks too.
+- **LISTING.md holds the texts of the next version (1.0.1)**: where a block differs from what is entered for 1.0.0 (the en-US Description and the review Notes), the section says so, and [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) quotes what was entered (§8.1 and §9).
 
 ---
 
 ## en-US · English (U.S.), primary language · entered 2026-10-21
 
-Entered in App Store Connect on 2026-10-21 (build 1.0.0 (1)), every block exactly as below: Name and Subtitle in App Information, Promotional text, Description and Keywords on the 1.0.0 version page. The captions are not an App Store Connect field. What's New does not exist for 1.0.0.
+Entered in App Store Connect on 2026-10-21 (build 1.0.0 (1)): Name and Subtitle in App Information, Promotional text, Description and Keywords on the 1.0.0 version page, every block exactly as below except the Description. Its block is the text for 1.0.1, to paste on the 1.0.1 version page: the one entered for 1.0.0 also opens TODAY AT A GLANCE with "Pending first." ("• Pending first. Tap the circle to complete, long-press for the minimum, or swipe left to skip."), which Today does not do (fallo 5, in the record's history). The captions are not an App Store Connect field. What's New does not exist for 1.0.0; its block is for 1.0.1.
 
 ### Name (max 30)
 
@@ -51,7 +52,7 @@ BAD DAYS COUNT TOO
 Every activity can have a minimum version: run 5 km on a normal day, walk 10 minutes on a bad one. The minimum counts as done and never breaks your consistency. Can't do it today? Skip it, with an optional reason.
 
 TODAY AT A GLANCE
-• Pending first. Tap the circle to complete, long-press for the minimum, or swipe left to skip.
+• Tap the circle to complete, long-press for the minimum, or swipe left to skip.
 • Just a check, or log minutes or an amount: pages, km, reps.
 • Nothing due today? Free day. We don't invent tasks.
 
@@ -89,11 +90,20 @@ routine,tracker,reminder,consistency,goals,daily,planner,schedule,workout,gym,ch
 ### What's New (max 4000)
 
 ```text
-Thanks for using TraceRoutine. This version fixes:
+Thanks for using TraceRoutine. New in this version:
+• Hold a day in Month to add a short note to it.
+• Reorder a cycle's steps: hold one and drag it to its new place.
+• When you log minutes or an amount, the value of the last time is one tap away.
+• Stats shows the month's average for the activities you log in minutes or an amount.
+• On a day only one activity is due by the morning summary's time, its own reminder comes at that time instead, with Done and Minimum.
+
+It also fixes:
 • The month preview in the editor now takes your logs into account, so an activity that counts from the last time shows the same days there as in Month.
 • Choosing Cycle in the editor now starts with step names in the app's language.
 • The 12-week trend in Stats now waits for your logs, and no longer draws the weeks before your activities started.
+• Stats now shows your numbers a week after your first log, even if you don't log every day.
 • Activities done a number of times a week no longer lose the sessions of a week that started the month before: each week now counts whole, in the month that holds most of its days.
+• Importing a backup now keeps at most 5 activities active: the rest come in archived, with their history, and the app says so.
 • Done and Minimum on an activity's notification now log the day even when the app is closed.
 
 Something not working as you expect? Write to support@mordobo.com.
@@ -153,7 +163,7 @@ LOS DÍAS MALOS TAMBIÉN CUENTAN
 Cada actividad puede tener una versión mínima: correr 5 km un día normal, caminar 10 minutos un día malo. La mínima cuenta como cumplida y no rompe tu constancia. Si hoy no puedes, omítela con un motivo opcional.
 
 HOY, EN UN VISTAZO
-• Primero lo pendiente. Toca el círculo para completar, mantén presionado para la mínima o desliza para omitir.
+• Toca el círculo para completar, mantén presionado para la mínima o desliza para omitir.
 • Solo marca, o anota minutos o una cantidad: páginas, km, repeticiones.
 • ¿Hoy no toca nada? Día libre. No te inventamos tareas.
 
@@ -191,11 +201,20 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 ### What's New (max 4000)
 
 ```text
-Gracias por usar TraceRoutine. Esta versión corrige:
+Gracias por usar TraceRoutine. Novedades de esta versión:
+• Mantén presionado un día en Mes para agregarle una nota breve.
+• Reordena los pasos de un ciclo: mantén presionado uno y arrástralo a su nuevo lugar.
+• Al anotar minutos o una cantidad, el valor de la última vez está a un toque.
+• Estadísticas muestra el promedio del mes de las actividades que registras en minutos o en una cantidad.
+• El día que a la hora del resumen matinal solo toca una actividad, llega a esa hora su propio aviso, con Hecha y Mínima.
+
+Además corrige:
 • La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 • Al elegir Ciclo en el editor, los pasos ya salen en el idioma de la app: empuje, jalón, pierna y descanso.
 • La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
+• Estadísticas ahora muestra tus números una semana después de tu primer registro, aunque no registres todos los días.
 • Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días.
+• Al importar un respaldo, ahora quedan como mucho 5 actividades activas: las demás llegan archivadas, con su historial, y la app lo dice.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -255,7 +274,7 @@ LOS DÍAS MALOS TAMBIÉN CUENTAN
 Cada actividad puede tener una versión mínima: correr 5 km un día normal, caminar 10 minutos un día malo. La mínima cuenta como cumplida y no rompe tu constancia. Si hoy no puedes, omítela con un motivo opcional.
 
 HOY, DE UN VISTAZO
-• Primero lo pendiente. Toca el círculo para completar, mantenlo pulsado para la mínima o desliza para omitir.
+• Toca el círculo para completar, mantenlo pulsado para la mínima o desliza para omitir.
 • Solo marcar, o apuntar minutos o una cantidad: páginas, km, repeticiones.
 • ¿Hoy no toca nada? Día libre. No te inventamos tareas.
 
@@ -293,11 +312,20 @@ rutina,constancia,recordatorio,seguimiento,tracker,metas,objetivos,diario,entren
 ### What's New (max 4000)
 
 ```text
-Gracias por usar TraceRoutine. Esta versión corrige:
+Gracias por usar TraceRoutine. Novedades de esta versión:
+• Mantén pulsado un día en Mes para añadirle una nota breve.
+• Reordena los pasos de un ciclo: mantén pulsado uno y arrástralo a su nuevo sitio.
+• Al apuntar minutos o una cantidad, el valor de la última vez está a un toque.
+• Estadísticas muestra el promedio del mes de las actividades que registras en minutos o en una cantidad.
+• El día que a la hora del resumen matinal solo toca una actividad, llega a esa hora su propio aviso, con Hecha y Mínima.
+
+Además corrige:
 • La vista previa del mes en el editor ahora tiene en cuenta tus registros: una actividad que cuenta desde la última vez muestra ahí los mismos días que en Mes.
 • Al elegir Ciclo en el editor, los pasos ya salen en el idioma de la app: empuje, jalón, pierna y descanso.
 • La tendencia de 12 semanas de Estadísticas ahora espera a tus registros, y ya no dibuja las semanas de antes de que empezaran tus actividades.
+• Estadísticas ahora muestra tus números una semana después de tu primer registro, aunque no registres todos los días.
 • Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días.
+• Al importar una copia de seguridad, ahora quedan como mucho 5 actividades activas: las demás llegan archivadas, con su historial, y la app lo dice.
 • Los botones Hecha y Mínima del aviso de una actividad ahora registran el día también con la app cerrada.
 
 ¿Algo no funciona como esperas? Escríbenos a support@mordobo.com.
@@ -327,23 +355,23 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Name | 12 | 30 |
 | en-US | Subtitle | 29 | 30 |
 | en-US | Promotional text | 165 | 170 |
-| en-US | Description | 2599 | 4000 |
+| en-US | Description | 2584 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
-| en-US | What's New | 744 | 4000 |
+| en-US | What's New | 1399 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
-| es-MX | Description | 2716 | 4000 |
+| es-MX | Description | 2694 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
-| es-MX | What's New | 846 | 4000 |
+| es-MX | What's New | 1585 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
-| es-ES | Description | 2724 | 4000 |
+| es-ES | Description | 2702 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
-| es-ES | What's New | 846 | 4000 |
+| es-ES | What's New | 1590 | 4000 |
 
-**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1 and lists what the code fixes so far, one line each (from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md): fallo 2, TR-33; fallo 3, TR-35; fallo 4, TR-157; fallo 7, TR-57 and TR-117: the line says that the trend waits for your logs; fallo 8, TR-151, whose line holds only once an iPhone confirms it, `docs/RELEASE-IOS.md` §4, step 4). Add a line for each fix that lands before the build, and read it again before submitting.
+**What's New** only appears from the first update on: App Store Connect does not show it for 1.0.0. The text above is for 1.0.1, one line each, and every line has its check in `STATEMENTS` (`src/release/appStoreDeclarations.test.ts`), which reads the screen that offers it and runs its code: a line with no check fails the test. First what is new: a day's note from a hold in Month (TR-121), a cycle's steps reordered by a hold and a drag (TR-137), the value of the last time in the value sheets and the month's average in Stats (TR-44), and a morning summary of one activity sent as that activity's own reminder, with its buttons (TR-110). Then the fixes, from "Fallos conocidos" of [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) and this round: fallo 3, TR-35; fallo 2, TR-33; fallo 7, in two lines, the trend waiting for your logs (TR-57) and Stats' week of logs in calendar days (TR-117); fallo 4, TR-157; the import that keeps the limit of active activities (TR-161); and fallo 8, TR-151, whose line holds only once an iPhone confirms it (`docs/RELEASE-IOS.md` §4, step 4). The Month tap of fallo 1 (TR-51) has no line: only a phone can tell, and no check derives it. Add a line, with its check, for each change that lands before the build, and read it again before submitting.
 
 ---
 
@@ -474,7 +502,7 @@ Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18
 |---|---|
 | Sign-in required | **No**, unchecked, and no demo account (there is no account: `signIn.mode` is `none`, `demoAccountProvided` is false). If sign-in ever becomes required, the box is checked and a demo account goes in App Store Connect only, never here (TraceCosts lesson, 2026-10-21). |
 | Contact | Angelo Rivas · Angelo's phone (not written here: the repo is public) · `support@mordobo.com` |
-| Notes | The block below, as is (entered 2026-10-21) |
+| Notes | The block below, as is: the notes for 1.0.1. Those entered on 2026-10-21 for 1.0.0 differ in step 3, which ended "Stats shows consistency over scheduled days only; patterns appear after 14 scheduled days and the 12-week trend after two weeks of logs." (fallo 6, in the record's history) |
 | Attachment | None |
 
 **Notes** (paste as is):
@@ -485,7 +513,7 @@ TraceRoutine is a local-first routine tracker for iPhone. There is no account or
 How to review:
 1. On first launch, the onboarding can be skipped ("Skip"). Then pick a suggestion such as "Train every other day": the activity editor opens prefilled; tap "Create activity". "Something else" opens an empty editor, and the "+" button in the middle of the tab bar creates more activities.
 2. Today: tap the circle to mark an activity done, long-press it to log the minimum version, or swipe the row left to skip it with an optional reason. Tapping the activity name opens a menu with the same actions ("I did the minimum", "Skip", "Edit"), also available to VoiceOver.
-3. Month shows the month grid; tap a past cell to change it. Stats shows consistency over scheduled days only; patterns appear after 14 scheduled days and the 12-week trend after two weeks of logs.
+3. Month shows the month grid; tap a past cell to change it. Stats shows consistency over scheduled days only, and the 12-week trend after two weeks of logs. Your best weekday needs 14 scheduled days and a weekday due 3 times, and the day you miss most needs a second one.
 4. Settings: language (ES/EN), theme, reminders (local notifications only), "Export CSV" and "Save backup (JSON)" through the share sheet, "Import backup" from Files, "Privacy" (privacy policy in Safari), "Send feedback" (opens Mail to support@mordobo.com) and "Delete all data" (asks to type DELETE, or BORRAR in Spanish).
 5. Reminders: the notification permission is requested after a short explanation, either from Settings ("Turn on reminders") or the first time an activity with a reminder is saved (new activities have one at 08:00 by default). Notifications arrive only on the days an activity is due.
 6. With 5 active activities, opening the editor for a new one shows a message; "See my activities" opens Month, and an activity's editor has "Archive".
@@ -513,7 +541,7 @@ Already declared in the binary: `app.json` → `ios.config.usesNonExemptEncrypti
 
 **For the next set**: the same method (iOS Simulator, Release build, status bar 9:41, see `screenshots/README.md`), or the TestFlight build on a real iPhone (RELEASE-IOS.md §8), with the app in the screenshot's language and the default dark theme. The es-MX and es-ES sets can use the same Spanish screenshots with their own captions; en-US needs the app in English.
 
-**Sample data** (create it before capturing; at most 5 active activities). Set each activity's "Empieza" / "Starts" date 3 to 4 weeks back and fill the past by tapping cells in Month, so Stats has numbers and a trend. From 1.0.1, give some of the days of Read, Guitar and Meditate a value (a long-press on the cell opens its day sheet, with the value field), so their rows in Stats show the month's average ("· avg 12 pages", TR-44). In build 1.0.0 (1) a tap can land on the next day (fallo 1 of "Fallos conocidos"): check every cell after tapping it. Avoid medication or treatment activities in the screenshots.
+**Sample data** (create it before capturing; at most 5 active activities). Set each activity's "Empieza" / "Starts" date 3 to 4 weeks back and fill the past by tapping cells in Month, so Stats has numbers and a trend. From 1.0.1, give some of the days of Read, Guitar and Meditate a value (a long-press on the cell opens its day sheet, with the value field), so their rows in Stats show the month's average ("· avg 12 pages", TR-44). In build 1.0.0 (1) a tap can land on the next day (fallo 1 of "Fallos conocidos", fixed in the 1.0.1 code by TR-51 and still to be confirmed on a phone): check every cell after tapping it. Avoid medication or treatment activities in the screenshots.
 
 | Spanish | English | Frequency | Log type and minimum |
 |---|---|---|---|
@@ -527,7 +555,7 @@ Already declared in the binary: `app.json` → `ios.config.usesNonExemptEncrypti
 
 | # | Screen | What it shows |
 |---|---|---|
-| 1 | Today | Pending activities first, one already done, the "2 de 4 hechas" / "2 of 4 done" line. In build 1.0.0 (1) Today keeps creation order (fallo 5), so create the pending ones first. |
+| 1 | Today | The day's activities, one already done, and the "2 de 4 hechas" / "2 of 4 done" line. Today keeps the order the activities were created in, which is why the 1.0.1 Description no longer says "Pending first." (fallo 5). |
 | 2 | Editor · Frequency | "Cada N" / "Every N" (or "Semana" / "Weekly") selected, with the month preview below |
 | 3 | Editor · "Si un día no lo haces" / "If you miss a day" | The two cards, "Sigue el calendario" and "Cuenta desde la última vez" / "Follows the calendar" and "Counts from the last time" |
 | 4 | Today · minimum | A row logged as the minimum (long-press), or the "¿Cuánto?" / "How much?" sheet for minutes |

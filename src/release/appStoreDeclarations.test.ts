@@ -30,12 +30,12 @@ import record from '../../store/app-store/app-store-declarations.json';
 import { PRIVACY_POLICY_URL, privacyPolicyUrl, SUPPORT_EMAIL } from '../about/links';
 import { analyticsAllowed } from '../analytics/policy';
 import { parseBackup, toBackup } from '../data/backup';
-import { addDays, consistency, daysBetween, defaultRule, dueToday, isBefore, isDue, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
+import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
-import { monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
-import { FREE_ACTIVE_LIMIT, showsPro } from '../store/limits';
-import { applyDuration, newDraft, previewSummary, withType, type DurationKind } from '../ui/editor/editorModel';
+import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
+import { FREE_ACTIVE_LIMIT, importWithinLimit, showsPro } from '../store/limits';
+import { applyDuration, moveCycleStep, newDraft, previewSummary, stepDrag, withType, type DurationKind } from '../ui/editor/editorModel';
 import { buildMonthGrid } from '../ui/month/gridModel';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -356,7 +356,7 @@ const cycleStartsInAppLanguage =
   !!editorLang &&
   new RegExp(`onChange=\\{\\((\\w+)\\) => patchFreq\\(\\((\\w+)\\) => withType\\(\\2, \\1, localizedCycleSteps\\(${editorLang}\\)\\)\\)\\}`).test(typeSegProps) &&
   LANGS.every((lang) => isDeepStrictEqual(withType(newDraft('c', FIXTURE_START).freq, 'cycle', localizedCycleSteps(lang)).steps, localizedCycleSteps(lang)));
-/** The Today screen, whose rows the listing describes ("Tap the circle…", "Pending first", "Free day"). */
+/** The Today screen, whose rows the listing describes ("Tap the circle…", "Free day"). */
 const todayScreen = read('app/(tabs)/index.tsx');
 /** The Stats screen: the trend it asks for and the weekday pattern it shows. */
 const statsScreen = read('app/(tabs)/stats.tsx');
@@ -483,6 +483,162 @@ function todayHandler(name: string | undefined): string | null {
   const end = todayScreen.indexOf('\n  const ', start + 1);
   return [...todayScreen.slice(start, end < 0 ? undefined : end).matchAll(/appStore\.setLog\(a\.id, today, '(\w+)'/g)].map((m) => m[1]).at(-1) ?? null;
 }
+
+/** Stats names the best weekday and the day you miss most from weekdayPattern(scope, today, L), and only once it says it has enough. */
+const statsNamesWeekdays =
+  /const pattern = useMemo\(\(\) => weekdayPattern\(scope, today, L\),/.test(statsScreen) &&
+  statsScreen.includes("pattern.enough && pattern.best !== null ? days[pattern.best] : '–'") &&
+  statsScreen.includes("pattern.enough && pattern.worst !== null ? days[pattern.worst] : '–'");
+/** The due days of `a` per weekday (0 = Sunday) in the 90 days before STATS_TODAY that weekdayPattern looks back over. */
+function dueDaysPerWeekday(a: Activity, L: LogLookup): number[] {
+  const per = Array.from({ length: 7 }, () => 0);
+  for (let i = 1; i <= 90; i++) {
+    const d = addDays(STATS_TODAY, -i);
+    if (!isBefore(d, a.start) && isDue(a, d, L)) per[weekday(d)] += 1;
+  }
+  return per;
+}
+/**
+ * When Stats names the best weekday and the day you miss most, as the review notes of 1.0.1 say it: the best weekday
+ * needs `scheduled` due days and a weekday due `times` times, and the day you miss most a second such weekday. Run
+ * behind the screen's gate on the daily and the Monday-Wednesday-Friday activity, each done on every due day, with its
+ * start moved back a day at a time: what the screen shows is exactly what that says, and both are named at some point.
+ * The notes of 1.0.0 said "patterns appear after 14 scheduled days", which a daily activity meets only at 15 and 16
+ * (fallo 6, now in the record's history). false when the screen's gate or weekdays are not found: update this check.
+ */
+function patternsAsTheNotesSay(scheduled: number, times: number): boolean {
+  if (!statsGate || !statsNamesWeekdays) return false;
+  return Object.values(STATS_FIXTURES).every(({ rule, L }) => {
+    const runs = Array.from({ length: 120 }, (_, i) => {
+      const a = { ...fixture('s', rule), start: addDays(STATS_TODAY, -(i + 1)) };
+      const shown = statsShowsNumbers([a], logsOf(a, L), L);
+      const pattern = weekdayPattern([a], STATS_TODAY, L);
+      const per = dueDaysPerWeekday(a, L);
+      const enough = per.reduce((sum, n) => sum + n, 0) >= scheduled;
+      const often = per.filter((n) => n >= times).length;
+      return {
+        best: shown && pattern.enough && pattern.best !== null,
+        worst: shown && pattern.enough && pattern.worst !== null,
+        saysBest: shown && enough && often >= 1,
+        saysWorst: shown && enough && often >= 2,
+      };
+    });
+    return runs.some((r) => r.worst) && runs.every((r) => r.best === r.saysBest && r.worst === r.saysWorst);
+  });
+}
+
+// What's New of 1.0.1: the features it announces, each read from the screen that offers it and run.
+const monthGridSource = read('src/ui/month/MonthGrid.tsx');
+const logSheetSource = read('src/ui/LogSheet.tsx');
+const cycleChipsSource = read('src/ui/editor/CycleStepChips.tsx');
+/**
+ * A day takes a note in Month (TR-121): a hold on a day Month can edit opens its day sheet in the full mode, which shows
+ * the note field (month.note) once the day has a state and saves its words as the log's note; a JSON backup keeps the
+ * note. false when that wiring is not found: find how a day gets its note now and update this check.
+ */
+const dayNoteInMonth = (() => {
+  const holdOpensTheDay =
+    monthGridSource.includes('onLongPress={c.editable ? () => setSheet({ activity, date: c.date }) : undefined}') &&
+    /<LogSheet activity=\{sheet\.activity\} date=\{sheet\.date\} mode="full"/.test(monthGridSource);
+  const sheetTakesANote =
+    logSheetSource.includes("const dayNote = mode === 'full' && state !== null;") &&
+    logSheetSource.includes("accessibilityLabel={t('month.note')}") &&
+    logSheetSource.includes('const words = otherWords || dayNote ? { note: note.trim() || null } : {};') &&
+    logSheetSource.includes('...words });');
+  const backup = parseBackup(toBackup([fixture('x', {})], [{ activityId: 'x', date: FIXTURE_START, state: 'done', note: 'Felt strong' }], {}));
+  return holdOpensTheDay && sheetTakesANote && backup.ok && backup.backup.logs[0]?.note === 'Felt strong';
+})();
+/**
+ * A cycle's steps reorder with a hold and a drag (TR-137): the editor moves a step with moveCycleStep, a hold on a chip
+ * lifts it (gesture.lift) and stepDrag drops it where it is let go. Run on Push · Pull · Legs · Rest laid out on one
+ * line: Rest dragged onto Push comes first, and a hold let go without moving changes nothing. false when that wiring is
+ * not found: find how the editor reorders the steps now and update this check.
+ */
+const cycleStepsReorder = (() => {
+  const wired =
+    editorScreen.includes('onMove={(from, to) => patchFreq((r) => moveCycleStep(r, from, to))}') &&
+    cycleChipsSource.includes('onLongPress={() => gesture.lift(i)}') &&
+    cycleChipsSource.includes('const drag = stepDrag();');
+  const steps = localizedCycleSteps('en');
+  const rule = { ...defaultRule(), type: 'cycle', steps } as FrequencyRule;
+  const drag = stepDrag();
+  drag.count(steps.length);
+  steps.forEach((_, i) => drag.layout(i, { x: i * 60, y: 0, width: 50, height: 24 }));
+  drag.lift(steps.length - 1);
+  drag.take();
+  drag.move(-(steps.length - 1) * 60, 0);
+  const dropped = drag.end();
+  const moved = dropped ? (moveCycleStep(rule, dropped.from, dropped.to).steps ?? []).map((s) => s.label) : null;
+  drag.lift(1);
+  const held = drag.release();
+  const heldOnlyKeepsIt = !!held && moveCycleStep(rule, held.from, held.to) === rule;
+  return wired && heldOnlyKeepsIt && isDeepStrictEqual(moved, [steps[steps.length - 1].label, ...steps.slice(0, -1).map((s) => s.label)]);
+})();
+/**
+ * Logging minutes or an amount offers the value of the last time (TR-44): the value sheet reads lastValue(…) and shows
+ * it as the today.lastValue chip, whose tap puts it in the field. Run on a few logs: the latest done or minimum value
+ * before the day, a 0 included, passing over a done with no value and a skip, even one a backup left a value in. false
+ * when that wiring is not found: update this check.
+ */
+const lastValueOffered = (() => {
+  const wired =
+    logSheetSource.includes('lastValue(Object.values(logs), activity.id, date)') &&
+    logSheetSource.includes("t('today.lastValue', {") &&
+    logSheetSource.includes('onPress={() => setValue(String(last))}');
+  const day = (i: number) => addDays(FIXTURE_START, i);
+  const logs: Log[] = [
+    { activityId: 'r', date: day(0), state: 'done', value: 10 },
+    { activityId: 'r', date: day(1), state: 'min', value: 12.5 },
+    { activityId: 'r', date: day(2), state: 'skip', value: 99 },
+    { activityId: 'r', date: day(3), state: 'done', value: null },
+    { activityId: 'other', date: day(3), state: 'done', value: 99 },
+    { activityId: 'r', date: day(5), state: 'done', value: 0 },
+  ];
+  return wired && lastValue(logs, 'r', day(4)) === 12.5 && lastValue(logs, 'r', day(1)) === 10 && lastValue(logs, 'r', day(0)) === null && lastValue(logs, 'r', day(6)) === 0;
+})();
+/**
+ * Stats adds the month's average to a row logged in minutes or an amount (TR-44): Stats passes its logs to monthStats(…)
+ * and each row writes stats.average from the row's average. Run on an amount activity with four values in the month (a 0
+ * among them) and a done with no value left out, it is their average, and a check row has none, even with a value an
+ * edit or a backup left in its log. false when that wiring is not found: update this check.
+ */
+const monthAverageShown = (() => {
+  const wired = statsScreen.includes('monthStats(counted, y, m, today, L, logList)') && statsScreen.includes("t('stats.average', { value })") && statsScreen.includes('average={average}');
+  const day = (i: number) => addDays(FIXTURE_START, i);
+  const amount: Activity = { ...fixture('pages', { type: 'daily' }), record: 'amount', unit: 'pages' };
+  const check = fixture('check', { type: 'daily' });
+  const logs: Log[] = [
+    ...[10, 15, 0, 15].map((value, i): Log => ({ activityId: 'pages', date: day(i), state: 'done', value })),
+    { activityId: 'pages', date: day(4), state: 'done', value: null },
+    { activityId: 'check', date: day(0), state: 'done', value: 7 },
+  ];
+  const L: LogLookup = (id, d) => logs.find((l) => l.activityId === id && l.date === d)?.state ?? null;
+  const [y, m] = FIXTURE_START.split('-').map(Number);
+  const rows = monthStats([amount, check], y, m, day(10), L, logs).rows;
+  const average = (id: string) => rows.find((r) => r.activity.id === id)?.average;
+  return wired && average('pages') === 10 && average('check') === null;
+})();
+/**
+ * An import keeps at most the limit of active activities (TR-161): the store's import goes through importWithinLimit,
+ * which brings in archived, on the import day, the ones the limit has no place for and keeps every activity (so its
+ * logs), and Settings says how many in its alert (settings.importArchived). Run on a backup of one more active activity
+ * than the limit: the limit stays active. false when that wiring is not found: update this check.
+ */
+const importKeepsTheLimit = (() => {
+  const wired =
+    read('src/store/appStore.ts').includes("return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);") &&
+    read('app/(tabs)/settings.tsx').includes("tCount('settings.importArchived', cameArchived");
+  const backup = Array.from({ length: FREE_ACTIVE_LIMIT + 1 }, (_, i) => fixture(`b${i}`, { type: 'daily' }));
+  const { activities, archived } = importWithinLimit([], backup, FIXTURE_START);
+  const cameArchived = activities.filter((a) => a.archived);
+  return (
+    wired &&
+    archived === 1 &&
+    activities.length - cameArchived.length === FREE_ACTIVE_LIMIT &&
+    cameArchived.every((a) => a.archivedOn === FIXTURE_START) &&
+    isDeepStrictEqual(activities.map((a) => a.id), backup.map((a) => a.id))
+  );
+})();
 
 // ---------------------------------------------------------------------------------------------------------
 // One check per declaration: what the build says now, and what changes in App Store Connect if it moves
@@ -831,8 +987,25 @@ const CHECKS: Record<Key, Check> = {
         evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: the due days it takes to have enough data (MIN_DAYS_FOR_PATTERNS); stats.tooEarlyPatterns in src/i18n/*.json quotes the same number (it is not shown in build 1.0.0 (1))',
       };
     }),
-    asc: 'App Review Information → Notes (step 3: "patterns appear after … scheduled days") with the next version. Stats names a weekday only later (weekdayPatternShownAfterDays): the entered line already overstates it (fallo 6 of "Fallos conocidos").',
+    asc: 'App Review Information → Notes (step 3: "Your best weekday needs … scheduled days") with the next version. The notes entered for 1.0.0 said "patterns appear after 14 scheduled days", which Stats only meets later (weekdayPatternShownAfterDays): fallo 6, fixed in the 1.0.1 notes and in the record\'s history.',
     also: 'the LISTING.md review Notes and stats.tooEarlyPatterns in src/i18n/*.json.',
+  },
+  patternsAfterWeekdayDueTimes: {
+    verify: same(() => {
+      // On a daily activity done every day: how many times the best weekday had been due on the first day Stats names
+      // it. That day must come after the one with enough data (patternsAfterScheduledDays), or it measures that rule.
+      const pattern = (a: Activity) => weekdayPattern([a], STATS_TODAY, EVERY_DAY_DONE);
+      const enoughFrom = firstDay((a) => pattern(a).enough);
+      const bestFrom = firstDay((a) => pattern(a).best !== null);
+      const first = bestFrom === null ? null : pattern(dailySince(bestFrom));
+      const times = first && first.best !== null ? first.perDay[first.best].expected : null;
+      return {
+        now: enoughFrom !== null && bestFrom !== null && bestFrom > enoughFrom ? times : { enoughFrom, bestFrom, times, problem: 'the scheduled days bind first, so a daily activity no longer tells how often a weekday has to be due: measure it on another activity' },
+        evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: how many times the best weekday had been due on the first day Stats names it (a weekday ranks once it has been due that often, x.p.expected >= 3); the day you miss most needs a second such weekday',
+      };
+    }),
+    asc: 'App Review Information → Notes (step 3: "a weekday due … times") with the next version.',
+    also: 'the LISTING.md review Notes.',
   },
   weekdayPatternShownAfterDays: {
     verify: same(() => {
@@ -842,8 +1015,8 @@ const CHECKS: Record<Key, Check> = {
         evidence: 'weekdayPattern in src/stats/statsModel.ts run on a daily activity with every day done: the due days it takes for Stats to name the best weekday and the day you miss most (enough data, a weekday due at least 3 times, and two such weekdays for the worst)',
       };
     }),
-    asc: 'App Review Information → Notes (step 3: when the patterns appear) with the next version; the Description ("your best weekday, the day you miss most") quotes no number. Screenshot 06 (Stats) shows both weekdays.',
-    also: 'the LISTING.md review Notes, fallo 6 of "Fallos conocidos" in the record, and screenshot 06 in both sets if what Stats shows changes.',
+    asc: 'App Review Information → Notes (step 3: when the patterns appear, which STATEMENTS runs behind the gate of the Stats screen) with the next version; the Description ("your best weekday, the day you miss most") quotes no number. Screenshot 06 (Stats) shows both weekdays.',
+    also: 'the LISTING.md review Notes, fallo 6 in the history of the record (the notes entered for 1.0.0), and screenshot 06 in both sets if what Stats shows changes.',
   },
   trendWeeks: {
     verify: same(() => {
@@ -1265,7 +1438,74 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
         ['esDescription', `cada N días, de ${d.everyNMin} a ${d.everyNMax}`],
       ],
     },
-    { claim: `patternsAfterScheduledDays (${d.patternsAfterScheduledDays})`, holds: true, phrases: [['notes', `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`]] },
+    {
+      claim: `patternsAfterScheduledDays (${d.patternsAfterScheduledDays}) and patternsAfterWeekdayDueTimes (${d.patternsAfterWeekdayDueTimes}): when Stats names the best weekday and the day you miss most, run behind the gate of app/(tabs)/stats.tsx on a daily and a Monday-Wednesday-Friday activity`,
+      holds: patternsAsTheNotesSay(d.patternsAfterScheduledDays, d.patternsAfterWeekdayDueTimes),
+      phrases: [['notes', `Your best weekday needs ${d.patternsAfterScheduledDays} scheduled days and a weekday due ${d.patternsAfterWeekdayDueTimes} times, and the day you miss most needs a second one`]],
+    },
+    {
+      claim: `statsAfterCalendarDays (${d.statsAfterCalendarDays}): Stats shows its numbers from that calendar day, counting the first log's (TR-117)`,
+      holds: true,
+      phrases: [
+        ['enWhatsNew', `Stats now shows your numbers ${waitInWords('en', d.statsAfterCalendarDays)} after your first log, even if you don't log every day`],
+        ['mxWhatsNew', `Estadísticas ahora muestra tus números ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro, aunque no registres todos los días`],
+        ['esWhatsNew', `Estadísticas ahora muestra tus números ${waitInWords('es', d.statsAfterCalendarDays)} después de tu primer registro, aunque no registres todos los días`],
+      ],
+    },
+    {
+      claim: "a note on a day: a hold on a Month cell opens its day sheet, whose note the log keeps (onLongPress in src/ui/month/MonthGrid.tsx, the full mode of src/ui/LogSheet.tsx, TR-121)",
+      holds: dayNoteInMonth,
+      phrases: [
+        ['enWhatsNew', `Hold a day in ${ui('en', 'tabs.month')} to add a short note to it`],
+        ['mxWhatsNew', `Mantén presionado un día en ${ui('es', 'tabs.month')} para agregarle una nota breve`],
+        ['esWhatsNew', `Mantén pulsado un día en ${ui('es', 'tabs.month')} para añadirle una nota breve`],
+      ],
+    },
+    {
+      claim: "a cycle's steps reordered by a hold and a drag (CycleStepChips and stepDrag, moveCycleStep in app/editor.tsx, TR-137)",
+      holds: cycleStepsReorder,
+      phrases: [
+        ['enWhatsNew', "Reorder a cycle's steps: hold one and drag it to its new place"],
+        ['mxWhatsNew', 'Reordena los pasos de un ciclo: mantén presionado uno y arrástralo a su nuevo lugar'],
+        ['esWhatsNew', 'Reordena los pasos de un ciclo: mantén pulsado uno y arrástralo a su nuevo sitio'],
+      ],
+    },
+    {
+      claim: 'the value of the last time offered when logging minutes or an amount (lastValue and the today.lastValue chip of src/ui/LogSheet.tsx, TR-44)',
+      holds: lastValueOffered && has(d.logTypes, 'minutes', 'amount'),
+      phrases: [
+        ['enWhatsNew', 'When you log minutes or an amount, the value of the last time is one tap away'],
+        ['mxWhatsNew', 'Al anotar minutos o una cantidad, el valor de la última vez está a un toque'],
+        ['esWhatsNew', 'Al apuntar minutos o una cantidad, el valor de la última vez está a un toque'],
+      ],
+    },
+    {
+      claim: "the month's average on a Stats row logged in minutes or an amount (monthStats and stats.average in app/(tabs)/stats.tsx, TR-44)",
+      holds: monthAverageShown && has(d.logTypes, 'minutes', 'amount'),
+      phrases: [
+        ['enWhatsNew', `${ui('en', 'tabs.stats')} shows the month's average for the activities you log in minutes or an amount`],
+        ['mxWhatsNew', `${ui('es', 'tabs.stats')} muestra el promedio del mes de las actividades que registras en minutos o en una cantidad`],
+        ['esWhatsNew', `${ui('es', 'tabs.stats')} muestra el promedio del mes de las actividades que registras en minutos o en una cantidad`],
+      ],
+    },
+    {
+      claim: 'reminders.morningSummary and reminders.notificationActions: a day with one activity due by the summary time sends that activity\'s own reminder at that time, with its buttons (planReminders and the categoryIdentifier of src/reminders/service.ts, TR-110)',
+      holds: d.reminders.morningSummary && has(d.reminders.notificationActions, 'done', 'min'),
+      phrases: [
+        ['enWhatsNew', `On a day only one activity is due by the morning summary's time, its own reminder comes at that time instead, with ${ui('en', 'reminders.actionDone')} and ${ui('en', 'reminders.actionMin')}`],
+        ['mxWhatsNew', `El día que a la hora del resumen matinal solo toca una actividad, llega a esa hora su propio aviso, con ${ui('es', 'reminders.actionDone')} y ${ui('es', 'reminders.actionMin')}`],
+        ['esWhatsNew', `El día que a la hora del resumen matinal solo toca una actividad, llega a esa hora su propio aviso, con ${ui('es', 'reminders.actionDone')} y ${ui('es', 'reminders.actionMin')}`],
+      ],
+    },
+    {
+      claim: `activeActivityLimit (${n}) on an imported backup: importWithinLimit in src/store/appStore.ts and the alert of app/(tabs)/settings.tsx (TR-161)`,
+      holds: importKeepsTheLimit && n === FREE_ACTIVE_LIMIT,
+      phrases: [
+        ['enWhatsNew', `Importing a backup now keeps at most ${n} activities active: the rest come in archived, with their history, and the app says so`],
+        ['mxWhatsNew', `Al importar un respaldo, ahora quedan como mucho ${n} actividades activas: las demás llegan archivadas, con su historial, y la app lo dice`],
+        ['esWhatsNew', `Al importar una copia de seguridad, ahora quedan como mucho ${n} actividades activas: las demás llegan archivadas, con su historial, y la app lo dice`],
+      ],
+    },
     {
       claim: `trendWeeks (${d.trendWeeks}) and trendAfterWeeks (${d.trendAfterWeeks}), behind statsAfterCalendarDays (${d.statsAfterCalendarDays})`,
       holds: true,
@@ -1562,28 +1802,19 @@ function numberedRows(heading: string, next: string): Map<number, string> {
   const section = recordMd.slice(recordMd.indexOf(heading), recordMd.indexOf(next));
   return new Map((tables(section)[0]?.rows ?? []).filter((row) => /^\d+$/.test(row[0])).map((row) => [Number(row[0]), row.join(' | ')]));
 }
-/** Today lists dueToday(…) as it comes, so its order is the order dueToday gives. */
-const todayListsDueToday = /const due = useMemo\(\s*\(\) => dueToday\(activities, today, L\),/.test(todayScreen) && todayScreen.includes('data={due}');
-/** dueToday with a done activity before a pending one: does the pending one come first? */
-const pendingFirstInDueToday = (() => {
-  const [done, pending] = [fixture('done', { type: 'daily' }), fixture('pending', { type: 'daily' })];
-  const L: LogLookup = (id, d) => (id === 'done' && d === STATS_TODAY ? 'done' : null);
-  return dueToday([done, pending], STATS_TODAY, L)[0]?.id === 'pending';
-})();
 /**
  * Lines of the listing that build 1.0.0 (1) does not make true, each one a numbered row of "Fallos conocidos" in
  * the record (the drafts too, for the bug that only shows in Spanish). They stay in App Store Connect until the next
  * version, so they cannot simply be fixed in LISTING.md. The line must still be in its text and its row must quote
  * it; `holdsNow` is derived from the code where a check can tell (null: only on a device), and once it is true the
- * row moves to the history and the entry goes.
+ * row moves to the history and the entry goes. A line the next version's text drops (LISTING.md holds the 1.0.1
+ * texts: "Pending first.", fallo 5, and the notes' "patterns appear after 14 scheduled days", fallo 6) goes the
+ * same way, its row quoted in the history with what was entered for 1.0.0.
  */
-function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Where; phrase: string; holdsNow: boolean | null; check: string }[] {
-  const shown = d.weekdayPatternShownAfterDays;
+function KNOWN_ISSUES(): { fallo: number; where: Where; phrase: string; holdsNow: boolean | null; check: string }[] {
   return [
-    { fallo: 1, where: 'enDescription', phrase: 'Tap a past cell to edit the past, no drama.', holdsNow: null, check: 'tap targets of the Month grid (src/ui/month/MonthGrid.tsx), only on a device' },
-    { fallo: 1, where: 'notes', phrase: 'tap a past cell to change it', holdsNow: null, check: 'tap targets of the Month grid, only on a device' },
-    { fallo: 5, where: 'enDescription', phrase: 'Pending first.', holdsNow: !todayListsDueToday || pendingFirstInDueToday, check: todayListsDueToday ? 'dueToday in src/engine/rules.ts keeps the order the activities were created in' : 'app/(tabs)/index.tsx no longer lists dueToday(…) as it comes: check the order and update this entry' },
-    { fallo: 6, where: 'notes', phrase: `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`, holdsNow: shown.best <= d.patternsAfterScheduledDays && shown.worst <= d.patternsAfterScheduledDays, check: `weekdayPatternShownAfterDays: Stats names the best weekday after ${shown.best} due days and the day you miss most after ${shown.worst}` },
+    { fallo: 1, where: 'enDescription', phrase: 'Tap a past cell to edit the past, no drama.', holdsNow: null, check: 'tap targets of the Month grid (src/ui/month/MonthGrid.tsx, fixed for 1.0.1 by TR-51), only on a device' },
+    { fallo: 1, where: 'notes', phrase: 'tap a past cell to change it', holdsNow: null, check: 'tap targets of the Month grid (TR-51), only on a device' },
     { fallo: 8, where: 'enDescription', phrase: "From an activity's notification you can mark it done or minimum without opening the app.", holdsNow: null, check: 'Done or Minimum tapped on a reminder with the app not running (launchResponse() in src/reminders/service.ts, TR-151), only on an iPhone: docs/RELEASE-IOS.md §4, step 4' },
   ];
 }
@@ -1591,7 +1822,7 @@ function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Wh
 describe('App Store declarations: what build 1.0.0 (1) does not do', () => {
   it(`lists in "Fallos conocidos" of ${RECORD} every line of the listing the build does not make true, until the code does`, () => {
     const rows = numberedRows('## Fallos conocidos', '## Historial');
-    const issues = KNOWN_ISSUES(record.declarations);
+    const issues = KNOWN_ISSUES();
     const problems = issues.flatMap(({ fallo, where, phrase, holdsNow, check }) => {
       const { text, place } = TEXTS[where];
       const row = rows.get(fallo);
