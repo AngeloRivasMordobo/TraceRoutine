@@ -121,7 +121,7 @@ describe('traceroutine://new while the editor is open (TR-144)', () => {
 describe('a link that comes while an editor has unsaved changes (TR-158)', () => {
   // A link that opens a tab reaches the root Stack as the tabs' screen in its route's params, and the Stack takes them
   // in as it draws (useNavigationBuilder), with no beforeRemove: the editor went, changes and all, on both platforms.
-  // app/+native-intent.tsx now holds such a link back while an editor has changes, until the question back asks.
+  // app/+native-intent.tsx now holds such a link while an editor has changes, until its back's question is answered.
 
   /** An editor with unsaved changes, held as app/editor.tsx holds them; its question waits for `answer`. */
   type Open = { draft: Draft; log: string[]; answer: (discard: boolean) => void; release: () => void };
@@ -254,6 +254,18 @@ describe('a link that comes while an editor has unsaved changes (TR-158)', () =>
       expect(edit.draft.unsaved()).toBe(true);
       edit.release();
     }
+  });
+  it('still lets the link on after "Discard" when closing the editors fails, and holds the next one as before', async () => {
+    const edit = editor();
+    edit.draft.close = () => { throw new Error('no navigator'); };
+    const today = link('traceroutine://today');
+    edit.answer(true);
+    expect(await today).toBe('/'); // a link to a tab closes the editors itself as the tabs come up
+    const kept = editor();
+    const month = link('traceroutine://month');
+    expect(kept.log).toEqual(['editor asks']);
+    kept.answer(false);
+    expect(await month).toBeNull();
   });
   it('holds nothing at launch, when there is no editor yet', () => {
     editor();

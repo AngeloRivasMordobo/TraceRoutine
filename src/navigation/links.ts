@@ -95,9 +95,13 @@ export function openLink(url: string): string | Promise<string | null> {
       waiting = null;
       if (!link) return;
       if (discard) {
-        const held = drafts.filter((d) => d.unsaved());
-        for (const d of held) d.discard();
-        held.at(-1)?.close();
+        try {
+          const held = drafts.filter((d) => d.unsaved());
+          for (const d of held) d.discard();
+          held.at(-1)?.close();
+        } catch {
+          // The link goes on all the same: one that opens a tab closes the editors itself as the tabs come up.
+        }
       }
       link.settle(discard === false ? null : link.path);
     };
