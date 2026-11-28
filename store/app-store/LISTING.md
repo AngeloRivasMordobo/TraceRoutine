@@ -371,7 +371,7 @@ Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any act
 |---|---|
 | Version | 1.0.0 (from `app.json`; EAS sets the build number) |
 | Support URL | en-US: `https://angelorivasmordobo.github.io/TraceRoutine/support.html#en` (entered) · es-MX and es-ES: `https://angelorivasmordobo.github.io/TraceRoutine/support.html` (drafts, not entered) |
-| Marketing URL | Empty (optional). There is no product page today: `https://angelorivasmordobo.github.io/TraceRoutine/` has no index (404) and `mordobo.com` does not present the app. |
+| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For the next version: `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), once `docs/` is on `main` and the URL answers 200 (check below). It links Google Play and not yet the App Store, which needs the Apple ID: add that link before entering it. `mordobo.com` does not present the app. |
 | Copyright | `2026 MORDOBO TECHNOLOGIES LLC` |
 | Routing App Coverage File | None |
 | Build | 1.0.0 (1) (EAS production, `sdk-57` image) |
@@ -381,6 +381,12 @@ Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any act
 
 ```bash
 curl -sI https://angelorivasmordobo.github.io/TraceRoutine/support.html | head -1
+```
+
+Once the product page is the Marketing URL, it has to answer 200 too:
+
+```bash
+curl -sI https://angelorivasmordobo.github.io/TraceRoutine/ | head -1
 ```
 
 ## Pricing and availability

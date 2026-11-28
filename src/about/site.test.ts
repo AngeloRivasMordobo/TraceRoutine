@@ -1,13 +1,17 @@
 /**
- * The public site GitHub Pages serves from docs/, next to the privacy policy and the support page: the open-source
- * licenses page (TR-81), which scripts/licenses.mjs writes from the packages the app ships. It is checked against
- * node_modules on its own, so a dependency added, removed or updated fails here until the script runs again.
+ * The public site GitHub Pages serves from docs/, next to the privacy policy and the support page: the product page at
+ * its root (TR-84), which App Store Connect can take as the Marketing URL, and the open-source licenses page (TR-81),
+ * which scripts/licenses.mjs writes from the packages the app ships. The licenses page is checked against node_modules
+ * on its own, so a dependency added, removed or updated fails here until the script runs again.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import appJson from '../../app.json';
 import { FONT, licenseOf, licenseTexts, readFont, readPackages, renderPage, splitLicense } from '../../scripts/licenses.mjs';
+import record from '../../store/app-store/app-store-declarations.json';
+import { PRIVACY_POLICY_URL } from './links';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -119,5 +123,91 @@ describe('scripts/licenses.mjs reads a license file', () => {
       ['license-c', ['c']],
     ]);
     expect(result[1].text).toBe(odd.trim());
+  });
+});
+
+/** Width and height of a baseline or progressive JPEG, from its first start-of-frame marker. */
+function jpegSize(buf: Buffer): { width: number; height: number } | null {
+  if (buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < buf.length; ) {
+    if (buf[i] !== 0xff) return null;
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+describe('product page (docs/index.html, TR-84)', () => {
+  const page = read('docs/index.html');
+  const [es = '', en = ''] = page.split('<hr id="en">');
+  const PLAY = `https://play.google.com/store/apps/details?id=${appJson.expo.android.package}`;
+  const appleId = record.declarations.appleId as string | null;
+  const hrefs = (html: string) => [...html.matchAll(/\bhref="([^"]+)"/g)].map((m) => m[1]);
+  const images = (html: string) => [...html.matchAll(/<img\b[^>]*>/g)].map((m) => ({ tag: m[0], src: /\bsrc="([^"]+)"/.exec(m[0])?.[1] ?? '', alt: /\balt="([^"]*)"/.exec(m[0])?.[1] ?? '' }));
+
+  it('is the root of the GitHub Pages site the privacy policy is on', () => {
+    expect(PRIVACY_POLICY_URL).toBe('https://angelorivasmordobo.github.io/TraceRoutine/privacy.html');
+    expect(existsSync(join(root, 'docs/privacy.html'))).toBe(true);
+    expect(page.startsWith('<!doctype html>\n<html lang="es">')).toBe(true);
+  });
+
+  it('makes the promise in Spanish and in English, with the same paragraphs, pictures and links', () => {
+    expect(es).toContain('<p class="promise">Cualquier actividad. Tu frecuencia real. Sin culpa.</p>');
+    expect(en).toContain('<p class="promise">Any activity. Your real frequency. No guilt.</p>');
+    expect(es).toContain('<section lang="es"');
+    expect(en).toContain('<section lang="en"');
+    const count = (half: string, re: RegExp) => half.match(re)?.length ?? 0;
+    // The Spanish half also has the jump to the English one.
+    const jump = '<p class="muted"><a href="#en">English version below</a></p>';
+    expect(es).toContain(jump);
+    const esBody = es.slice(es.indexOf('<body>')).replace(jump, '');
+    for (const re of [/<p\b/g, /<figure>/g, /<img\b/g, /\bhref="/g]) expect(count(esBody, re), String(re)).toBe(count(en, re));
+  });
+
+  it('shows Today, Month and the frequency from the App Store screenshots, at a web size, in each language', () => {
+    for (const [half, lang] of [[es, 'es'], [en, 'en']] as const) {
+      const shots = images(half);
+      expect(shots.map((s) => s.src)).toEqual(['01-today', '05-month', '02-frequency'].map((name) => `img/${name}-${lang}.jpg`));
+      for (const { tag, src, alt } of shots) {
+        expect(alt.length, `${src}: alt text`).toBeGreaterThan(20);
+        const file = join(root, 'docs', src);
+        const size = jpegSize(readFileSync(file));
+        expect(size, `${src} is a JPEG`).not.toBeNull();
+        expect(Math.max(size!.width, size!.height), `${src}: at most 900 px on its long side`).toBeLessThanOrEqual(900);
+        expect(tag, src).toContain(`width="${size!.width}" height="${size!.height}"`);
+        expect(statSync(file).size, src).toBeLessThan(150_000);
+      }
+      // the same screen as the store screenshot of that locale
+      for (const name of ['01-today', '05-month', '02-frequency']) expect(existsSync(join(root, 'store/app-store/screenshots-6.3', lang === 'es' ? 'es-MX' : 'en-US', `${name}.png`)), name).toBe(true);
+    }
+  });
+
+  it('links to Google Play, to the support and privacy pages, and to the App Store only once the Apple ID is in the repo', () => {
+    for (const [half, hash] of [[es, ''], [en, '#en']] as const) {
+      const links = hrefs(half);
+      expect(links).toContain(PLAY);
+      for (const page of ['support.html', 'privacy.html', 'licenses.html']) expect(links).toContain(`${page}${hash}`);
+      const appStore = links.filter((h) => h.includes('apps.apple.com'));
+      if (appleId) expect(appStore, 'the Apple ID is known: link the App Store listing').toEqual([`https://apps.apple.com/app/id${appleId}`]);
+      else expect(appStore, 'no App Store link, and never a "coming soon", until appleId is in app-store-declarations.json').toEqual([]);
+      const local = links.filter((h) => !/^(?:https?:|mailto:|#)/.test(h));
+      expect(local.filter((h) => !existsSync(join(root, 'docs', h.split('#')[0]))), 'links to pages that are not in docs/').toEqual([]);
+      expect(links.filter((h) => /^https?:/.test(h) && h !== PLAY && !h.includes('apps.apple.com')), 'links to other sites').toEqual([]);
+    }
+    expect(existsSync(join(root, 'docs/favicon.svg'))).toBe(true);
+  });
+
+  it('sells nothing and promises nothing to come: no Pro, prices, purchases, waitlist or "coming soon"', () => {
+    const words = page.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ');
+    expect(words).not.toMatch(/\bpro\b|premium|[$€]|\bprecios?\b|\bprices?\b|\bpricing\b|\bgratis\b|\bfree\b|\bcompras?\b|purchase|suscrip|subscri|lista de espera|waitlist|wait list|próximamente|coming soon/i);
+  });
+
+  it("draws with Nocturne's colours and loads nothing from another site", () => {
+    const { hex, functions } = colours(page);
+    expect(hex.length).toBeGreaterThan(0);
+    expect(hex.filter((c) => !TOKENS.has(c)), 'colours that are not tokens of src/ui/tokens.ts').toEqual([]);
+    expect(functions).toEqual([]);
+    expect(remoteLoads(page)).toEqual([]);
   });
 });
