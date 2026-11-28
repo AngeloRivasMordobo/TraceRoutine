@@ -1,22 +1,28 @@
 /**
  * PostHog sink (TR-77). Configured through EXPO_PUBLIC_POSTHOG_KEY / EXPO_PUBLIC_POSTHOG_HOST;
  * with no key, and always on iOS v1 (`analyticsAllowed`), the app keeps the console sink and sends nothing.
+ *
+ * Nor does it start with the usage-stats switch off (TR-163): as it starts, PostHog asks its servers for the
+ * project's settings and feature flags whatever its own opt-out says. Turned back on, the switch starts it at once.
  */
 import { PostHog } from 'posthog-react-native';
 import { Platform } from 'react-native';
-import { setAnalyticsSink, type Props, type Sink } from './index';
+import { isAnalyticsOptedOut, onAnalyticsOptOut, setAnalyticsSink, type Props, type Sink } from './index';
 import { analyticsAllowed } from './policy';
 
 let client: PostHog | null = null;
+/** Whether the app has asked for PostHog in this run, which it does once the store has read the switch. */
+let asked = false;
 
 /** PostHog rejects `undefined` values; drop them. */
 const json = (props?: Props): Record<string, string | number | boolean | null> | undefined =>
   props ? Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)) as Record<string, string | number | boolean | null> : undefined;
 
 export function initPostHog(): PostHog | null {
+  asked = true;
   const key = process.env.EXPO_PUBLIC_POSTHOG_KEY;
   const host = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
-  if (!analyticsAllowed(Platform.OS) || !key || client) return client;
+  if (!analyticsAllowed(Platform.OS) || !key || client || isAnalyticsOptedOut()) return client;
   client = new PostHog(key, {
     host,
     captureAppLifecycleEvents: false, // we only send our named events
@@ -34,6 +40,11 @@ export function initPostHog(): PostHog | null {
   setAnalyticsSink(sink);
   return client;
 }
+
+// The switch turned back on starts PostHog, if this run asked for it while the switch kept it from starting.
+onAnalyticsOptOut((optedOut) => {
+  if (!optedOut && asked) initPostHog();
+});
 
 /**
  * Sends what PostHog has queued, waiting `withinMs` at most when given: a reminder's background task ends when this

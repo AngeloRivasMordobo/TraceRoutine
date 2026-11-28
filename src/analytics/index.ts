@@ -53,10 +53,23 @@ export function sanitize(event: EventName, props?: Props): Props | undefined {
 let optOut = false;
 const consoleSink: Sink = { track: (event, props) => { if (__DEV__) console.log('[analytics]', event, props ?? ''); } };
 let sink: Sink = consoleSink;
+const optOutListeners = new Set<(optedOut: boolean) => void>();
 
+/**
+ * Told each time the usage-stats switch is set, at once (TR-163): Sentry closes when it turns off
+ * (src/analytics/sentry.ts), and PostHog starts when it turns back on after a launch it kept PostHog from
+ * (src/analytics/posthog.ts). Returns the way to stop listening.
+ */
+export function onAnalyticsOptOut(listener: (optedOut: boolean) => void): () => void {
+  optOutListeners.add(listener);
+  return () => { optOutListeners.delete(listener); };
+}
 export function setAnalyticsOptOut(value: boolean): void {
   optOut = value;
   sink.setOptOut?.(value);
+  for (const listener of optOutListeners) {
+    try { listener(value); } catch { /* analytics must never break the app */ }
+  }
 }
 export function isAnalyticsOptedOut(): boolean {
   return optOut;

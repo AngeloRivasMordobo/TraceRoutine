@@ -359,12 +359,13 @@ describe('what the background task counts (Android, TR-163)', () => {
     expect(posthog.created).toEqual(['phc_test']);
     expect(counted()).toEqual(['complete:{"source":"notification"}', 'minimum:{"source":"notification"}']);
   });
-  it('counts nothing for someone who turned usage stats off, and still logs the day', async () => {
+  it('counts nothing for someone who turned usage stats off, starts no PostHog, and still logs the day', async () => {
     disk.settings = { analyticsOptOut: '1' };
     const app = await closedApp();
     await app.run('done');
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
     expect(posthog.captured).toEqual([]);
+    expect(posthog.created).toEqual([]); // it would ask its servers for the project's settings as it starts
   });
   it('sends nothing in a build with no key, and logs the day as before', async () => {
     delete process.env.EXPO_PUBLIC_POSTHOG_KEY;

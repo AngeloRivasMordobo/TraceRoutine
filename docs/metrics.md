@@ -15,7 +15,7 @@ No metric here needs personal data, and none may.
 - An **installation** is PostHog's anonymous id, random and kept by the app on the phone: there is no account, no name, and no device or advertising id. A reinstall is a new installation. PostHog runs with GeoIP off (`disableGeoip`), so there is no location either.
 - **Events** are the names in `EventName` (`src/analytics/index.ts`), with only the properties `ALLOWED_PROPS` lets through. `sanitize()` drops any other property and any string with a space or longer than 24 characters, so an activity's name or a note never leaves the phone.
 - **Super properties** travel with every event: `active_activities`, `frequency_types`, `lang`, `theme` and `reminders_enabled` (`src/analytics/watch.ts`), and `platform` (`src/analytics/posthog.ts`). Counts and types, never names.
-- **Opt-out**: with Settings → "Share anonymous usage stats" off, `track` drops every event before it is sent, so the people who opt out are in no number.
+- **Opt-out**: with Settings → "Share anonymous usage stats" off, `track` drops every event before it is sent, so the people who opt out are in no number. Nothing else leaves the phone either (TR-163): a launch with the switch off starts no PostHog, which would ask its servers for the project's settings, and gives Sentry no DSN, since both wait for the store to read the switch; turning it off stops PostHog capturing and closes Sentry at once, its native SDK, sessions and crash reports with it. Turned back on, PostHog starts at once and Sentry at the next launch.
 - **No app-open events**: PostHog runs with `captureAppLifecycleEvents: false` and no screen tracking; the one screen the app counts is Month (`open_grid`). An installation that opens the app and logs nothing sends at most `open_grid` and `reminders_scheduled`, neither of them a use event. "Active" below means it logged something.
 - **Days** are the PostHog project's days, counted from an installation's first event.
 
@@ -92,7 +92,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 ### Crash-free
 
 - **Definition**: crash-free users: of the people who used a release in the last 7 days, the share who had no crash. Crash-free sessions is the second view.
-- **Computed**: Sentry → Releases (release health), Android only: Sentry starts on iOS v1 with no DSN and disabled. It sends no performance data (`tracesSampleRate: 0`); release health comes from Sentry's sessions, which its native SDK tracks by default.
+- **Computed**: Sentry → Releases (release health), Android only: Sentry starts on iOS v1 with no DSN and disabled. It sends no performance data (`tracesSampleRate: 0`); release health comes from Sentry's sessions, which its native SDK tracks by default. Sentry gets its DSN once the store has read the usage-stats switch, a moment into each launch (`startSentry` in `src/analytics/sentry.ts`), so a crash before that, and anything from someone who turned the switch off, is in no number: Android vitals still counts those crashes.
 - **Target**: 99 % or more. **Alert**: under 99 %.
 - Until Sentry has a key, Android vitals in Play Console is the measure ([What can be measured today](#what-can-be-measured-today-without-analytics)).
 
@@ -144,5 +144,5 @@ Fifteen minutes:
 
 1. Data safety in Play Console, `docs/privacy.html` and the Play record (conflict 3), before the build with the keys goes out. iOS stays off.
 2. The gaps that would have skewed these numbers are closed in the code (TR-163): Done in Today's value sheet sends the check's `complete` (`src/ui/LogSheet.tsx`); Done and Minimum taken by Android's background task, with the app closed, send the listener's events, since the task starts PostHog itself once the store has applied the switch and waits up to 5 seconds for the send (`src/reminders/backgroundTask.android.ts`); and Month sends `open_grid` each time it comes into view (`app/(tabs)/_layout.tsx`). Check them in PostHog's live events on the first build with a key.
-3. Check on a device that turning the switch off also stops Sentry's sessions and native crash reports: `beforeSend` in `src/analytics/sentry.ts` drops the events it sees, and the native SDK sends its own.
+3. Turning the switch off stops Sentry at once in the code (TR-163): `Sentry.close()` closes the JavaScript client and the native SDK, which sent its own sessions and crash reports past `beforeSend`, and a launch with the switch off never gives Sentry its DSN. Check it on a device with the first build that carries one: with the switch off, that phone's sessions stop reaching Sentry's release health, then and after the next launch.
 4. Build the dashboard: one insight per metric above, and the two alerts.
