@@ -302,6 +302,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             </Animated.View>
           </Pressable>
           <Pressable
+            testID={`row-${a.id}`}
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
             accessibilityLabel={rowLabel(a.name, line)}
@@ -327,8 +328,8 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
       </Animated.View>
       {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} />}
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={a.name}>
-        <Button label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
-        <Button label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
+        <Button testID="row-menu-minimum" label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
+        <Button testID="row-menu-skip" label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
         <Button label={t('today.edit')} variant="ghost" onPress={() => { setSheet(null); router.push({ pathname: '/editor', params: { id: a.id } }); }} />
       </Sheet>
     </View>

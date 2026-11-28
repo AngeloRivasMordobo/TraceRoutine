@@ -1,0 +1,29 @@
+# The first activity saved with a reminder explains reminders and asks for the system's permission, when the system
+# was never asked (TR-58). The start allows notifications, so this usually finds nothing; when it does, it says yes,
+# in Spanish, the language of the flows that create activities.
+appId: app.traceroutine
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          when:
+            visible: Un aviso, solo los días que toca
+          commands:
+            - tapOn: Continuar
+            - tapOn:
+                text: Allow
+                optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          when:
+            visible: Un aviso, solo los días que toca
+          commands:
+            - tapOn: Activar avisos
+            - tapOn:
+                text: Allow
+                optional: true

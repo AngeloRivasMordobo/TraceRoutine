@@ -36,17 +36,17 @@ export default function FirstActivityScreen() {
         <Text style={[styles.lead, { color: th.muted }]}>{t('firstActivity.body')}</Text>
         <View style={{ marginTop: space[8], gap: space[3] }}>
           {SUGGESTIONS.map((s) => (
-            <Option key={s.key} kind="secondary" onPress={() => open(s)}>
+            <Option key={s.key} testID={`first-${s.key}`} kind="secondary" onPress={() => open(s)}>
               <View style={[styles.icon, { backgroundColor: rgba(th.accent, 0.14) }]}><ActivityIcon name={s.icon} color={th.accent} /></View>
               <Text style={[styles.optText, { color: th.text }]}>{t(`firstActivity.${s.key}`)}</Text>
             </Option>
           ))}
-          <Option kind="primary" onPress={() => open()}>
+          <Option testID="first-other" kind="primary" onPress={() => open()}>
             <Text style={[styles.optText, { color: th.accent, textAlign: 'center', flex: 1 }]}>{t('firstActivity.other')}</Text>
           </Option>
         </View>
         <View style={{ flex: 1, minHeight: NOT_NOW_SLOP.top }} />
-        <TextLink label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} hitSlop={NOT_NOW_SLOP} />
+        <TextLink testID="first-skip" label={t('firstActivity.skip')} color={th.subtle} onPress={() => router.replace('/(tabs)')} style={styles.skip} hitSlop={NOT_NOW_SLOP} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -62,13 +62,14 @@ const NOT_NOW_SLOP = { top: 4, bottom: 4 };
  * A suggestion on its surface, or "Something else" in the accent's outline: hovered and pressed they take the tints of a
  * secondary and a primary button, the suggestion's mixed into its surface so it stays opaque (TR-150).
  */
-function Option({ kind, onPress, children }: { kind: 'secondary' | 'primary'; onPress: () => void; children: ReactNode }) {
+function Option({ kind, onPress, testID, children }: { kind: 'secondary' | 'primary'; onPress: () => void; testID: string; children: ReactNode }) {
   const th = useTheme();
   const ui = usePressState();
   const primary = kind === 'primary';
   const rest = primary ? 'transparent' : th.surface;
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       accessibilityRole="button"
       {...ui.handlers}

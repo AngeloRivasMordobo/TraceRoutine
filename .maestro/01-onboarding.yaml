@@ -1,0 +1,33 @@
+# TR-76 · flow 1: from a first launch, in Spanish, through the onboarding's three pages to the first activity, made
+# from a suggestion ("Leer 3 veces por semana" fills the editor in); Create lands on Month with its row.
+appId: app.traceroutine
+name: Onboarding to the first activity
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=first-launch
+      READY: Tu rutina, a tu ritmo.
+- assertVisible: Cualquier actividad. Tu frecuencia real. Sin culpa.
+- tapOn:
+    id: onboarding-next
+- assertVisible: No todo es diario
+- tapOn:
+    id: onboarding-next
+- assertVisible: Los días malos también cuentan
+- tapOn:
+    id: onboarding-start
+- assertVisible: '¿Qué quieres sostener\?'
+- tapOn:
+    id: first-read
+- assertVisible: Nueva actividad
+- tapOn:
+    id: editor-name
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: editor-save
+- tapOn:
+    id: editor-save
+- runFlow: common/reminder-prompt.yaml
+- assertVisible: Leer, 3 veces por semana

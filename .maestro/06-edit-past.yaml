@@ -1,0 +1,42 @@
+# TR-76 · flow 6 (critical): edit the past in Month's grid, from the sample in Spanish. A tap on a past day goes done →
+# minimum → skipped → empty and round again, and the month's number follows (a minimum counts, a skip does not); a
+# hold opens the day, where a missed training is made done.
+appId: app.traceroutine
+name: Edit the past in the grid
+tags:
+  - critical
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: tab-month
+- assertVisible: agosto 2026
+- assertVisible: 'Constancia global: 96%'
+- assertVisible: 'Tratamiento, 24 ago: hecha'
+- tapOn:
+    id: cell-treatment-2026-08-24
+- assertVisible: 'Tratamiento, 24 ago: mínima'
+- assertVisible: 'Constancia global: 96%'
+- tapOn:
+    id: cell-treatment-2026-08-24
+- assertVisible: 'Tratamiento, 24 ago: omitida'
+- assertVisible: 'Constancia global: 93%'
+- tapOn:
+    id: cell-treatment-2026-08-24
+- assertVisible: 'Tratamiento, 24 ago: no hecha'
+- tapOn:
+    id: cell-treatment-2026-08-24
+- assertVisible: 'Tratamiento, 24 ago: hecha'
+- assertVisible: 'Constancia global: 96%'
+- assertVisible: 'Entrenar, 22 ago: no hecha · Empuje'
+- longPressOn:
+    id: cell-gym-2026-08-22
+- assertVisible: Entrenar · 22 ago
+- tapOn:
+    id: log-state-done
+- tapOn:
+    id: log-confirm
+- assertVisible: 'Entrenar, 22 ago: hecha · Empuje'

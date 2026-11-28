@@ -1,0 +1,60 @@
+# End-to-end flows (TR-76)
+
+Ten [Maestro](https://maestro.mobile.dev) flows, one per critical flow of the app, for iOS and Android:
+
+| Flow | What it does | Tag |
+|---|---|---|
+| `01-onboarding.yaml` | First launch → the onboarding's three pages → a suggested first activity → Month | |
+| `02-create-presets.yaml` | An activity with each of the editor's 7 presets, each from an empty start → its row in Month | `critical` |
+| `03-mark-done.yaml` | Today: done with a tap, an amount through "¿Cuánto?", a second tap undoes | `critical` |
+| `04-minimum.yaml` | Today: the minimum by a long press and by the row's menu; Month draws it | |
+| `05-skip-other.yaml` | Today: skip with "Otro" and its words; Month's day sheet keeps them as the note | |
+| `06-edit-past.yaml` | Month: a past day through done → minimum → skipped → empty; a missed day made done | `critical` |
+| `07-change-month.yaml` | Month: July, August, September | |
+| `08-language-theme.yaml` | Settings: English and back, each theme | |
+| `09-export-csv.yaml` | Settings: Export CSV up to the system's share sheet, both files | |
+| `10-delete-all.yaml` | Settings: Delete all data with BORRAR, then with DELETE in English | |
+
+The three critical ones (create, mark done, edit the past) carry the tag `critical`. `common/` holds the steps the
+flows share; Maestro runs them only from the flows (`config.yaml`).
+
+## The QA link
+
+Every flow starts the app as just installed (`launchApp` with `clearState`, notifications allowed) and opens
+
+```
+traceroutine://qa/seed?today=2026-08-26&lang=es
+```
+
+which replaces all the app's data with a fixed start and keeps "today" on that date until the app is relaunched, so
+the flows never depend on the calendar or on what the phone held (`src/navigation/qaSeed.ts`, `seedForQa` in
+`src/store/appStore.ts`). `data=empty` starts with no activity, and `data=first-launch` with none and the onboarding;
+without it the app holds the sample activities of `src/store/sample.ts` and their logs. Only a **QA build**
+(`EXPO_PUBLIC_QA_BUILD=1`, `src/qa.ts`) takes the link; a store build treats it as a link it has no screen for and
+changes nothing. The flows wipe the app's data: run them on an emulator or a simulator, never on a phone whose data
+matters.
+
+## Running them
+
+1. Install Maestro (it needs Java 17 or later) with its installer:
+   `curl -fsSL "https://get.maestro.mobile.dev" | bash`
+2. Install a QA build on an emulator or a simulator, one of:
+   - Android: `npx eas build --profile qa --platform android` and install the APK it links to, or build one locally:
+     `EXPO_PUBLIC_QA_BUILD=1 npx expo run:android --variant release`.
+   - iOS simulator: `EXPO_PUBLIC_QA_BUILD=1 npx expo run:ios --configuration Release`. (The `--profile qa` build of
+     EAS is an ad hoc build for registered iPhones, which a simulator cannot install.)
+3. Run them from the repo's root:
+   - all ten: `maestro test .maestro`
+   - the three critical ones: `maestro test --include-tags=critical .maestro`
+   - one: `maestro test .maestro/03-mark-done.yaml`
+
+With an emulator and a simulator both running, pick one with `maestro --device <id> test …`. On a failure Maestro
+keeps a screenshot and its logs in `~/.maestro/tests/` (or in the folder `--debug-output` names).
+
+## Changing a flow
+
+The flows find the app's controls by their test ids (`testID`, which changes nothing on screen) and check what it
+says with its words in the flow's language, a regex character escaped (`'¿Borrar todos los datos\?'`): Maestro reads
+a text as a regular expression. `src/release/e2eFlows.test.ts` reads every flow as Maestro does and fails when a text
+or an id is not one the app shows at that step, drawing the screens in the state each flow reaches. When a flow
+reaches a new state, add it to that flow's walk there. Type only ASCII: Android's text input takes nothing else.

@@ -71,7 +71,7 @@ function StepButton({ glyph, label, disabled, onPress }: { glyph: string; label:
   );
 }
 
-type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPress' | 'onPressOut' | 'accessibilityActions' | 'onAccessibilityAction'> & {
+type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPress' | 'onPressOut' | 'accessibilityActions' | 'onAccessibilityAction' | 'testID'> & {
   label: string;
   on?: boolean;
   accessibilityLabel?: string;

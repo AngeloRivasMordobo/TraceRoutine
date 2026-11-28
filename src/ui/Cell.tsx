@@ -25,9 +25,11 @@ interface Props {
   onLongPress?: () => void;
   /** How far past the cell a tap still lands on it: 6 on each side, unless the cells beside it need their own (TR-51). */
   hitSlop?: number | Insets;
+  /** How the end-to-end flows find the day (TR-76): it changes nothing on screen. */
+  testID?: string;
 }
 
-export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress, hitSlop = 6 }: Props) {
+export function Cell({ state, color, letter = '', size = 26, isToday, disabled, accessibilityLabel, onPress, onLongPress, hitSlop = 6, testID }: Props) {
   const th = useTheme();
   const reduceMotion = useReduceMotion();
   const ui = usePressState();
@@ -51,6 +53,7 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
   if (!onPress && !onLongPress) return content;
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}

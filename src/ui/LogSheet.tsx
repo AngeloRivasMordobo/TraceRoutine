@@ -67,7 +67,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
       {mode === 'full' && (
         <View style={styles.row}>
           {([null, 'done', 'min', 'skip'] as (LogState | null)[]).map((s) => (
-            <Chip key={s ?? 'empty'} label={s ? t(`states.${s}`) : t('month.empty')} on={state === s} onPress={() => setState(s)} />
+            <Chip key={s ?? 'empty'} testID={`log-state-${s ?? 'empty'}`} label={s ? t(`states.${s}`) : t('month.empty')} on={state === s} onPress={() => setState(s)} />
           ))}
         </View>
       )}
@@ -77,6 +77,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
         <View>
           <Help>{`${t('today.valueHelp')}${unit ? ` · ${unit}` : ''}`}</Help>
           <Input
+            testID="log-value"
             value={value}
             onChangeText={setValue}
             keyboardType="decimal-pad"
@@ -99,12 +100,13 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
           <Help>{t('today.skipHelp')}</Help>
           <View style={[styles.row, { marginTop: space[3] }]}>
             {REASONS.map((r) => (
-              <Chip key={r} label={t(`today.reason${r.charAt(0).toUpperCase()}${r.slice(1)}`)} on={reason === r} onPress={() => setReason(reason === r ? null : r)} />
+              <Chip key={r} testID={`log-reason-${r}`} label={t(`today.reason${r.charAt(0).toUpperCase()}${r.slice(1)}`)} on={reason === r} onPress={() => setReason(reason === r ? null : r)} />
             ))}
           </View>
           {/* "Other" takes a short free text (TR-42). The full edit asks for it in its own note field below. */}
           {otherWords && (
             <Input
+              testID="log-other-words"
               value={note}
               onChangeText={setNote}
               maxLength={NOTE_MAX}
@@ -129,7 +131,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
           />
         </View>
       )}
-      <Button label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
+      <Button testID="log-confirm" label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
       {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); trackDone(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>

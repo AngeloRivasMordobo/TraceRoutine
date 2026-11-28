@@ -110,6 +110,7 @@ export default function SettingsScreen() {
               options={LANGS.map((l) => ({ value: l, label: l.toUpperCase() }))}
               value={lang}
               onChange={(l) => { appStore.setLang(l); track('language', { lang: l }); }}
+              testID="settings-lang"
             />
           </Row>
           <Row icon="theme" label={t('settings.theme')}>
@@ -117,6 +118,7 @@ export default function SettingsScreen() {
               options={[{ value: 'dark', label: t('settings.dark') }, { value: 'light', label: t('settings.light') }, { value: 'auto', label: t('settings.auto') }]}
               value={themeMode}
               onChange={(v) => { appStore.setThemeMode(v); track('theme', { theme: v }); }}
+              testID="settings-theme"
             />
           </Row>
           <Row icon="bell" label={t(`reminders.permission${perm.charAt(0).toUpperCase()}${perm.slice(1)}`)}>
@@ -132,7 +134,7 @@ export default function SettingsScreen() {
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
           )}
-          <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} />
+          <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
           {/* iOS v1 sends nothing ("Data Not Collected"), so a sharing switch would describe something the
@@ -152,7 +154,7 @@ export default function SettingsScreen() {
                 .catch(() => Alert.alert(t('settings.feedback'), SUPPORT_EMAIL));
             }}
           />
-          <ActionRow icon="trash" label={t('settings.deleteAll')} danger onPress={() => setDeleteStep(1)} />
+          <ActionRow icon="trash" label={t('settings.deleteAll')} danger onPress={() => setDeleteStep(1)} testID="settings-delete-all" />
         </View>
 
         {archived.length > 0 && (
@@ -210,12 +212,12 @@ export default function SettingsScreen() {
       <Sheet visible={deleteStep === 1} onClose={() => setDeleteStep(0)} title={t('settings.deleteTitle')}>
         <Text style={{ color: th.muted }}>{t('settings.deleteBody')}</Text>
         <Button label={t('settings.deleteBackupFirst')} variant="secondary" onPress={() => { setDeleteStep(0); void exportBackup(); }} style={{ marginTop: space[4] }} />
-        <Button label={t('settings.deleteContinue')} variant="ghost" onPress={() => setDeleteStep(2)} />
+        <Button testID="delete-continue" label={t('settings.deleteContinue')} variant="ghost" onPress={() => setDeleteStep(2)} />
       </Sheet>
       <Sheet visible={deleteStep === 2} onClose={() => { setDeleteStep(0); setTyped(''); }} title={t('settings.deleteType')}>
-        <Input value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder={t('settings.deleteWord')}  />
+        <Input testID="delete-word" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder={t('settings.deleteWord')}  />
         {/* Until the word is typed the button is disabled, and dimmed as every disabled control is (TR-150). */}
-        <Button label={t('settings.deleteAll')} tone="danger" disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} style={{ marginTop: space[4] }} />
+        <Button testID="delete-confirm" label={t('settings.deleteAll')} tone="danger" disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} style={{ marginTop: space[4] }} />
       </Sheet>
       <ToastHost />
     </SafeAreaView>
@@ -237,14 +239,15 @@ function archivedNote(merge: number, replace: number): string | null {
 /**
  * The design's pill toggle: one rounded outline, the active option tinted from the accent ramp. The pill clips its
  * options to its rounded outline, and a view that clips drops a touch outside its own bounds before it asks its
- * options, so it takes their slop too: without it they took taps over their 30 points only (TR-75).
+ * options, so it takes their slop too: without it they took taps over their 30 points only (TR-75). Each option's test
+ * id is `testID` and its value ("settings-theme-light"), for the end-to-end flows (TR-76).
  */
-function PillSeg<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+function PillSeg<T extends string>({ options, value, onChange, testID }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; testID: string }) {
   const th = useTheme();
   return (
     <View style={[styles.pill, { borderColor: th.line }]} hitSlop={PILL_SLOP} accessibilityRole="radiogroup">
       {options.map((o) => (
-        <PillOption key={o.value} label={o.label} on={o.value === value} onPress={() => onChange(o.value)} />
+        <PillOption key={o.value} testID={`${testID}-${o.value}`} label={o.label} on={o.value === value} onPress={() => onChange(o.value)} />
       ))}
     </View>
   );
@@ -265,12 +268,13 @@ const PILL_SLOP = { top: 7, bottom: 7 };
  * takes the secondary tints, the chosen one's mixed into its accent tint, and the focus ring inside the pill, which clips
  * (TR-150).
  */
-function PillOption({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+function PillOption({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
   const th = useTheme();
   const ui = usePressState();
   const ground = on ? th.accentTint : undefined;
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="radio"
       accessibilityState={{ selected: on }}
       onPress={onPress}
@@ -287,11 +291,12 @@ function PillOption({ label, on, onPress }: { label: string; on: boolean; onPres
  * accent text, as the canvas hovers these rows (TR-150). The danger row keeps its colour and takes a ghost button's
  * tint of it instead, as the other danger controls do.
  */
-function ActionRow({ icon, label, onPress, danger }: { icon: UIIconKey; label: string; onPress: () => void; danger?: boolean }) {
+function ActionRow({ icon, label, onPress, danger, testID }: { icon: UIIconKey; label: string; onPress: () => void; danger?: boolean; testID?: string }) {
   const th = useTheme();
   const ui = usePressState();
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       onPress={onPress}
       {...ui.handlers}

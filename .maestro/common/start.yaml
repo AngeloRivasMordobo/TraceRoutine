@@ -1,0 +1,16 @@
+# How every flow starts (TR-76): the app as just installed, with notifications allowed so that saving an activity
+# with a reminder asks nothing, then the QA link, which replaces its data with a fixed start and pins "today" to the
+# link's date (src/navigation/qaSeed.ts). Only a QA build takes the link: see ../README.md.
+#   LINK   the QA link, traceroutine://qa/seed?today=YYYY-MM-DD&lang=es|en[&data=empty|first-launch]
+#   READY  a text the start shows once the link is taken: Today's date, or the onboarding's tagline
+appId: app.traceroutine
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: allow
+- runFlow:
+    file: seed.yaml
+    env:
+      LINK: ${LINK}
+      READY: ${READY}

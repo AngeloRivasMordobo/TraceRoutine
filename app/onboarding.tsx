@@ -115,9 +115,9 @@ export default function OnboardingScreen() {
           {[0, 1, 2].map((i) => <View key={i} style={[styles.dot, { backgroundColor: i === step ? th.kicker : th.line }]} />)}
         </View>
         {step === 2
-          ? <Button label={t('onboarding.start')} onPress={() => finish(false)} />
-          : <Button label={t('onboarding.next')} onPress={() => goTo(step + 1)} />}
-        <TextLink label={t('onboarding.skip')} color={th.subtle} onPress={() => finish(true)} style={styles.skip} hitSlop={SKIP_SLOP} />
+          ? <Button testID="onboarding-start" label={t('onboarding.start')} onPress={() => finish(false)} />
+          : <Button testID="onboarding-next" label={t('onboarding.next')} onPress={() => goTo(step + 1)} />}
+        <TextLink testID="onboarding-skip" label={t('onboarding.skip')} color={th.subtle} onPress={() => finish(true)} style={styles.skip} hitSlop={SKIP_SLOP} />
       </View>
     </SafeAreaView>
   );

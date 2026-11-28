@@ -37,9 +37,9 @@ export default function MonthScreen() {
   // Keyboard focus rings the month's number, as every control (TR-150).
   const overallUi = usePressState();
 
-  // The canvas's 34-point round button, here the month's arrows.
+  // The canvas's 34-point round button, here the month's arrows; their test ids are for the end-to-end flows (TR-76).
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
-    <Button variant="icon" icon={icon} size={ARROW} iconSize={14} label={label} hitSlop={delta < 0 ? PREV_SLOP : NEXT_SLOP} onPress={() => setYm(shiftMonth(y, m, delta))} />
+    <Button testID={delta < 0 ? 'month-prev' : 'month-next'} variant="icon" icon={icon} size={ARROW} iconSize={14} label={label} hitSlop={delta < 0 ? PREV_SLOP : NEXT_SLOP} onPress={() => setYm(shiftMonth(y, m, delta))} />
   );
 
   return (

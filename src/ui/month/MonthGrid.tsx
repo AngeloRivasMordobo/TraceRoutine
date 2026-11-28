@@ -103,6 +103,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                     {cells.map((c, i) => (
                       <View key={c.date} style={{ marginRight: gapAfter(i) }}>
                         <Cell
+                          testID={`cell-${activity.id}-${c.date}`}
                           state={c.state}
                           color={hue}
                           size={size}

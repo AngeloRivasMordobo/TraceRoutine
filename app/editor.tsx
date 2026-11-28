@@ -321,7 +321,7 @@ export default function EditorScreen() {
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : undefined}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
           <FieldLabel style={{ marginTop: 0 }}>{t('editor.name')}</FieldLabel>
-          <Input {...at('name')} value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
+          <Input {...at('name')} testID="editor-name" value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
           <ErrorText>{err('name')}</ErrorText>
 
           <FieldLabel>{t('editor.icon')}</FieldLabel>
@@ -375,7 +375,7 @@ export default function EditorScreen() {
               at the screen's edge, with nothing to say there were more (TR-33). */}
           <View style={styles.rowGap}>
             {PRESET_IDS.map((p) => (
-              <Chip key={p} label={t(`presets.${p}`)} on={preset === p} onPress={() => patchFreq((r) => applyPreset(r, p, { cycleSteps: localizedCycleSteps(lang) }))} />
+              <Chip key={p} testID={`preset-${p}`} label={t(`presets.${p}`)} on={preset === p} onPress={() => patchFreq((r) => applyPreset(r, p, { cycleSteps: localizedCycleSteps(lang) }))} />
             ))}
           </View>
           <View style={{ marginTop: space[3] }}>
@@ -543,7 +543,7 @@ export default function EditorScreen() {
 
           <View style={{ height: space[10] }} />
           {/* Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31). */}
-          <Button label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
+          <Button testID="editor-save" label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />

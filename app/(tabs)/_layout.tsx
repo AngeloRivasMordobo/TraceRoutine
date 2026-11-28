@@ -78,12 +78,18 @@ const LABELLED = {
 /**
  * A labelled tab's options. iOS has no tab role for a view, so React Navigation names a tab "Today, tab, 1 of 5" for
  * VoiceOver, the "+" counted, but only while it draws the label itself. TabLabel draws it now, so the tab is given that
- * name here, in the app's language.
+ * name here, in the app's language. Its button's test id (`tab-today`, `tab-month`…) is how the end-to-end flows of
+ * .maestro/ find it in either language (TR-76); it changes nothing on screen.
  */
 function tab(slot: keyof typeof LABELLED) {
   const title = t(LABELLED[slot].title);
   const named = t('tabs.named', { name: title, n: SLOTS.indexOf(slot) + 1, count: SLOTS.length });
-  return { title, tabBarIcon: icon(LABELLED[slot].glyph), tabBarAccessibilityLabel: Platform.OS === 'ios' ? named : undefined };
+  return {
+    title,
+    tabBarIcon: icon(LABELLED[slot].glyph),
+    tabBarAccessibilityLabel: Platform.OS === 'ios' ? named : undefined,
+    tabBarButtonTestID: `tab-${slot === 'index' ? 'today' : slot}`,
+  };
 }
 
 /**
@@ -99,6 +105,7 @@ function PlusTabButton() {
   return (
     <View style={styles.plusSlot}>
       <Pressable
+        testID="tab-new"
         accessibilityRole="button"
         accessibilityLabel={t('editor.newTitle')}
         onPress={() => router.push('/editor')}

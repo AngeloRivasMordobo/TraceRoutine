@@ -1,0 +1,13 @@
+# Closes the system's share sheet (TR-76) as each platform offers it: Android's back, iOS's Close.
+appId: app.traceroutine
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Close

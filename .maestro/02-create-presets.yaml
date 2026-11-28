@@ -1,0 +1,92 @@
+# TR-76 · flow 2 (critical): an activity made with each of the editor's 7 presets, in Spanish. Five activities can be
+# active at a time, so each one is made from an empty start; Create lands on Month, where its row names its
+# frequency.
+appId: app.traceroutine
+name: Create an activity with each preset
+tags:
+  - critical
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Meditar
+      PRESET: daily
+- runFlow: common/reminder-prompt.yaml
+- assertVisible: Meditar, Todos los días
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Correr
+      PRESET: everyOtherDay
+- assertVisible: Correr, Día por medio
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Fisioterapia
+      PRESET: mwf
+- assertVisible: Fisioterapia, Lun · Mié · Vie
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Leer
+      PRESET: threePerWeek
+- assertVisible: Leer, 3 veces por semana
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Regar
+      PRESET: everyN
+- assertVisible: Regar, Cada 3 días
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Limpiar
+      PRESET: weekends
+- assertVisible: Limpiar, Sáb · Dom
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es&data=empty
+      READY: 26 de agosto
+- runFlow:
+    file: common/create-activity.yaml
+    env:
+      NAME: Gimnasio
+      PRESET: pushPullLegs
+- assertVisible: 'Gimnasio, Ciclo: Empuje › Jalón › Pierna › descanso'

@@ -76,11 +76,11 @@ export function Button({ label, variant = 'primary', tone = 'accent', icon, glyp
  * A control that is only words (Unarchive, Skip, Not now): in `color` at rest, the accent text hovered or pressed, as
  * the canvas hovers Settings' rows (TR-150).
  */
-export function TextLink({ label, color, onPress, style, hitSlop }: { label: string; color: string; onPress: () => void; style?: StyleProp<ViewStyle>; hitSlop?: PressableProps['hitSlop'] }) {
+export function TextLink({ label, color, onPress, style, hitSlop, testID }: { label: string; color: string; onPress: () => void; style?: StyleProp<ViewStyle>; hitSlop?: PressableProps['hitSlop']; testID?: string }) {
   const th = useTheme();
   const ui = usePressState();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={hitSlop} {...ui.handlers} style={[style, ui.focused && focusRing(th)]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" hitSlop={hitSlop} {...ui.handlers} style={[style, ui.focused && focusRing(th)]}>
       <Text style={[styles.link, { color: stateInk(th, color, ui) }]}>{label}</Text>
     </Pressable>
   );
