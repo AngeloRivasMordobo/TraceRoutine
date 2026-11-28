@@ -816,6 +816,42 @@ describe('A link that comes while the editor is open (TR-144)', () => {
   });
 });
 
+describe("The editor's back arrow (TR-159)", () => {
+  // The first activity's editor has nothing under it: first-activity replaces itself with it. With changes, Android's
+  // back asks and Discard goes back to the first-activity screen; the arrow (Cancel to a screen reader) landed on Today,
+  // after Discard or with no changes. It goes where Android's back goes now. Every other editor's arrow is as it was.
+  // With no changes the arrow leaves at once; with changes it asks first and Discard leaves the same way, which a
+  // static render cannot reach (src/ui/editor/editorModel.test.ts reads it from the screen).
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** Tap the arrow of the editor opened with `params`, with a screen under it or not, and say where the app went. */
+  function arrow(os: 'ios' | 'android', params: Record<string, string>, canGoBack: boolean) {
+    route.params = params;
+    route.canGoBack = canGoBack;
+    route.replaced = [];
+    route.backs = 0;
+    render(Editor, os, 'en');
+    press(t('editor.cancel', undefined, 'en'));
+    expect(alerts).toEqual([]); // nothing changed: nothing to ask
+    return { replaced: route.replaced, backs: route.backs };
+  }
+  for (const os of ['ios', 'android'] as const) {
+    it(`takes the first activity's editor back to the first-activity screen (${os})`, () => {
+      // Opened from a suggestion ("Train every other day") or from "Something else".
+      for (const params of [{ first: '1', preset: 'everyOtherDay', icon: 'barbell', color: 'amber', name: 'Train', end: '' }, { first: '1' }] as Record<string, string>[]) {
+        expect(arrow(os, params, false), JSON.stringify(params)).toEqual({ replaced: ['/first-activity'], backs: 0 });
+      }
+    });
+    it(`leaves every other editor's arrow as it was: Today alone, back over a screen (${os})`, () => {
+      expect(arrow(os, {}, false), "a link's editor, with the app closed").toEqual({ replaced: ['/(tabs)'], backs: 0 });
+      expect(arrow(os, {}, true), "the \"+\"'s").toEqual({ replaced: [], backs: 1 });
+      appStore.upsertActivity({ ...newDraft('ink', appStore.getState().today), name: 'Ink' });
+      expect(arrow(os, { id: 'ink' }, true), 'an edit').toEqual({ replaced: [], backs: 1 });
+    });
+  }
+});
+
 describe('Where the app lands after Create (TR-37)', () => {
   // The canvas lands on Month after Create, wherever the editor was opened from: Today's "+" (or any tab's), Month's
   // and Stats' "New activity", traceroutine://new, the first activity. The app went back to that screen, all but the

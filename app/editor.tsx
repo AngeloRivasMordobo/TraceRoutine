@@ -268,7 +268,11 @@ export default function EditorScreen() {
     if (existing || heldElsewhere(hold)) dismiss();
     else landOnMonth();
   };
-  const cancel = () => (touched ? askDiscard() : dismiss());
+  // The back arrow (Cancel to a screen reader) leaves as Android's back does (TR-159): back to the screen under the
+  // editor, or with nothing under it for where the editor belongs, the first-activity screen for the first activity's,
+  // which landed on Today. With changes it asks first, and Discard leaves the same way.
+  const close = () => (router.canGoBack() ? dismiss() : leaveHome());
+  const cancel = () => (touched ? askDiscard(close) : close());
   const remove = () => {
     Alert.alert(t('editor.deleteConfirm', { name: draft.name }), undefined, [
       { text: t('editor.cancel'), style: 'cancel' },

@@ -166,6 +166,16 @@ describe('editor model', () => {
       expect(screen, why).toMatch(/BackHandler\.addEventListener\('hardwareBackPress', holdBack\(navigation, \(\) => askDiscard\(leaveHome\)\)\)/);
       expect(screen, why).toMatch(/const leaveHome = useCallback\(\(\) => \{\s*leaving\.current = true;\s*router\.replace\(editorHome\(firstParam === '1'\)\);\s*\}, \[router, firstParam\]\);/);
     });
+    it("is where the editor's back arrow leaves for with nothing under it, after Discard as with no changes", () => {
+      // The first activity's arrow landed on Today, where Android's back, after Discard, goes to the first-activity
+      // screen. A screen render cannot change the draft, so the Discard half is read from the screen (the half with no
+      // changes is pressed in src/release/iosScreens.test.ts).
+      const screen = readFileSync(fileURLToPath(new URL('../../../app/editor.tsx', import.meta.url)), 'utf8');
+      const why = "app/editor.tsx's back arrow (cancel) leaves as Android's back does (TR-159): find where it does now and update this test";
+      expect(screen, why).toMatch(/const close = \(\) => \(router\.canGoBack\(\) \? dismiss\(\) : leaveHome\(\)\);/);
+      expect(screen, why).toMatch(/const cancel = \(\) => \(touched \? askDiscard\(close\) : close\(\)\);/);
+      expect(screen, why).toMatch(/<Button variant="icon" icon="back" [^>]*label=\{t\('editor\.cancel'\)\} onPress=\{cancel\} \/>/);
+    });
   });
   it('has a message for every error, in both languages (an invalid start showed the key "editor.errStart")', () => {
     for (const key of Object.values(DRAFT_ERROR_TEXT)) {
