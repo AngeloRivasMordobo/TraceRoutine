@@ -1,0 +1,151 @@
+# Success metrics (TR-89)
+
+What TraceRoutine counts as success, how each number is defined and computed, and what can be read today. The targets come from the plan (§12): activation, retention, average consistency, use of the minimum and the skip, the free limit, interest in Pro, crashes, and, from v1.1, shared months and Pro conversion. Angelo owns them; they are read in 15 minutes once a week ([Every week](#every-week), [`how-we-work.md`](how-we-work.md)).
+
+## Where things stand
+
+- **Analytics is off.** No build sends an event today. Android is allowed to (`analyticsAllowed('android')` in `src/analytics/policy.ts`), but the EAS `production` environment carries no PostHog or Sentry key, so the app keeps its console sink and sends nothing, and Google Play's Data safety says no data is collected. It stays off until TR-104 sets PostHog and Sentry up, and before a key ships, Data safety, `docs/privacy.html` and [`store/google-play/GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md) change first (conflict 3 there).
+- **Never on iOS v1.** iOS collects nothing ("Data Not Collected" on the App Store): `analyticsAllowed('ios')` is `false`, so PostHog and Sentry do not start on iOS whatever keys a build carries. Every number below that comes from events is an Android number. Turning analytics on for iOS is a release decision of its own (`docs/RELEASE-IOS.md` §5).
+- **Until then**, what can be measured comes from the stores: [What can be measured today](#what-can-be-measured-today-without-analytics).
+
+## What a metric may use
+
+No metric here needs personal data, and none may.
+
+- An **installation** is PostHog's anonymous id, random and kept by the app on the phone: there is no account, no name, and no device or advertising id. A reinstall is a new installation. PostHog runs with GeoIP off (`disableGeoip`), so there is no location either.
+- **Events** are the names in `EventName` (`src/analytics/index.ts`), with only the properties `ALLOWED_PROPS` lets through. `sanitize()` drops any other property and any string with a space or longer than 24 characters, so an activity's name or a note never leaves the phone.
+- **Super properties** travel with every event: `active_activities`, `frequency_types`, `lang`, `theme` and `reminders_enabled` (`src/analytics/watch.ts`), and `platform` (`src/analytics/posthog.ts`). Counts and types, never names.
+- **Opt-out**: with Settings → "Share anonymous usage stats" off, `track` drops every event before it is sent, so the people who opt out are in no number.
+- **No screen or app-open events**: PostHog runs with `captureAppLifecycleEvents: false` and no screen tracking, so an installation that opens the app and logs nothing leaves no trace. "Active" below means it logged something.
+- **Days** are the PostHog project's days, counted from an installation's first event.
+
+## The events
+
+Every event the app defines, the properties a metric may read, and when it is sent. `src/about/docs.test.ts` fails if this table lists an event or a property the code does not have, or leaves one out.
+
+| Event | Properties | Sent when |
+|---|---|---|
+| `onboarding_completed` | none | Onboarding finished with "Start": the first event of an installation |
+| `onboarding_skipped` | none | Onboarding left with "Skip" |
+| `create_activity` | `type`, `anchor`, `first_activity` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity |
+| `complete` | `type`, `source` | A day marked done on Today (with `type`), or with "Done" on a reminder while the app is running (with `source` = `notification`) |
+| `minimum` | `type`, `source` | The same for the minimum version |
+| `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
+| `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
+| `free_limit_reached` | `active` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active |
+| `pro_interest` | none | "Let me know when it's ready" on the Pro card, on Android only (iOS shows no Pro card). The button turns off after the tap |
+| `export` | `activities`, `logs` | Export CSV, with how many of each |
+| `backup` | none | Save backup (JSON) |
+| `import` | `mode`, `logs` | Import backup, with "Replace everything" or "Merge" |
+| `language` | `lang` | The language changed in Settings |
+| `theme` | `theme` | The theme changed in Settings |
+| `reminders_scheduled` | `count` | The reminder plan scheduled again (at launch, on return to the app, after any change), when notifications are allowed |
+| `open_grid` | none | Defined, but no screen sends it yet |
+
+## The metrics
+
+### Activation
+
+- **Definition**: the share of new installations that create an activity whose frequency is not daily within 24 hours of their first event.
+- **Computed**: a PostHog funnel by week of the first step. Step 1: `onboarding_completed` or `onboarding_skipped`, first time. Step 2: `create_activity` with `type` other than `daily`. Conversion window: 24 hours.
+- **Target**: 40 % or more (plan §12). **Alert**: under 30 % ([Alerts](#alerts)).
+- `type` is the rule's type, so a rule of another type that is due every day (every 1 day, all seven weekdays, 7 times a week) counts as not daily; the event does not carry the days. The guided first activity preselects "Every other day" (TR-71), so `first_activity` splits the activation it brought from the rest.
+
+### Retention: D1, D7 and D30
+
+- **Active day**: a day on which an installation sends a use event: `create_activity`, `complete`, `minimum`, `skip` or `edit_past`. Settings, exports, backups and `reminders_scheduled`, which the app sends on its own, do not make a day active.
+- **Definition**: of the installations whose first event fell on day 0, the share active on day 1, on day 7 and on day 30 (that day exactly).
+- **Computed**: a PostHog retention insight with daily periods. Start event: `onboarding_completed` or `onboarding_skipped`, first time. Return event: any use event. Read at days 1, 7 and 30.
+- **Reference**: a D30 above 10 % is already good (plan §12). D1 and D7 have no target yet: watch how they move.
+
+### Average consistency
+
+- **Definition**: for each installation active in a calendar month, the month's consistency as Month shows it: `consistency()` summed with `aggregate()` (`src/engine/consistency.ts`) over its activities, where done and the minimum count as done, off days never count and today, while pending, never counts. The metric is the mean of those numbers, each installation weighing the same.
+- **Computed**: not from today's events. None of them says which days were due, and a due day left empty sends nothing, so the denominator is missing.
+- **What it would take**: the phone works the number out itself and sends it once a month, rounded to tens (for example an event with `pct: 80` for the month just closed), with no activity, name or date in it. That is a new event and code, a ticket of its own after TR-104.
+
+### Frequency types created
+
+- **Definition**: of the activities created in a period, the share of each frequency type (`daily`, `everyN`, `weekdays`, `perWeek`, `cycle`), and for `everyN` and `cycle`, the two types that offer "If you miss a day", the share that follows the calendar (`calendar`) or counts from the last time (`relative`).
+- **Computed**: `create_activity` broken down by `type`; then by `anchor`, filtered to `everyN` and `cycle` (the other types carry the editor's default). Split by `first_activity` to tell the guided first activity from the rest. The super property `frequency_types` says which types an installation keeps active.
+- An edit that changes an activity's type sends nothing.
+
+### Use of the minimum and the skip
+
+- **Minimum share**: `minimum` / (`complete` + `minimum`): of the days marked done or minimum on Today and on reminders, the share that were the minimum.
+- **Skip share**: `skip` / (`complete` + `minimum` + `skip`).
+- **Installations that use them**: of the installations active in a month, the share that sent at least one `minimum`, and at least one `skip`.
+- **Skip reasons**: `skip` broken down by `reason`.
+- **Past edits**: `edit_past` by `state`, read apart: a tap on a Month cell sends one event per step of its cycle (done, minimum, skipped, empty), so it counts taps, not days.
+- Undoing a day (a second tap on Today's check) sends nothing, so these count marks, not the days that stayed marked.
+
+### The free limit: `free_limit_reached`
+
+- **Definition**: of the installations active in a month, the share refused at least once at the active limit; and the number of refusals.
+- **Computed**: unique installations with `free_limit_reached` over installations with a use event in the month. `active` says how many were active when it was refused.
+
+### Interest in Pro: `pro_interest`
+
+- **Definition**: the share of Android installations that tap "Let me know when it's ready" (once each: the button turns off), and the same share among those that reached the free limit first.
+- **Computed**: unique installations with `pro_interest`; a funnel from `free_limit_reached` to `pro_interest`. iOS has no Pro card (`showsPro('ios')` is `false`), so it never sends it.
+
+### Crash-free
+
+- **Definition**: crash-free users: of the people who used a release in the last 7 days, the share who had no crash. Crash-free sessions is the second view.
+- **Computed**: Sentry → Releases (release health), Android only: Sentry starts on iOS v1 with no DSN and disabled. It sends no performance data (`tracesSampleRate: 0`); release health comes from Sentry's sessions, which its native SDK tracks by default.
+- **Target**: 99 % or more. **Alert**: under 99 %.
+- Until Sentry has a key, Android vitals in Play Console is the measure ([What can be measured today](#what-can-be-measured-today-without-analytics)).
+
+### From v1.1: `share_month` and conversion
+
+- **Shared months**: `share_month` does not exist yet; it comes with sharing the month as an image (TR-92). Definition: of the installations active in a month, the share that share a month at least once. The image goes through the system share sheet and never reaches PostHog; the event carries nothing about it.
+- **Conversion**: comes with the Pro purchase (TR-96, RevenueCat). Definition: the share of installations that buy Pro within 30 days of their first event. Reference: 3 to 5 % (plan §12). The numbers come from RevenueCat and the stores' sales reports, not from PostHog. iOS v1 sells nothing.
+
+## Alerts
+
+| Alert | When | Where |
+|---|---|---|
+| Activation | Under 30 % for a whole week. With few new installations a week (fewer than about 30) a percentage is noise: read the counts instead. | PostHog: an alert on the activation funnel |
+| Crash-free | Crash-free users under 99 % on the latest release | Sentry: a metric alert on release health |
+
+Until analytics is on, Android vitals flags a user-perceived crash rate above Google's bad-behaviour threshold (1.09 % of daily users, about 98.9 % crash-free, looser than this alert): it is part of the weekly look.
+
+## What can be measured today, without analytics
+
+The stores count these themselves; the app sends nothing for them.
+
+**Google Play Console** (Android, on Google Play since 2026-09-17):
+
+- Statistics: installs and uninstalls by day, the installed audience, by country, device and app version.
+- Store performance: store listing visitors, acquisitions and how many visitors install.
+- Android vitals: the user-perceived crash rate and ANR rate by version and device, against Google's bad-behaviour thresholds (1.09 % and 0.47 % of daily users).
+- Ratings and reviews.
+- Retention, as far as Play counts it: installers who keep the app installed some days later, which says the app was kept, not used (check which cuts Play Console offers this app; with few installs it hides some numbers).
+
+**App Store Connect** (iOS, once the app is on the App Store):
+
+- App Analytics: impressions, product page views, conversion, first-time downloads and redownloads, by territory and source.
+- Sessions, active devices, retention by download day (check which days App Analytics offers) and crashes, only for the people who share analytics with developers in iOS Settings. Apple collects these, not the app, so App Privacy stays "Data Not Collected".
+- Crashes also in Xcode → Organizer.
+- Ratings and reviews.
+
+None of them can say whether people use the minimum, which frequencies they choose or how consistent they are: those wait for analytics on Android.
+
+## Every week
+
+Fifteen minutes:
+
+1. Play Console: installs and uninstalls, Android vitals, new reviews.
+2. App Store Connect, once the app is live: downloads, crashes, reviews.
+3. The support inbox (`support@mordobo.com`): what people ask, which [`support.html`](support.html) may need to answer.
+4. With analytics on: the PostHog dashboard (activation, retention, frequency types, minimum and skip, the free limit, interest in Pro) and Sentry's crash-free users.
+
+## Before analytics is turned on (TR-104)
+
+1. Data safety in Play Console, `docs/privacy.html` and the Play record (conflict 3), before the build with the keys goes out. iOS stays off.
+2. Close the gaps that would skew these numbers:
+   - Done on a minutes or amount activity goes through Today's value sheet, whose `onDone` only plays the pop and the haptic: it sends no `complete` (`app/(tabs)/index.tsx`, `src/ui/LogSheet.tsx`).
+   - Done or Minimum on a reminder taken by Android's background task, with the app closed, sends nothing: PostHog starts in the app's root layout (`app/_layout.tsx`), which a background start does not draw.
+   - Nothing sends `open_grid`.
+3. Check on a device that turning the switch off also stops Sentry's sessions and native crash reports: `beforeSend` in `src/analytics/sentry.ts` drops the events it sees, and the native SDK sends its own.
+4. Build the dashboard: one insight per metric above, and the two alerts.
