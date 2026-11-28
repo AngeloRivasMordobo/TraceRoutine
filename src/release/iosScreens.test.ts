@@ -2265,3 +2265,74 @@ describe('Stats', () => {
     expect(dark.meter).toBe(accentRamp[500]); // and its area
   });
 });
+
+describe('Stats and Month leave archived activities out of every total (TR-115, TR-53, TR-55)', () => {
+  // QA's October 2026: Train 1 of 1, TrendQA 7 of 7, Weekend 0 of 4 and PastBest 0 of 0, and TwoWeek, archived on the
+  // 10th with 5 of 5. Stats counted TwoWeek and read 76 %; Month leaves it out and read 67 %.
+  const ring = (html: string, pct: string) => new RegExp(`aria-label="${pct}"[^>]*>${pct}</span>`).test(html);
+  const clear = () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+  };
+  const add = (id: string, start: string, freq: Activity['freq'], extra: Partial<Activity> = {}) =>
+    appStore.upsertActivity({ ...newDraft(id, start), name: id, reminder: null, freq, ...extra });
+  const doneOn = (id: string, days: string[]) => days.forEach((date) => appStore.setLog(id, date, 'done'));
+  const at = (today: string) => {
+    vi.setSystemTime(new Date(`${today}T12:00:00`));
+    appStore.refreshToday();
+  };
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    clear();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  afterEach(clear);
+
+  function qaOctober() {
+    at('2026-10-21');
+    add('Train', '2026-10-21', { type: 'daily' });
+    add('TrendQA', '2026-10-14', { type: 'daily' });
+    add('Weekend', '2026-10-10', { type: 'weekdays', days: [6, 0] });
+    add('PastBest', '2026-09-01', { type: 'daily' }, { end: '2026-09-30' });
+    add('TwoWeek', '2026-10-01', { type: 'everyN', n: 2, anchor: 'calendar' }, { archived: true, archivedOn: '2026-10-10' });
+    doneOn('Train', ['2026-10-21']);
+    doneOn('TrendQA', ['14', '15', '16', '17', '18', '19', '20'].map((d) => `2026-10-${d}`));
+    doneOn('TwoWeek', ['01', '03', '05', '07', '09'].map((d) => `2026-10-${d}`));
+  }
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`reads 67 % for October on Month and on Stats, and still lists TwoWeek with its own number (${os}, ${lang})`, () => {
+        qaOctober();
+        render(Month, os, lang);
+        expect(pressables.map((p) => p.label)).toContain(`${t('month.overall', undefined, lang)}: 67%`);
+        const { html, text } = render(Stats, os, lang);
+        expect(ring(html, '67%')).toBe(true);
+        expect(text).toContain(`TwoWeek · ${t('stats.archived', undefined, lang)} ${tCount('stats.times', 5, {}, lang)} 100%`);
+        // The best month agrees with the big number.
+        expect(text).toContain(t('stats.bestMonthValue', { month: monthNames(lang)[9] }, lang));
+      });
+    }
+  }
+  it('leaves an archived history out of the weekday pattern and the trend, and shows it once that activity is picked', () => {
+    // Sunday 25 October: Walk was done every day this week; Gone, archived on the 18th, every day since 1 September.
+    at('2026-10-25');
+    add('Walk', '2026-10-19', { type: 'daily' });
+    add('Gone', '2026-09-01', { type: 'daily' }, { archived: true, archivedOn: '2026-10-18' });
+    doneOn('Walk', ['19', '20', '21', '22', '23', '24', '25'].map((d) => `2026-10-${d}`));
+    for (let date = '2026-09-01'; date <= '2026-10-17'; date = addDays(date, 1)) appStore.setLog('Gone', date, 'done');
+    const [best, worst] = [t('stats.bestDay', undefined, 'en').toUpperCase(), t('stats.worstDay', undefined, 'en').toUpperCase()];
+    const all = render(Stats, 'ios', 'en');
+    expect(ring(all.html, '100%')).toBe(true); // Walk's 7 of 7
+    expect(all.text).toContain(`${best} – ${worst} –`);
+    expect(all.text).toContain(t('stats.tooEarlyTrend', undefined, 'en'));
+    route.params = { y: '2026', m: '10', activity: 'Gone', at: '1' };
+    const gone = render(Stats, 'ios', 'en');
+    expect(gone.text).not.toContain(`${best} – ${worst} –`);
+    expect(gone.text).not.toContain(t('stats.tooEarlyTrend', undefined, 'en'));
+    expect(gone.html).toContain('<polyline');
+  });
+});

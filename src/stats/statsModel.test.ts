@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, NO_LOGS, weekday, type Activity, type Log, type LogLookup, type LogState } from '../engine';
+import { addDays, NO_LOGS, weekday, type Activity, type FrequencyRule, type Log, type LogLookup, type LogState } from '../engine';
 import { buildMonthGrid } from '../ui/month/gridModel';
-import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
+import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthOverall, monthStats, statsScope, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -186,6 +186,65 @@ describe("an archived activity's history ends where it stopped (TR-115)", () => 
     expect(withHistoryEnd([ended], history)[0]).toBe(ended);
     const active: Activity = { ...run, archived: false, archivedOn: null };
     expect(withHistoryEnd([active], history)[0]).toBe(active);
+  });
+});
+
+describe('archived activities are out of every total (TR-115, TR-53, TR-55)', () => {
+  // QA's October 2026 on Android: four active activities, and TwoWeek, archived on the 10th with 5 of 5 done.
+  const today = '2026-10-21';
+  const act = (id: string, start: string, freq: FrequencyRule, extra: Partial<Activity> = {}): Activity => ({ id, name: id, icon: 'star', color: 'accent', record: 'check', start, end: null, freq, ...extra });
+  const train = act('Train', today, { type: 'daily' }); // 1 of 1
+  const trendQA = act('TrendQA', '2026-10-14', { type: 'daily' }); // 7 of 7, today still pending
+  const weekend = act('Weekend', '2026-10-10', { type: 'weekdays', days: [6, 0] }); // 0 of 4
+  const pastBest = act('PastBest', '2026-09-01', { type: 'daily' }, { end: '2026-09-30' }); // 0 of 0
+  const twoWeek = act('TwoWeek', '2026-10-01', { type: 'everyN', n: 2 }, { archived: true, archivedOn: '2026-10-10' }); // 5 of 5
+  const history: Log[] = [
+    { activityId: 'Train', date: today, state: 'done' },
+    ...['14', '15', '16', '17', '18', '19', '20'].map((d): Log => ({ activityId: 'TrendQA', date: `2026-10-${d}`, state: 'done' })),
+    ...['01', '03', '05', '07', '09'].map((d): Log => ({ activityId: 'TwoWeek', date: `2026-10-${d}`, state: 'done' })),
+  ];
+  const L = logs((id, d) => history.find((l) => l.activityId === id && l.date === d)?.state ?? null);
+  /** The activities as the store holds them, which Month reads, and as Stats counts them. */
+  const stored = [train, trendQA, weekend, pastBest, twoWeek];
+  const counted = withHistoryEnd(stored, history);
+
+  it('reads 67 % for October on Stats and on Month, where counting TwoWeek made Stats read 76 %', () => {
+    const october = monthStats(counted, 2026, 10, today, L);
+    expect(october.rows.map((r) => [r.activity.id, r.consistency.hits, r.consistency.expected])).toEqual([
+      ['Train', 1, 1],
+      ['TrendQA', 7, 7],
+      ['Weekend', 0, 4],
+      ['PastBest', 0, 0],
+      ['TwoWeek', 5, 5],
+    ]);
+    expect(october.overall).toEqual({ hits: 8, expected: 12, pct: 67 });
+    // Month's number, worked out on its own and by the grid.
+    expect(monthOverall(stored, 2026, 10, today, L)).toEqual(october.overall);
+    expect(buildMonthGrid(stored, 2026, 10, today, L).overall).toEqual(october.overall);
+  });
+  it('still lists the archived activity, with its own number, in the months it was active', () => {
+    const row = monthStats(counted, 2026, 10, today, L).rows.find((r) => r.activity.id === 'TwoWeek');
+    expect(row).toMatchObject({ consistency: { hits: 5, expected: 5, pct: 100 }, done: 5 });
+    expect(monthStats(counted, 2026, 11, '2026-11-10', L).rows.map((r) => r.activity.id)).not.toContain('TwoWeek');
+  });
+  it('gives Stats and Month the same number for every month, archived or brought back', () => {
+    const back = stored.map((a) => (a.id === 'TwoWeek' ? { ...a, archived: false, archivedOn: null } : a));
+    for (const activities of [stored, back]) {
+      for (let m = 6; m <= 12; m++) {
+        const stats = monthStats(withHistoryEnd(activities, history), 2026, m, today, L).overall;
+        expect(monthOverall(activities, 2026, m, today, L), `month ${m}`).toEqual(stats);
+        expect(buildMonthGrid(activities, 2026, m, today, L).overall, `month ${m}`).toEqual(stats);
+      }
+    }
+    // Brought back, TwoWeek counts again, and its due days since the 11th (11, 13, 15, 17 and 19) are misses.
+    expect(monthOverall(back, 2026, 10, today, L)).toEqual({ hits: 13, expected: 22, pct: 59 });
+  });
+  it("leaves it out of the best month, the weekday pattern and the trend, and shows it alone once picked", () => {
+    expect(statsScope(counted, null).map((a) => a.id)).toEqual(['Train', 'TrendQA', 'Weekend', 'PastBest']);
+    expect(statsScope(counted, 'TwoWeek').map((a) => a.id)).toEqual(['TwoWeek']);
+    expect(statsScope(counted, 'Weekend').map((a) => a.id)).toEqual(['Weekend']);
+    // The best month agrees with the big number: October at 67 %, not the 76 % that counted TwoWeek.
+    expect(bestMonth(statsScope(counted, null), today, L)).toMatchObject({ y: 2026, m: 10, pct: 67 });
   });
 });
 

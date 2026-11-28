@@ -1,6 +1,7 @@
 /**
  * Pure statistics (TR-55 … TR-57): month consistency, best month, weekday pattern, 12-week trend.
- * Every number comes from the engine's definition of expected/hit, so Stats and the grid always agree.
+ * Every number comes from the engine's definition of expected/hit, and every total leaves archived activities out
+ * (`countsInTotals`), so Stats and the grid always agree.
  */
 import { addDays, aggregate, consistency, countedRange, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
@@ -38,6 +39,24 @@ export function withHistoryEnd(activities: readonly Activity[], logs: Iterable<L
   });
 }
 
+/**
+ * What a total counts (TR-115, TR-53, TR-55): the activities that are not archived. An archived one keeps its own row
+ * in Stats, in the months it was active, but never enters the month's number, on Stats or on Month, the best month,
+ * the weekday pattern or the trend. Counting it made Stats read 76 % where Month, which leaves it out, read 67 %.
+ */
+export const countsInTotals = (a: Activity): boolean => !a.archived;
+
+/** The month's number, on Month and on Stats alike: hits over due days, summed over every activity in the totals. */
+export function monthOverall(activities: readonly Activity[], y: number, m: number, today: DateKey, L: LogLookup): Consistency {
+  const { first, last } = monthRange(y, m);
+  return aggregate(activities.filter(countsInTotals).map((a) => consistency(a, first, last, today, L)));
+}
+
+/** What Stats' best month, weekday pattern and trend read: the activity picked, alone, or else every one in the totals. */
+export function statsScope(activities: readonly Activity[], selected: string | null): Activity[] {
+  return selected ? activities.filter((a) => a.id === selected) : activities.filter(countsInTotals);
+}
+
 export interface MonthRow {
   activity: Activity;
   consistency: Consistency;
@@ -49,12 +68,17 @@ export interface MonthRow {
   done: number;
 }
 
+/**
+ * Stats' month: a row for every activity in the totals and for an archived one with something due that month, and
+ * the month's number, which leaves the archived rows out (`monthOverall`).
+ */
 export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup): { rows: MonthRow[]; overall: Consistency } {
   const { first, last } = monthRange(y, m);
   const rows = activities
     .map((activity) => ({ activity, consistency: consistency(activity, first, last, today, L), done: doneDays(activity, first, last, today, L) }))
-    .filter((r) => r.consistency.expected > 0 || !r.activity.archived);
-  return { rows, overall: aggregate(rows.map((r) => r.consistency)) };
+    .filter((r) => r.consistency.expected > 0 || countsInTotals(r.activity));
+  // Every activity in the totals has its row, so these are monthOverall's numbers, without working them out again.
+  return { rows, overall: aggregate(rows.filter((r) => countsInTotals(r.activity)).map((r) => r.consistency)) };
 }
 
 /** Every day `consistency` counts over [first, last] (`countedRange`) up to today that carries a done or minimum log. */

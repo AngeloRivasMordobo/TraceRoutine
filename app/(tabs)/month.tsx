@@ -2,8 +2,9 @@ import { Link, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { aggregate, consistency, monthRange, parseKey } from '@/src/engine';
+import { parseKey } from '@/src/engine';
 import { formatMonthYear, t } from '@/src/i18n';
+import { monthOverall } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
@@ -30,10 +31,8 @@ export default function MonthScreen() {
   useAppStore((s) => s.lang);
   const L = useLogLookup();
   const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
-  const overall = useMemo(() => {
-    const { first, last } = monthRange(y, m);
-    return aggregate(activities.filter((a) => !a.archived).map((a) => consistency(a, first, last, today, L)));
-  }, [activities, y, m, today, L]);
+  // Stats' big number for the same month, archived activities left out of both (TR-53, TR-115).
+  const overall = useMemo(() => monthOverall(activities, y, m, today, L), [activities, y, m, today, L]);
   const active = activities.filter((a) => !a.archived);
   // Keyboard focus rings the month's number, as every control (TR-150).
   const overallUi = usePressState();

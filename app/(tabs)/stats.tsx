@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
+import { bestMonth, loggedDays, MIN_LOGGED_DAYS, monthStats, statsScope, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon } from '@/src/ui/icons';
@@ -38,11 +38,12 @@ export default function StatsScreen() {
   }
 
   const logList = useMemo(() => Object.values(logs), [logs]);
-  // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115).
+  // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115). It keeps its
+  // own row, but no total counts it: the month's number is Month's (TR-53).
   const counted = useMemo(() => withHistoryEnd(activities, logList), [activities, logList]);
   const month = useMemo(() => monthStats(counted, y, m, today, L), [counted, y, m, today, L]);
   // Kept between renders, like the lookup, so the three below are worked out again only when something changed.
-  const scope = useMemo(() => (selected ? counted.filter((a) => a.id === selected) : counted.filter((a) => !a.archived)), [counted, selected]);
+  const scope = useMemo(() => statsScope(counted, selected), [counted, selected]);
   const best = useMemo(() => bestMonth(scope, today, L), [scope, today, L]);
   const pattern = useMemo(() => weekdayPattern(scope, today, L), [scope, today, L]);
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
