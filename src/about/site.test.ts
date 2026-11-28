@@ -216,3 +216,45 @@ describe('product page (docs/index.html, TR-84)', () => {
     expect(remoteLoads(page)).toEqual([]);
   });
 });
+
+describe('the brand mark on the privacy policy and the support page (TR-72)', () => {
+  // Both pages drew a small mark of their own, in CSS, with build 1.0.0's backwards fade (.38, .65, then solid). They
+  // draw brand/trace-icon.svg itself now, as the favicon does: solid, 75 %, 32 %, then the outline with its glow.
+  const squash = (svg: string) => svg.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
+  const svgs = (html: string) => [...html.matchAll(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/g)].map((m) => ({ attrs: m[1], drawing: m[2] }));
+  const attr = (attrs: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1];
+  const [brand] = svgs(read('brand/trace-icon.svg'));
+  const [, , size] = (attr(brand.attrs, 'viewBox') ?? '').split(' ').map(Number);
+  /** The brand's rects, by attribute: the icon's ground first, then the mark. */
+  const rects = [...brand.drawing.matchAll(/<rect\b([^>]*?)\/>/g)].map((m) => ({ tag: m[0], ...Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])) }) as Record<string, string>);
+  const ground = rects.find((r) => Number(r.width) === size && Number(r.height) === size)!;
+  const [cell] = rects.filter((r) => r !== ground && !r.filter && r.fill !== 'none');
+  const outline = rects.find((r) => r.stroke && r.stroke !== 'none')!;
+  /** The four cells' frame: from the first cell to the outer edge of the outline, whose stroke lies inside its cell. */
+  const frame = { x: Number(cell.x), y: Number(cell.y), width: Number(outline.x) + Number(outline.width) + Number(outline['stroke-width']) / 2 - Number(cell.x), height: Number(cell.height) };
+  /** A cell's height on the pages, in CSS pixels: the 14 their mark was drawn at. */
+  const CELL_PX = 14;
+
+  it('frames the four cells of the brand mark, with its ground left out', () => {
+    expect(ground.fill).toBe('#161826');
+    expect(frame).toEqual({ x: 184, y: 448, width: 620, height: 128 });
+  });
+  for (const path of ['docs/privacy.html', 'docs/support.html']) {
+    it(`${path} draws the brand mark itself, its cells ${CELL_PX} px, as the favicon is the brand's drawing`, () => {
+      const html = read(path);
+      const marks = svgs(html);
+      expect(marks, 'one mark, at the top of the page').toHaveLength(1);
+      const [{ attrs, drawing }] = marks;
+      expect(squash(drawing), `${path} draws a copy of brand/trace-icon.svg without its ground: copy the mark again`).toBe(squash(brand.drawing.replace(ground.tag, '')));
+      expect(attr(attrs, 'class')).toBe('mark');
+      expect(attr(attrs, 'aria-hidden'), 'a picture of the name next to it: screen readers skip it').toBe('true');
+      expect(attr(attrs, 'viewBox')).toBe(`${frame.x} ${frame.y} ${frame.width} ${frame.height}`);
+      expect(Number(attr(attrs, 'height'))).toBe(CELL_PX);
+      expect(Number(attr(attrs, 'width'))).toBe((CELL_PX * frame.width) / frame.height);
+      // The glow spreads past the frame, as the in-app logo's does; the old mark's spans and their fade are gone.
+      expect(html).toMatch(/\.mark\{[^}]*\boverflow:visible\b/);
+      expect(html).not.toMatch(/\.mark span|<div class="mark">/);
+      expect(html.indexOf('<svg')).toBeLessThan(html.indexOf('<h1'));
+    });
+  }
+});
