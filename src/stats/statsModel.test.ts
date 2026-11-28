@@ -100,6 +100,21 @@ describe('the day you miss most is one done less often than the best day (TR-56)
   it('still names the weekday done least often', () => {
     expect(weekdayPattern([walk], '2026-11-30', logs((_, d) => (d === '2026-11-18' ? null : 'done')))).toMatchObject({ best: 0, worst: 3 });
   });
+  it('names no best day that was never done', () => {
+    // From Sunday 15 November, done every day but Sundays: Sunday is the one weekday due 3 times and was never done,
+    // yet the card read "Your best day: Sunday" beside November's 80 % and "You miss most on: –".
+    const since15: Activity = { ...walk, start: '2026-11-15' };
+    const noSundays = logs((_, d) => (d < '2026-11-30' && weekday(d) !== 0 ? 'done' : null));
+    expect(monthOverall([since15], 2026, 11, '2026-11-30', noSundays).pct).toBe(80);
+    const p = weekdayPattern([since15], '2026-11-30', noSundays);
+    expect(p.perDay.map((d) => [d.hits, d.expected])).toEqual([[0, 3], [2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 2]]);
+    expect(p).toMatchObject({ enough: true, best: null, worst: null });
+    // Never done since Monday 9 November, skipped on its first day: every weekday 0 of 3, and the card read Sunday too.
+    const since9: Activity = { ...walk, start: '2026-11-09' };
+    const never = weekdayPattern([since9], '2026-11-30', logs((_, d) => (d === '2026-11-09' ? 'skip' : null)));
+    expect(never.perDay.map((d) => [d.hits, d.expected])).toEqual(Array.from({ length: 7 }, () => [0, 3]));
+    expect(never).toMatchObject({ enough: true, best: null, worst: null });
+  });
 });
 
 describe('the 12-week trend (TR-57)', () => {
