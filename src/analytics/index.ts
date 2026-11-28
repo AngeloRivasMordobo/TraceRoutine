@@ -25,7 +25,7 @@ export const ALLOWED_PROPS: Record<EventName, readonly string[]> = {
   export: ['activities', 'logs'],
   backup: [],
   import: ['mode', 'logs'],
-  free_limit_reached: ['active'],
+  free_limit_reached: ['active', 'source'],
   pro_interest: [],
   onboarding_completed: [],
   onboarding_skipped: [],

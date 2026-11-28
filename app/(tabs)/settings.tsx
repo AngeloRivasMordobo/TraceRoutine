@@ -76,9 +76,12 @@ export default function SettingsScreen() {
       // The import is written all at once or not at all (TR-66): nothing changed, on the phone or on screen.
       if (cameArchived === null) return Alert.alert(t('settings.importFailed'));
       track('import', { mode, logs: s.logs });
-      // Some came in archived: an alert, which stays until it is read, says how many and where to bring them back.
-      if (cameArchived) Alert.alert(t('settings.importDone'), tCount('settings.importArchived', cameArchived, { limit: FREE_ACTIVE_LIMIT }));
-      else showToast(t('settings.importDone'));
+      if (cameArchived) {
+        // Some came in archived: the limit was reached, as when Create is refused at it, and the event says it was an
+        // import (TR-163). An alert, which stays until it is read, says how many and where to bring them back.
+        track('free_limit_reached', { active: appStore.activeCount(), source: 'import' });
+        Alert.alert(t('settings.importDone'), tCount('settings.importArchived', cameArchived, { limit: FREE_ACTIVE_LIMIT }));
+      } else showToast(t('settings.importDone'));
     };
     Alert.alert(t('settings.backupImport'), preview, [
       { text: t('editor.cancel'), style: 'cancel' },

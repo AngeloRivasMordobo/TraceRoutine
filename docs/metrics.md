@@ -32,7 +32,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `minimum` | `type`, `source` | The same for the minimum version, which Today logs with no sheet |
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
 | `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
-| `free_limit_reached` | `active` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active |
+| `free_limit_reached` | `active`, `source` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active. Also an import of a backup that brought activities in archived because the limit had no place for them (TR-161), with `source` = `import` and `active` how many are active after it |
 | `pro_interest` | none | "Let me know when it's ready" on the Pro card, on Android only (iOS shows no Pro card). The button turns off after the tap |
 | `export` | `activities`, `logs` | Export CSV, with how many of each |
 | `backup` | none | Save backup (JSON) |
@@ -83,6 +83,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 
 - **Definition**: of the installations active in a month, the share refused at least once at the active limit; and the number of refusals.
 - **Computed**: unique installations with `free_limit_reached` over installations with a use event in the month. `active` says how many were active when it was refused.
+- An import that the limit left partly archived counts as reaching it: it sends the event with `source` = `import`, the only time `source` is set. The refusals alone are the events without it.
 
 ### Interest in Pro: `pro_interest`
 

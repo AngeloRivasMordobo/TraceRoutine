@@ -366,6 +366,27 @@ describe('Importing a backup over the limit of 5 active activities in Settings (
       expect(alerts).toHaveLength(1); // the preview, and no other alert
       expect(currentToast()).toBe('Respaldo importado');
     });
+    it(`counts an import the limit left partly archived as reaching it, marked as an import, and one that fits as an import alone (${os}, TR-163)`, async () => {
+      // docs/metrics.md: the free limit's metric and the funnel to interest in Pro read free_limit_reached.
+      const events: [string, unknown][] = [];
+      setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+      try {
+        pick(['b1', 'b2', 'b3', 'b4']); // next to the 3 on the phone: 2 come in archived
+        await preview(os, 'en');
+        tapAlert(t('settings.importMerge', undefined, 'en'));
+        await settle();
+        expect(events).toEqual([['import', { mode: 'merge', logs: 0 }], ['free_limit_reached', { active: 5, source: 'import' }]]);
+        events.length = 0;
+        await appStore.importSnapshot({ activities: ['h1', 'h2', 'h3'].map(make), logs: [], settings: {} }, 'replace');
+        pick(['b1', 'b2']); // 3 + 2
+        await preview(os, 'en');
+        tapAlert(t('settings.importMerge', undefined, 'en'));
+        await settle();
+        expect(events).toEqual([['import', { mode: 'merge', logs: 0 }]]);
+      } finally {
+        setAnalyticsSink({ track: () => {} });
+      }
+    });
   }
   it('words the messages in the product voice, with the labels the app shows and nothing about paying, in both languages', () => {
     expect(t('settings.importArchivesEach', { merge: 2, replace: 0, limit: 5 }, 'en')).toBe('Activities that will come in archived: 2 if you choose Merge, 0 if you choose Replace everything. 5 can be active at a time.');
