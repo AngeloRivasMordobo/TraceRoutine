@@ -132,6 +132,17 @@ describe('design decisions (TR-90) and the interviews (TR-85)', () => {
     expect(backlog).toContain('Angelo closed TR-85 as superseded');
     expect(read('docs/how-we-work.md')).toContain('the interviews (TR-85) were closed as superseded');
   });
+
+  it("records what Today's check and Month's cells show pressed under Reduce Motion, as they draw it (TR-150)", () => {
+    // Reduce Motion stops the shrink of a press (pressScale); each then draws a secondary control's pressed tint.
+    const tints = (file: string) => /const pressedTint = reduceMotion\b[^;]*\? stateFill\(th, 'secondary'/.test(read(file)) && read(file).includes('backgroundColor: pressedTint');
+    const tinted = tints('src/ui/Cell.tsx') && tints('app/(tabs)/index.tsx');
+    const bullet = backlog.split('\n').find((line) => line.startsWith('- **Interaction states** (TR-150)')) ?? '';
+    expect(bullet, 'the "Interaction states" decision of docs/backlog.md').toBeTruthy();
+    const why = tinted ? 'both take the pressed tint under Reduce Motion (src/ui/Cell.tsx, app/(tabs)/index.tsx)' : 'one of them no longer takes the pressed tint under Reduce Motion';
+    expect(bullet.includes("they take a secondary control's pressed tint instead"), `${why}: say so in the decision`).toBe(tinted);
+    expect(bullet.includes('show nothing pressed under Reduce Motion'), why).toBe(!tinted);
+  });
 });
 
 describe('how we work (docs/how-we-work.md, TR-83)', () => {
