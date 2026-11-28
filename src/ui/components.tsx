@@ -226,7 +226,7 @@ function SegOption({ label, on, first, onPress }: { label: string; on: boolean; 
  * The toast of `showToast` (src/ui/toast.ts), as the canvas draws it: one line on a neutral-900 pill with a
  * neutral-700 ring and the md shadow, neutral-200 text at 11.5, at the foot of the screen, rising in over 0.25 s
  * (`trToast`; it simply appears under Reduce Motion). It never takes a tap. Every tab renders one, last in its
- * SafeAreaView.
+ * SafeAreaView, and the editor one over its form, for a Create that goes back to another editor (TR-37).
  * The canvas cuts a line too long for its 340 points with an ellipsis. With a larger text size the words wrap
  * instead, up to 3 lines, centred, on corners of the cards' radius, since the pill's round ends would run into them
  * (TR-132, TR-75): the toast is the only place those words are, and it takes no tap to read the rest.

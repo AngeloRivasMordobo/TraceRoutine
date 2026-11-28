@@ -4,8 +4,9 @@
  * screen and starts its time again.
  *
  * Each tab draws it with `ToastHost` (src/ui/components.tsx), so a toast shown as the editor closes appears on the
- * tab under it, and stays when the tab changes. A screen reader hears it once, here: the hosts carry no live
- * region, or it would be read once per mounted tab. Screens call `showToast` rather than keeping a toast of their own.
+ * tab under it, and stays when the tab changes. The editor draws it too, for a Create that goes back to another
+ * editor, which covers the tabs (TR-37). A screen reader hears it once, here: the hosts carry no live region, or it
+ * would be read once per mounted host. Screens call `showToast` rather than keeping a toast of their own.
  */
 import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';

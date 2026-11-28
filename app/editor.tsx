@@ -23,7 +23,7 @@ import {
 } from '@/src/engine';
 import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, t, tCount, weekdayLetters, weekdayNames } from '@/src/i18n';
 import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
-import { Button, Seg } from '@/src/ui/components';
+import { Button, Seg, ToastHost } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
 import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
@@ -552,6 +552,11 @@ export default function EditorScreen() {
           )}
           <View style={{ height: space[12] }} />
         </ScrollView>
+        {/* The app's toast, as each tab draws it. A Create that goes back to another editor (traceroutine://new over a
+            changed edit) lands on that editor, which covers the tabs and their toast: "Activity created" went unseen
+            (TR-37). In the frame it sits above the bottom inset, as a tab's sits above the tab bar, and on Android
+            above the keyboard. An editor that closes onto a tab takes its copy with it, and the tab draws its own. */}
+        <ToastHost />
       </KeyboardFrame>
     </SafeAreaView>
   );

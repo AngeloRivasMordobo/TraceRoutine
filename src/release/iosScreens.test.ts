@@ -953,6 +953,22 @@ describe('Where the app lands after Create (TR-37)', () => {
       editorUnder(true);
       expect(await create(os)).toEqual({ dismissedTo: [], replaced: [], backs: 1 });
     });
+    it(`says "Activity created" on the editor it goes back to, which covers the tabs and the toast they draw (${os})`, async () => {
+      // The edit is a page sheet on iOS and fills the screen on Android: only the tabs drew the toast, so a sighted
+      // user was told nothing but the haptic.
+      notifications.granted = true;
+      appStore.upsertActivity({ ...newDraft('gym', today()), name: 'Gym' });
+      editorUnder(true); // Gym's edit, changed, under the new editor
+      route.params = { name: 'Read' };
+      render(Editor, os, 'en');
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      expect(route.backs).toBe(1);
+      route.params = { id: 'gym' }; // the edit, on top again
+      const { text } = render(Editor, os, 'en');
+      expect(text).toContain(t('editor.editTitle', undefined, 'en'));
+      expect(text).toContain(t('editor.created', undefined, 'en'));
+    });
     it(`still lands on Month over another editor with no changes left (${os})`, async () => {
       editorUnder(false);
       expect(await create(os)).toEqual({ dismissedTo: ['/(tabs)/month'], replaced: [], backs: 0 });
