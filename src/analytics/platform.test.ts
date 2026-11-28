@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PostHogCoreOptions, PostHogFetchOptions, PostHogFetchResponse, PostHogPersistedProperty } from '@posthog/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Persister } from '../data/persistence';
+import type { Activity } from '../engine';
 import { analyticsAllowed } from './policy';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -56,6 +58,21 @@ vi.mock('posthog-react-native', async () => {
   return { PostHog, PostHogPersistedProperty };
 });
 vi.mock('@sentry/react-native', () => ({ init: sentry.init, close: sentry.close, wrap: (c: unknown) => c, captureException: () => {} }));
+/** The store's database: what a launch reads. */
+const db = vi.hoisted(() => ({ settings: {} as Record<string, string>, activities: [] as Activity[] }));
+vi.mock('../data/persistence', () => {
+  const persister = (): Persister => ({
+    load: async () => ({ activities: db.activities, logs: [], settings: { ...db.settings } }),
+    saveActivity: async () => {},
+    deleteActivity: async () => {},
+    setLog: async () => {},
+    setSetting: async (key, value) => { db.settings[key] = value; },
+    clearAll: async () => {},
+    importAll: async () => {},
+  });
+  return { createMemoryPersister: persister, createPersister: async () => persister() };
+});
+vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => ['en-US'] }));
 
 const KEYS = ['EXPO_PUBLIC_POSTHOG_KEY', 'EXPO_PUBLIC_SENTRY_DSN'] as const;
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -69,6 +86,7 @@ function buildWithKeys() {
 beforeEach(() => {
   vi.resetModules(); // posthog.ts keeps its client per module instance
   Object.assign(posthog, { created: [], disk: {}, sent: [] });
+  Object.assign(db, { settings: {}, activities: [] });
   sentry.init.mockClear();
   sentry.close.mockClear();
 });
@@ -139,6 +157,19 @@ describe('the usage-stats switch (TR-163)', () => {
     buildWithKeys();
     return { ...(await import('./index')), ...(await import('./sentry')), ...(await import('./posthog')) };
   }
+  /** A launch as the root layout makes it (app/_layout.tsx): the store loaded from `db`, then PostHog and the watch. */
+  async function rootLayout() {
+    const app = await launch();
+    const { appStore, ensureStore } = await import('../store/appStore');
+    const { watchStoreForAnalytics } = await import('./watch');
+    await ensureStore(false, 'android');
+    app.initPostHog();
+    watchStoreForAnalytics();
+    return { ...app, appStore };
+  }
+  /** The properties of each event PostHog sent by this name. */
+  const sentAs = (name: string) => posthog.sent.flat().filter(({ event }) => event === name).map(({ properties }) => properties);
+  const walk: Activity = { id: 'walk', name: 'Walk', icon: 'sneaker', color: 'sky', record: 'check', start: '2026-11-01', end: null, reminder: null, freq: { type: 'daily' } };
 
   it('sets Sentry up with no DSN as the root layout loads, and gives it one once the store has read the switch on', async () => {
     const app = await launch();
@@ -210,6 +241,33 @@ describe('the usage-stats switch (TR-163)', () => {
     next.track('skip', { reason: 'sick' });
     await next.flushAnalytics();
     expect(posthog.sent.map((batch) => batch.map(({ event }) => event))).toEqual([['skip']]);
+  });
+  // The super properties travel with every event (docs/metrics.md). watch.ts took a snapshot dropped while the switch
+  // was off as sent, and turning it on changes none of them, so its push registered nothing: a PostHog the switch
+  // started mid-run sent every event of that run with `platform` alone, and one turned back on kept what it had before.
+  it('registers the super properties with a PostHog the switch starts mid-run', async () => {
+    db.settings = { onboarded: '1', analyticsOptOut: '1' };
+    db.activities = [walk];
+    const app = await rootLayout();
+    expect(posthog.created).toEqual([]);
+    app.appStore.setAnalyticsOptOut(false); // Settings
+    app.track('open_grid');
+    await app.flushAnalytics();
+    expect(sentAs('open_grid')).toEqual([
+      expect.objectContaining({ active_activities: 1, frequency_types: 'daily', lang: 'en', theme: 'dark', reminders_enabled: false, platform: 'android' }),
+    ]);
+  });
+  it('registers again what changed while the switch was off, once it is turned back on', async () => {
+    db.settings = { onboarded: '1' };
+    db.activities = [walk];
+    const app = await rootLayout();
+    app.appStore.setAnalyticsOptOut(true);
+    app.appStore.setThemeMode('light');
+    app.appStore.setLang('es');
+    app.appStore.setAnalyticsOptOut(false);
+    app.track('open_grid');
+    await app.flushAnalytics();
+    expect(sentAs('open_grid')).toEqual([expect.objectContaining({ active_activities: 1, lang: 'es', theme: 'light' })]);
   });
   it('starts neither on iOS, whatever the switch does', async () => {
     os.OS = 'ios';
