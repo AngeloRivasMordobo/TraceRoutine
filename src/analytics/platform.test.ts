@@ -176,7 +176,9 @@ describe('the usage-stats switch (TR-163)', () => {
   it('gives Sentry its DSN and starts PostHog only once the store has loaded (app/_layout.tsx)', () => {
     const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
     expect(layout).toMatch(/^initSentry\(\);$/m); // as the module loads, with no DSN
-    expect(layout).toMatch(/void ensureStore\(__DEV__, Platform\.OS\)\.then\(async \(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*startSentry\(\);\n\s*initPostHog\(\);/);
+    // Only the QA seed's hand-over (TR-76, src/navigation/qaSeed.ts) may come before them: it sends nothing, and a seed
+    // it holds is written only after this run, so both still start first thing once the store has loaded.
+    expect(layout).toMatch(/void ensureStore\(__DEV__, Platform\.OS\)\.then\(async \(\) => \{\n(?:\s*\/\/[^\n]*\n)*(?:\s*stopSeeds = applyQaSeeds\(appStore\.seedForQa\);\n(?:\s*\/\/[^\n]*\n)*)?\s*startSentry\(\);\n\s*initPostHog\(\);/);
     expect(layout.match(/\bstartSentry\(/g)).toHaveLength(1);
     expect(layout.match(/\binitPostHog\(/g)).toHaveLength(1);
   });
