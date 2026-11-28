@@ -83,7 +83,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 
 - **Definition**: of the installations active in a month, the share refused at least once at the active limit; and the number of refusals.
 - **Computed**: unique installations with `free_limit_reached` over installations with a use event in the month. `active` says how many were active when it was refused.
-- An import that the limit left partly archived counts as reaching it: it sends the event with `source` = `import`, the only time `source` is set. The refusals alone are the events without it.
+- An import that the limit left partly archived counts as reaching it: it sends the event with `source` = `import`, the only time `free_limit_reached` carries `source`. The refusals alone are the events without it.
 
 ### Interest in Pro: `pro_interest`
 
