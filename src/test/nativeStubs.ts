@@ -163,6 +163,12 @@ type AlertButton = { text?: string; onPress?: () => unknown };
 /** Every `Alert.alert` call, with the texts of its buttons (and their handlers, for `tapAlert`). */
 export const alerts: { title: string; body?: string; buttons: string[]; actions: AlertButton[] }[] = [];
 
+/**
+ * Everything told to a screen reader since the last render (`AccessibilityInfo.announceForAccessibility*`), and on iOS
+ * whether it was queued behind what VoiceOver was reading.
+ */
+export const announced: { message: string; queue?: boolean }[] = [];
+
 /** Tap the button `text` of the last alert. */
 export function tapAlert(text: string): unknown {
   const button = alerts.at(-1)?.actions.find((b) => b.text === text);
@@ -194,6 +200,7 @@ export function accessibilityAction(label: string, name: string): unknown {
 export function resetStubs(): void {
   pressables.length = 0;
   alerts.length = 0;
+  announced.length = 0;
 }
 
 export const reactNativeStub = {
@@ -218,12 +225,12 @@ export const reactNativeStub = {
     sequence: () => ({ start: () => {} }),
   },
   Easing: { bezier: () => (t: number) => t },
-  /** Reduce Motion off, as on most phones; nothing is announced. */
+  /** Reduce Motion off, as on most phones; what is announced is kept in `announced`. */
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => false,
     addEventListener: () => ({ remove: () => {} }),
-    announceForAccessibility: () => {},
-    announceForAccessibilityWithOptions: () => {},
+    announceForAccessibility: (message: string) => { announced.push({ message }); },
+    announceForAccessibilityWithOptions: (message: string, options?: { queue?: boolean }) => { announced.push({ message, queue: options?.queue }); },
   },
   PanResponder: { create: () => ({ panHandlers: {} }) },
   KeyboardAvoidingView: host('div'),

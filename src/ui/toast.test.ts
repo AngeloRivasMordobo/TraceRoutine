@@ -1,6 +1,6 @@
 /**
  * The app's one toast (TR-132): shown for the canvas's 2.6 s, replaced by the next one, said once to a screen reader,
- * on iOS once the screen it closes has gone.
+ * on iOS once the screen it closes has gone. And words told to a screen reader with no toast (TR-75).
  */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -120,6 +120,22 @@ describe('the toast', () => {
     showToast('Data deleted');
     expect(rn.said).toEqual(['Data deleted']);
     expect(rn.queued).toEqual([false]);
+  });
+  it('tells a screen reader words a screen shows, with no toast, at once on both platforms and queued on iOS (TR-75)', async () => {
+    // The editor's first error: the screen stays, so iOS has nothing to wait for, but it must not cut VoiceOver off.
+    const { currentToast, tellScreenReader } = await load();
+    tellScreenReader('Give the activity a name.');
+    expect(rn.said).toEqual(['Give the activity a name.']);
+    expect(rn.queued).toEqual([false]);
+    rn.OS = 'ios';
+    tellScreenReader('Pick at least one weekday.');
+    expect(rn.said).toEqual(['Give the activity a name.', 'Pick at least one weekday.']);
+    expect(rn.queued).toEqual([false, true]);
+    expect(currentToast()).toBeNull();
+    rn.fails = true; // no screen reader to tell
+    expect(() => tellScreenReader('Give the activity a name.')).not.toThrow();
+    rn.OS = 'android';
+    expect(() => tellScreenReader('Give the activity a name.')).not.toThrow();
   });
   it('gives a screen the toast on screen, with a new id each time, even for the same words', async () => {
     const { showToast, useToast } = await load();

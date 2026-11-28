@@ -16,7 +16,7 @@ import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
@@ -726,29 +726,45 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
       expect(haptics.played).toEqual([FEEL.saved[os]]);
     });
   }
-  it('says nothing, and saves nothing, while the form has an error', async () => {
-    // Stored with no weekday, which no form lets through: Save stops at the weekdays' error.
-    notifications.granted = true;
-    appStore.upsertActivity({ ...newDraft('dim', today()), name: 'Dim', freq: { type: 'weekdays', days: [] } });
-    route.params = { id: 'dim' };
-    render(Editor, 'android', 'en');
-    press(t('editor.save', undefined, 'en'));
-    await settle();
-    expect(currentToast()).toBeNull();
-    expect(haptics.played).toEqual([]);
-    expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
-  });
-  // "Create activity" was dimmed until the name had a letter, with "Add a name to save" under it. It is always active
-  // now, as the canvas's: with no name a tap stops at the Name field, which comes first in the form, and its error,
-  // "Give the activity a name.", shows under it as every field's does (TR-132, TR-31). Nothing pops up.
+  /**
+   * What a screen reader is told when an error stops Create or Save: the words drawn under the first wrong field, on
+   * iOS queued behind what VoiceOver is reading. VoiceOver and TalkBack stay on the button, where neither the scroll nor
+   * those words reach them, and with nothing told the tap seemed to do nothing (TR-132, TR-75). Read as the tap is made,
+   * so no toast a test before left to be said can come in between.
+   */
+  const toldError = (key: string, os: 'ios' | 'android', lang: Lang) => ({ message: t(key, undefined, lang), ...(os === 'ios' ? { queue: true } : {}) });
   for (const os of ['ios', 'android'] as const) {
     for (const lang of LANGS) {
-      it(`keeps "Create activity" active with no name: a tap saves nothing, says nothing and plays nothing (${os}, ${lang})`, async () => {
+      it(`draws no toast, plays nothing and saves nothing while the form has an error, and tells a screen reader that error (${os}, ${lang})`, async () => {
+        // Stored with no weekday, which no form lets through: Save stops at the weekdays' error.
+        notifications.granted = true;
+        appStore.upsertActivity({ ...newDraft('dim', today()), name: 'Dim', freq: { type: 'weekdays', days: [] } });
+        route.params = { id: 'dim' };
+        render(Editor, os, lang);
+        press(t('editor.save', undefined, lang));
+        expect(announced).toEqual([toldError('editor.errDays', os, lang)]);
+        await settle();
+        expect(currentToast()).toBeNull();
+        expect(haptics.played).toEqual([]);
+        expect(appStore.getState().activities[0].freq).toEqual({ type: 'weekdays', days: [] });
+      });
+    }
+  }
+  // "Create activity" was dimmed until the name had a letter, with "Add a name to save" under it. It is always active
+  // now, as the canvas's: with no name a tap stops at the Name field, which comes first in the form, and its error,
+  // "Give the activity a name.", shows under it as every field's does (TR-132, TR-31). Nothing pops up; a screen reader,
+  // which stays on the button, is told those words.
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`keeps "Create activity" active with no name: a tap saves nothing, draws no toast and plays nothing, and a screen reader hears why (${os}, ${lang})`, async () => {
         notifications.granted = true;
         const { text } = render(Editor, os, lang);
         expect(pressables.find((p) => p.label === t('editor.create', undefined, lang))).toMatchObject({ disabled: false, style: { opacity: 1 } });
         expect(text).not.toContain({ en: 'Add a name to save', es: 'Ponle un nombre para guardar' }[lang]);
         press(t('editor.create', undefined, lang));
+        // Told again on each tap: the words under Name are there from the first, so a live region would say nothing more.
+        press(t('editor.create', undefined, lang));
+        expect(announced).toEqual([toldError('editor.errName', os, lang), toldError('editor.errName', os, lang)]);
         await settle();
         expect(appStore.getState().activities).toEqual([]);
         expect(currentToast()).toBeNull();
@@ -756,7 +772,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
         expect(alerts).toEqual([]);
       });
     }
-    it(`keeps "Save" active on an edit whose name is gone, and saves nothing there (${os})`, async () => {
+    it(`keeps "Save" active on an edit whose name is gone, saves nothing there and tells a screen reader why (${os})`, async () => {
       // Stored with no name, which no form lets through, as the field reads once its name is cleared.
       notifications.granted = true;
       appStore.upsertActivity({ ...newDraft('nameless', today()), name: '' });
@@ -764,6 +780,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
       render(Editor, os, 'en');
       expect(pressables.find((p) => p.label === t('editor.save', undefined, 'en'))?.disabled).toBe(false);
       press(t('editor.save', undefined, 'en'));
+      expect(announced).toEqual([toldError('editor.errName', os, 'en')]);
       await settle();
       expect(currentToast()).toBeNull();
       expect(haptics.played).toEqual([]);
@@ -797,6 +814,7 @@ describe('Saving in the editor (TR-132, TR-37)', () => {
     route.params = { id: 'nap' };
     render(Editor, 'ios', 'en');
     press(t('editor.save', undefined, 'en'));
+    expect(announced).toEqual([toldError('editor.errTime', 'ios', 'en')]);
     await settle();
     expect(currentToast()).toBeNull();
     expect(appStore.getState().activities[0].reminder).toBe('soon');

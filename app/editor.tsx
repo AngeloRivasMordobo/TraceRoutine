@@ -35,7 +35,7 @@ import { useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
-import { showToast } from '@/src/ui/toast';
+import { showToast, tellScreenReader } from '@/src/ui/toast';
 import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, space, stateFill, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -247,6 +247,10 @@ export default function EditorScreen() {
       const first = firstError(errors);
       const y = first ? errorY[first] : undefined;
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: !reduceMotion });
+      // VoiceOver and TalkBack stay on the button, and neither the scroll nor the words under the field reach them: they
+      // are told those words, on every tap, with nothing drawn. 1.0.0's dimmed button had "Add a name to save" read
+      // after it (TR-132, TR-75).
+      if (first) tellScreenReader(t(DRAFT_ERROR_TEXT[first]));
       return;
     }
     const next = { ...draft, name: draft.name.trim(), unit: draft.unit?.trim() || null, minimal: draft.minimal?.trim() || null, reminder: draft.reminder || null };

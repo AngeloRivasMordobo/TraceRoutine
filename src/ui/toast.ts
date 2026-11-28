@@ -6,7 +6,9 @@
  * Each tab draws it with `ToastHost` (src/ui/components.tsx), so a toast shown as the editor closes appears on the
  * tab under it, and stays when the tab changes. The editor draws it too, for a Create that goes back to another
  * editor, which covers the tabs (TR-37). A screen reader hears it once, here: the hosts carry no live region, or it
- * would be read once per mounted host. Screens call `showToast` rather than keeping a toast of their own.
+ * would be read once per mounted host. Screens call `showToast` rather than keeping a toast of their own, and
+ * `tellScreenReader` for words a screen reader would not reach on its own, with nothing drawn (the editor's first
+ * error, TR-132, TR-75), rather than calling `AccessibilityInfo`.
  */
 import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
@@ -35,20 +37,27 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 /**
- * Has the screen reader say `message`: on iOS once its screen has finished closing (`ANNOUNCE_DELAY_MS`), at once
- * elsewhere. A toast that replaces one not yet said is the only one said.
+ * Has the screen reader say `message` now, with nothing drawn: on iOS queued behind what VoiceOver is reading, so it
+ * cuts nothing off. For words on screen where a screen reader is not, such as the error the editor's Create scrolls
+ * to while VoiceOver and TalkBack stay on the button (TR-132, TR-75).
+ */
+export function tellScreenReader(message: string): void {
+  try {
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
+    else AccessibilityInfo.announceForAccessibility(message);
+  } catch {
+    // No screen reader to tell (the web build, a test): what it would have said is still drawn.
+  }
+}
+
+/**
+ * Has the screen reader say a toast's `message`: on iOS once its screen has finished closing (`ANNOUNCE_DELAY_MS`), at
+ * once elsewhere. A toast that replaces one not yet said is the only one said.
  */
 function announce(message: string): void {
   clearTimeout(announcing);
   announcing = undefined;
-  const say = () => {
-    try {
-      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
-      else AccessibilityInfo.announceForAccessibility(message);
-    } catch {
-      // No screen reader to tell (the web build, a test): the toast is still drawn.
-    }
-  };
+  const say = () => tellScreenReader(message);
   if (Platform.OS === 'ios') announcing = setTimeout(say, ANNOUNCE_DELAY_MS);
   else say();
 }
