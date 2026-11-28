@@ -153,7 +153,14 @@ function daysWith(activity: Activity, first: DateKey, last: DateKey, today: Date
 
 export interface MonthPoint { y: number; m: number; pct: number; expected: number }
 
-/** Best month over the last `monthsBack` months (only months with something expected). */
+/**
+ * The sessions a month needs to be named the best one: 4, the fewest whole weeks a month holds (TR-157), so a goal of
+ * once a week, or once-a-week days on the calendar, met all month always qualifies. With 5, once a week counted in
+ * whole weeks could only win in the months with five Thursdays, and a perfect November lost to an October at 80 %.
+ */
+export const MIN_EXPECTED_FOR_BEST_MONTH = 4;
+
+/** Best month over the last `monthsBack` months, among those with `MIN_EXPECTED_FOR_BEST_MONTH` sessions expected or more. */
 export function bestMonth(activities: Activity[], today: DateKey, L: LogLookup, monthsBack = 12): MonthPoint | null {
   const { y, m } = parseKey(today);
   let best: MonthPoint | null = null;
@@ -161,7 +168,7 @@ export function bestMonth(activities: Activity[], today: DateKey, L: LogLookup, 
     const ym = shiftMonth(y, m, -i);
     const { first, last } = monthRange(ym.y, ym.m);
     const c = aggregate(activities.map((a) => consistency(a, first, last, today, L)));
-    if (c.pct === null || c.expected < 5) continue;
+    if (c.pct === null || c.expected < MIN_EXPECTED_FOR_BEST_MONTH) continue;
     if (!best || c.pct > best.pct) best = { y: ym.y, m: ym.m, pct: c.pct, expected: c.expected };
   }
   return best;

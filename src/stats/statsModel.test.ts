@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, NO_LOGS, weekday, type Activity, type FrequencyRule, type Log, type LogLookup, type LogState } from '../engine';
 import { buildMonthGrid } from '../ui/month/gridModel';
-import { bestMonth, firstLogDay, lastValue, monthOverall, monthStats, statsScope, tooEarly, trendPolylines, WEEK_OF_LOGS, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
+import { bestMonth, firstLogDay, lastValue, MIN_EXPECTED_FOR_BEST_MONTH, monthOverall, monthStats, statsScope, tooEarly, trendPolylines, WEEK_OF_LOGS, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
@@ -150,6 +150,21 @@ describe('a number of times a week in Stats and Month: whole weeks, each in the 
     const mwf = logs((_, d) => ([1, 3, 5].includes(weekday(d)) && d <= '2026-11-27' ? 'done' : null));
     for (let m = 6; m <= 11; m++) expect(monthStats([run], 2026, m, '2026-11-27', mwf, []).overall.pct, `2026-${m}`).toBe(100);
     expect(bestMonth([run], '2026-11-27', mwf)).toMatchObject({ y: 2026, m: 11, pct: 100 });
+  });
+  it('can name a month of four whole weeks the best one, for once a week', () => {
+    // Once a week from Monday 28 September 2026, done every Sunday from 4 October to 29 November but 18 October, seen
+    // on Monday 30 November: October reads 4 of 5 and November 4 of 4. In whole weeks a once-a-week goal has 4 or 5
+    // sessions a month, and the best month asked for 5, so it named October, under November's 100 %.
+    expect(MIN_EXPECTED_FOR_BEST_MONTH).toBe(4);
+    const once: Activity = { ...daily('once', 0), start: '2026-09-28', freq: { type: 'perWeek', times: 1 } };
+    const sundays = logs((_, d) => (weekday(d) === 0 && d >= '2026-10-04' && d <= '2026-11-29' && d !== '2026-10-18' ? 'done' : null));
+    expect(monthStats([once], 2026, 10, '2026-11-30', sundays, []).overall).toEqual({ hits: 4, expected: 5, pct: 80 });
+    expect(monthStats([once], 2026, 11, '2026-11-30', sundays, []).overall).toEqual({ hits: 4, expected: 4, pct: 100 });
+    expect(bestMonth([once], '2026-11-30', sundays)).toEqual({ y: 2026, m: 11, pct: 100, expected: 4 });
+    // Every Sunday on the calendar, done all of October's four and four of November's five: October is the best one.
+    const sunday: Activity = { ...once, id: 'sunday', freq: { type: 'weekdays', days: [0] } };
+    const notOn15 = logs((_, d) => (d !== '2026-11-15' ? 'done' : null));
+    expect(bestMonth([sunday], '2026-11-30', notOn15)).toEqual({ y: 2026, m: 10, pct: 100, expected: 4 });
   });
   it('keeps the 12-week trend of whole weeks, and a first week from a Saturday expects only its two days', () => {
     // From Saturday 8 August (TODAY is Thursday 27 August): done that Saturday, three times the next week, twice the
