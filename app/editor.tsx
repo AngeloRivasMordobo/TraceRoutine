@@ -5,7 +5,7 @@ import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
+import { Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   activePreset,
@@ -26,7 +26,7 @@ import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/s
 import { Button, Seg } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, firstError, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
@@ -206,11 +206,23 @@ export default function EditorScreen() {
   }, [navigation, touched, draggingStep, askDiscard]);
 
   // Android's back button (and its back gesture) closed a changed draft without that question (TR-37). Once something
-  // has changed, the editor holds on and asks; Discard, Save, Archive and Delete close it as before.
+  // has changed, the editor holds on and asks; Discard, Save, Archive and Delete close it as before. With no screen
+  // under the editor (the first activity's, or one a link opened with the app closed), back had nothing to close and
+  // sent the app to the background, changes and all (TR-159): it asks there too, and Discard leaves for where the
+  // editor belongs. With nothing changed, back does what it did.
+  const leaveHome = useCallback(() => {
+    leaving.current = true;
+    router.replace(editorHome(firstParam === '1'));
+  }, [router, firstParam]);
   useEffect(() => {
     if (Platform.OS !== 'android' || !touched) return;
-    return navigation.addListener('beforeRemove', holdUnsaved(leaving, askDiscard));
-  }, [navigation, touched, askDiscard]);
+    const stopRemove = navigation.addListener('beforeRemove', holdUnsaved(leaving, askDiscard));
+    const back = BackHandler.addEventListener('hardwareBackPress', holdBack(navigation, () => askDiscard(leaveHome)));
+    return () => {
+      stopRemove();
+      back.remove();
+    };
+  }, [navigation, touched, askDiscard, leaveHome]);
 
   // iOS: at the limit, say so as the editor opens for a new activity, not after the form is filled in.
   // Cancel then closes the editor too, since nothing can be created; Create still checks.

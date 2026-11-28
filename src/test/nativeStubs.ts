@@ -244,6 +244,8 @@ export const reactNativeStub = {
   },
   Linking: { openURL: async () => {}, openSettings: async () => {} },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  /** Android's back button, which nothing presses: the editor listens to it from an effect (TR-159). */
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   useColorScheme: () => 'dark',
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
 };

@@ -111,6 +111,29 @@ export function holdUnsaved(leaving: { readonly current: boolean }, ask: () => v
   };
 }
 
+/**
+ * The listener the editor gives Android's back button too, once something has changed (TR-159). With no screen under
+ * the editor (the first activity's, or one traceroutine://new opened with the app closed), the navigator has nothing to
+ * go back to: back sent the app to the background, changes and all, and beforeRemove (holdUnsaved) never heard of it.
+ * There the listener asks and keeps the press (true). With a screen under the editor, or another screen over it, it
+ * leaves the press to the navigator (false), whose beforeRemove asks. Where the editor is, it reads as back is pressed.
+ */
+export function holdBack(editor: { isFocused(): boolean; canGoBack(): boolean }, ask: () => void): () => boolean {
+  return () => {
+    if (!editor.isFocused() || editor.canGoBack()) return false;
+    ask();
+    return true;
+  };
+}
+
+/**
+ * Where an editor with nothing under it belongs, where Discard leaves it for (TR-159): the first activity's, the
+ * screen that opened it; any other, the tabs, which open on Today.
+ */
+export function editorHome(first: boolean): '/first-activity' | '/(tabs)' {
+  return first ? '/first-activity' : '/(tabs)';
+}
+
 /** Numbers for the "if you miss a day" cards, recalculated from N. */
 export function anchorExamples(n: number): { b: number; c: number; d: number; e: number } {
   return { b: 1 + n, c: 1 + 2 * n, d: 2 + n, e: 2 + 2 * n };

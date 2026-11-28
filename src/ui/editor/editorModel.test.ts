@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulatePerfect, type Activity, type DateKey, type FrequencyRule, type LogLookup, type LogState } from '../../engine';
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, ERROR_ORDER, firstError, holdUnsaved, isValidTime, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, stepDrag, stepDropIndex, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, editorHome, ERROR_ORDER, firstError, holdBack, holdUnsaved, isValidTime, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, stepDrag, stepDropIndex, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -126,6 +128,43 @@ describe('editor model', () => {
       listener(e);
       expect(e.prevented).toBe(false);
       expect(asked).toBe(0);
+    });
+  });
+  describe("Android's back with nothing under the editor (TR-159)", () => {
+    // The first activity's editor, or one traceroutine://new opened with the app closed: the navigator has nothing to go
+    // back to, so back sent the app to the background, changes and all, and beforeRemove (above) never heard of it.
+    const where = (focused: boolean, canGoBack: boolean) => ({ isFocused: () => focused, canGoBack: () => canGoBack });
+    it('asks first, and keeps the press from sending the app to the background', () => {
+      let asked = 0;
+      expect(holdBack(where(true, false), () => { asked += 1; })()).toBe(true);
+      expect(asked).toBe(1);
+    });
+    it('leaves the press to the navigator with a screen under the editor, where beforeRemove asks', () => {
+      let asked = 0;
+      expect(holdBack(where(true, true), () => { asked += 1; })()).toBe(false);
+      expect(asked).toBe(0);
+    });
+    it('leaves the press alone while the editor is not the screen on top', () => {
+      let asked = 0;
+      expect(holdBack(where(false, false), () => { asked += 1; })()).toBe(false);
+      expect(asked).toBe(0);
+    });
+    it('reads where the editor is as back is pressed, not as the listener was added', () => {
+      let under = false;
+      const listener = holdBack({ isFocused: () => true, canGoBack: () => under }, () => {});
+      expect(listener()).toBe(true);
+      under = true;
+      expect(listener()).toBe(false);
+    });
+    it('on Discard, leaves for where the editor belongs: the first activity\'s for its screen, any other for Today', () => {
+      expect(editorHome(true)).toBe('/first-activity');
+      expect(editorHome(false)).toBe('/(tabs)'); // the tabs open on Today: a link that opened the editor chose the screen (TR-146)
+    });
+    it('is what the editor gives Android\'s back once something has changed', () => {
+      const screen = readFileSync(fileURLToPath(new URL('../../../app/editor.tsx', import.meta.url)), 'utf8');
+      const why = "app/editor.tsx listens to Android's back once something has changed (TR-159): find where it does now and update this test";
+      expect(screen, why).toMatch(/BackHandler\.addEventListener\('hardwareBackPress', holdBack\(navigation, \(\) => askDiscard\(leaveHome\)\)\)/);
+      expect(screen, why).toMatch(/const leaveHome = useCallback\(\(\) => \{\s*leaving\.current = true;\s*router\.replace\(editorHome\(firstParam === '1'\)\);\s*\}, \[router, firstParam\]\);/);
     });
   });
   it('has a message for every error, in both languages (an invalid start showed the key "editor.errStart")', () => {
