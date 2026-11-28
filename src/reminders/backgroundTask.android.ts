@@ -13,11 +13,16 @@
  * The root layout starts PostHog (app/_layout.tsx), and a start with no screen draws none, so the task starts it, once
  * the store has applied the usage-stats switch, and sends the event before its run ends. With no key in the build,
  * PostHog does not start and nothing is sent; with the switch off, nothing is counted.
+ *
+ * PostHog's module (src/analytics/posthog.ts, and posthog-react-native with it) is loaded inside the run, and only where
+ * PostHog can run: Android (`analyticsAllowed`) and a build that carries a key. Imported at the top, it loaded in every
+ * launch, before Expo Router, since index.ts loads this file first: in a build with no key, every build today, for
+ * nothing.
  */
 import type { NotificationTaskPayload } from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { flushAnalytics, initPostHog } from '../analytics/posthog';
+import { analyticsAllowed } from '../analytics/policy';
 import { ensureStore } from '../store/appStore';
 import { fromTaskPayload } from './responses';
 import { handleResponse, RESPONSE_TASK } from './service';
@@ -25,11 +30,15 @@ import { handleResponse, RESPONSE_TASK } from './service';
 /** How long the run waits for PostHog to send the event; offline it would retry for most of a minute. */
 export const FLUSH_WAIT_MS = 5000;
 
+/** PostHog's module where PostHog can run, loaded when first asked for (the screens' own, if they loaded it); else null. */
+const posthog = () => (analyticsAllowed(Platform.OS) && process.env.EXPO_PUBLIC_POSTHOG_KEY ? import('../analytics/posthog') : null);
+
 TaskManager.defineTask<NotificationTaskPayload>(RESPONSE_TASK, async ({ data }) => {
   const response = fromTaskPayload(data);
   if (!response) return;
   await ensureStore(false, Platform.OS);
-  initPostHog(); // the screens' own, if they started it in this run
+  const analytics = await posthog();
+  analytics?.initPostHog(); // the screens' own, if they started it in this run
   await handleResponse(response);
-  await flushAnalytics(FLUSH_WAIT_MS);
+  await analytics?.flushAnalytics(FLUSH_WAIT_MS);
 });

@@ -55,8 +55,12 @@ const disk = vi.hoisted(() => ({
   gate: Promise.resolve(),
 }));
 const analytics = vi.hoisted(() => ({ events: [] as string[] }));
-/** PostHog, as src/analytics/posthog.ts starts it: each client made, what it captured, its flushes and what they sent. */
+/**
+ * PostHog, as src/analytics/posthog.ts starts it: how many times posthog-react-native was loaded in this start of the
+ * app's JavaScript, each client made, what it captured, its flushes and what they sent.
+ */
 const posthog = vi.hoisted(() => ({
+  loaded: 0,
   created: [] as string[],
   captured: [] as string[],
   optedOut: [] as boolean[],
@@ -65,19 +69,24 @@ const posthog = vi.hoisted(() => ({
   /** What a flush waits on: a send that never ends (offline), or one that fails. */
   sending: Promise.resolve() as Promise<void>,
 }));
-vi.mock('posthog-react-native', () => ({
-  PostHog: class {
-    constructor(key: string) { posthog.created.push(key); }
-    register() { return Promise.resolve(); }
-    capture(event: string, props?: object) { posthog.captured.push(`${event}:${JSON.stringify(props ?? {})}`); }
-    optIn() { posthog.optedOut.push(false); return Promise.resolve(); }
-    optOut() { posthog.optedOut.push(true); return Promise.resolve(); }
-    flush() {
-      posthog.flushed.push([...posthog.captured]);
-      return posthog.sending;
-    }
-  },
-}));
+/** posthog-react-native as a module that is loaded: each load counted. `start` registers it again for each start. */
+const posthogModule = vi.hoisted(() => () => {
+  posthog.loaded += 1;
+  return {
+    PostHog: class {
+      constructor(key: string) { posthog.created.push(key); }
+      register() { return Promise.resolve(); }
+      capture(event: string, props?: object) { posthog.captured.push(`${event}:${JSON.stringify(props ?? {})}`); }
+      optIn() { posthog.optedOut.push(false); return Promise.resolve(); }
+      optOut() { posthog.optedOut.push(true); return Promise.resolve(); }
+      flush() {
+        posthog.flushed.push([...posthog.captured]);
+        return posthog.sending;
+      }
+    },
+  };
+});
+vi.mock('posthog-react-native', () => posthogModule());
 /** The platform the app runs on, and each Android system toast (`ToastAndroid.show`) by its words. */
 const rn = vi.hoisted(() => ({ OS: 'ios', toasts: [] as string[] }));
 
@@ -175,6 +184,9 @@ const tap = (action: string, identifier = `act:gym:${DAY}`, data: object = { act
  */
 async function start(os: 'ios' | 'android', { loaded = true, sink = true } = {}) {
   vi.resetModules();
+  // A mocked module outlives vi.resetModules(): registered again, posthog-react-native is loaded anew, and counted, in
+  // this start, as the app loads it in a launch.
+  vi.doMock('posthog-react-native', () => posthogModule());
   rn.OS = os;
   rn.toasts = [];
   const { setAnalyticsSink } = await import('../analytics');
@@ -193,7 +205,7 @@ beforeEach(() => {
   Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, contentOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {}, refused: [], afterCancel: () => {} });
   Object.assign(disk, { activities: [gym], logs: [], settings: {}, writes: [], rows: [], gate: Promise.resolve() });
   analytics.events = [];
-  Object.assign(posthog, { created: [], captured: [], optedOut: [], flushed: [], sending: Promise.resolve() });
+  Object.assign(posthog, { loaded: 0, created: [], captured: [], optedOut: [], flushed: [], sending: Promise.resolve() });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -374,6 +386,23 @@ describe('what the background task counts (Android, TR-163)', () => {
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
     expect(app.toasts).toEqual(['Gym: done']);
     expect(posthog.created).toEqual([]);
+  });
+  it('loads no posthog-react-native as the entry point loads the task file: only a run that can send loads it', async () => {
+    // index.ts loads the task file first in every launch, before Expo Router. With PostHog's module imported at its top,
+    // posthog-react-native loaded there in every launch, in a build with no key (every build today) too.
+    const app = await closedApp();
+    expect(posthog.loaded, 'loading the task file').toBe(0);
+    await app.run('done');
+    expect(posthog.loaded, 'a run on Android in a build with a key').toBe(1);
+    expect(counted()).toEqual(['complete:{"source":"notification"}']);
+  });
+  it('loads no posthog-react-native in a run of a build with no key either', async () => {
+    delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
+    const app = await closedApp();
+    await app.run('done');
+    await app.run('min');
+    expect(disk.writes).toEqual([`gym|${DAY}|done`, `gym|${DAY}|min`]);
+    expect(posthog.loaded).toBe(0);
   });
   it('ends its run when PostHog cannot send: a send that fails, and one that never ends, after the wait at most', async () => {
     posthog.sending = Promise.reject(new Error('offline'));
