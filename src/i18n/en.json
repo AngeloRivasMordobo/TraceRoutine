@@ -44,7 +44,7 @@
     "undoSkip": "{name}: skipped, tap to undo",
     "didMinimum": "I did the minimum",
     "skip": "Skip",
-    "menu": "More options for {name}",
+    "menuHint": "More options",
     "edit": "Edit",
     "skipTitle": "Skip {name} today",
     "skipHelp": "Doesn't count as done. The reason is optional.",

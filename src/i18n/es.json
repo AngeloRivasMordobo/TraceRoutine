@@ -44,7 +44,7 @@
     "undoSkip": "{name}: omitida, toca para deshacer",
     "didMinimum": "Hice la mínima",
     "skip": "Omitir",
-    "menu": "Más opciones de {name}",
+    "menuHint": "Más opciones",
     "edit": "Editar",
     "skipTitle": "Omitir {name} hoy",
     "skipHelp": "No cuenta como hecha. El motivo es opcional.",

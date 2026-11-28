@@ -1191,6 +1191,53 @@ describe('A skipped "times a week" activity', () => {
   });
 });
 
+describe('A Today row for a screen reader (TR-75)', () => {
+  // VoiceOver and TalkBack read the row's name as "More options for Walk" and skipped the line under it. The row now
+  // reads what it shows, the name, the state's chip and that line, each " · " a pause; "More options" is its hint.
+  const today = () => appStore.getState().today;
+  /** The row's own control (not the check): the one whose hint is "More options". */
+  const row = (lang: Lang) => {
+    const rows = pressables.filter((p) => p.hint === t('today.menuHint', undefined, lang));
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  };
+  beforeAll(() => appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk', minimal: 'Walk 10 min' })); // every other day, from today
+  afterEach(() => appStore.setLog('walk', today(), null));
+  afterAll(() => appStore.deleteActivity('walk'));
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`reads a pending row's name, frequency and minimum, with "More options" as its hint (${os})`, () => {
+      render(Today, os, 'en');
+      expect(row('en')).toMatchObject({ label: 'Walk, Every other day, min: Walk 10 min', hint: 'More options' });
+      render(Today, os, 'es');
+      expect(row('es')).toMatchObject({ label: 'Walk, Día por medio, mín: Walk 10 min', hint: 'Más opciones' });
+    });
+    it(`reads a row logged at the minimum with its state, and no minimum left to do (${os})`, () => {
+      appStore.setLog('walk', today(), 'min');
+      render(Today, os, 'en');
+      expect(row('en').label).toBe('Walk, minimum, Every other day');
+      render(Today, os, 'es');
+      expect(row('es').label).toBe('Walk, mínima, Día por medio');
+    });
+    it(`reads when a skipped row's next one is due, and how to undo (${os})`, () => {
+      appStore.setLog('walk', today(), 'skip');
+      for (const lang of LANGS) {
+        render(Today, os, lang);
+        const when = formatRelativeDay(addDays(today(), 2), today(), lang);
+        // "the next one is <the day after tomorrow> · tap the circle to undo", its "·" read as a pause, not a "dot".
+        expect(row(lang).label).toBe(`Walk, ${t('states.skip', undefined, lang)}, ${t('today.skippedNext', { when }, lang).replace(' · ', ', ')}`);
+        expect(row(lang).label).not.toContain('·');
+      }
+    });
+    it(`leaves the check its own label and actions, and the row its tap (${os})`, () => {
+      render(Today, os, 'en');
+      const check = pressables.find((p) => p.label === 'Walk: mark as done');
+      expect(check?.actions.map((a) => a.name)).toEqual(['minimum', 'skip']);
+      expect(row('en').onPress).toBeTypeOf('function');
+    });
+  }
+});
+
 describe("Today's check", () => {
   // TR-40: the label says what a tap does in each state, and logging done or the minimum pops the circle
   // (the canvas's trPop) with a light haptic. Undoing is quiet. TR-130: the touch target is 48 points.

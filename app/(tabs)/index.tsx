@@ -194,6 +194,14 @@ function skippedSubtitle(a: Activity, today: string, L: LogLookup): string {
   return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : t('today.skippedUndo');
 }
 
+/**
+ * What a screen reader reads on a row (TR-75): what the row shows, the name, the state's chip and the line under them,
+ * each " · " a pause. Its label used to be "More options for Walk", which left the line unread.
+ */
+function rowLabel(name: string, tag: string, line: string): string {
+  return [name, tag, ...line.split(' · ')].filter(Boolean).join(', ');
+}
+
 function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; highlighted: boolean }) {
   const th = useTheme();
   const router = useRouter();
@@ -249,6 +257,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
     : st === 'skip' ? { backgroundColor: 'transparent', borderColor: th.faint, borderStyle: 'dashed' as const }
     : { backgroundColor: 'transparent', borderColor: color };
   const tag = st ? t(`states.${st}`) : '';
+  const line = st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st);
 
   return (
     <View style={[styles.rowWrap, { backgroundColor: th.surface2 }]}>
@@ -286,7 +295,8 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
           <Pressable
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
-            accessibilityLabel={t('today.menu', { name: a.name })}
+            accessibilityLabel={rowLabel(a.name, tag, line)}
+            accessibilityHint={t('today.menuHint')}
             {...menuUi.handlers}
             style={[{ flex: 1 }, st === 'skip' && styles.skipped, menuUi.focused && focusRing(th, true)]}>
             <View style={styles.nameRow}>
@@ -301,7 +311,7 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
             {/* A skipped row's line ends with how to undo, so it wraps as far as the text size needs: at 130 % on a
                 360-point phone it takes three lines, and a cap of two cut "undo" off (TR-128, TR-75). */}
             <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={st === 'skip' ? undefined : 2}>
-              {st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st)}
+              {line}
             </Text>
           </Pressable>
         </View>
