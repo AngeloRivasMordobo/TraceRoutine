@@ -51,6 +51,14 @@ matters.
 With an emulator and a simulator both running, pick one with `maestro --device <id> test …`. On a failure Maestro
 keeps a screenshot and its logs in `~/.maestro/tests/` (or in the folder `--debug-output` names).
 
+## On CI
+
+`.github/workflows/e2e.yml` builds the QA app on GitHub's runner (no EAS build) and runs the flows through
+`scripts/e2e.sh`: on every pull request the three critical ones on an Android emulator, and every night (or from
+Actions › E2E › Run workflow) all ten on Android and on an iOS simulator. A failure leaves Maestro's report, its
+screenshots and logs, the device's log and a video of the screen as the job's artifacts. The workflow installs
+Maestro's latest release; set `MAESTRO_VERSION` in its `env` to pin one.
+
 ## Changing a flow
 
 The flows find the app's controls by their test ids (`testID`, which changes nothing on screen) and check what it
