@@ -270,10 +270,34 @@ describe('The QA build (TR-161)', () => {
         .map((rel) => join(dir, rel))
         .filter((file) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(file) && !/\.test\.tsx?$/.test(file)),
     );
-    const readers = [...code, 'index.ts', 'app.config.js'].filter((file) => readFileSync(join(root, file), 'utf8').includes('EXPO_PUBLIC_QA_BUILD'));
+    const readers = [...code, 'index.ts', 'app.config.js', 'metro.config.js'].filter((file) => readFileSync(join(root, file), 'utf8').includes('EXPO_PUBLIC_QA_BUILD'));
     expect(readers).toEqual([join('src', 'qa.ts')]);
     // Expo replaces `process.env.EXPO_PUBLIC_…` written out in full, and nothing else, with the value of the build.
     expect(readFileSync(join(root, 'src/qa.ts'), 'utf8')).toContain("export const QA_BUILD = process.env.EXPO_PUBLIC_QA_BUILD === '1';");
+  });
+  it("is in Metro's cache key, as every EXPO_PUBLIC_ value is, so a bundle never takes a file transformed for another build", () => {
+    // Expo's Babel preset writes each EXPO_PUBLIC_ value into a release bundle as Metro transforms the file that reads
+    // it, and Metro's own key holds no value of the environment. `expo export` keeps that cache unless run with --clear,
+    // and with CI set Expo drops the --reset-cache Gradle and Xcode pass: a bundle made without the flag right after a
+    // QA one came out a QA build, and one made without analytics keys after one with them kept the keys.
+    const metroConfig = require.resolve('../../metro.config.js');
+    const cacheVersion = (env: Record<string, string | undefined>): string => {
+      try {
+        for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+        delete require.cache[metroConfig];
+        return (require(metroConfig) as { cacheVersion: string }).cacheVersion;
+      } finally {
+        vi.unstubAllEnvs();
+        delete require.cache[metroConfig];
+      }
+    };
+    const none = { EXPO_PUBLIC_QA_BUILD: undefined, EXPO_PUBLIC_POSTHOG_KEY: undefined };
+    const store = cacheVersion(none);
+    expect(cacheVersion({ ...none, EXPO_PUBLIC_QA_BUILD: '1' })).not.toBe(store);
+    expect(cacheVersion({ ...none, EXPO_PUBLIC_POSTHOG_KEY: 'phc_test' })).not.toBe(store);
+    // The same build finds the same key, so the cache still serves it, and a variable Babel never writes in moves nothing.
+    expect(cacheVersion(none)).toBe(store);
+    expect(cacheVersion({ ...none, CI: '1' })).toBe(store);
   });
   it('is on only in a build that sets EXPO_PUBLIC_QA_BUILD to 1', async () => {
     try {

@@ -1,9 +1,12 @@
 /**
  * Whether this is a QA build (TR-161): one built with the `qa` profile of eas.json, which sets EXPO_PUBLIC_QA_BUILD=1,
  * or the one CI builds on its runner for the end-to-end flows (.github/workflows/e2e.yml, TR-76), which never leaves
- * it. Expo writes the value into the bundle as it is built, so a build is a QA build or not for good, and no store
- * build is one: src/release/storeConfig.test.ts fails if the `production` profile, or a build profile a submit profile
- * sends, sets the variable, or if any other file reads it.
+ * it. Expo writes the value into this file as Metro transforms it, and metro.config.js puts every EXPO_PUBLIC_ value
+ * into Metro's cache key, so a bundle never takes this file as it was transformed for the other kind of build (with CI
+ * set, or under `expo export`, Metro reuses its cache: a store bundle made after a QA one came out a QA build). A build
+ * is a QA build or not for good, and no store build is one: src/release/storeConfig.test.ts fails if the `production`
+ * profile, or a build profile a submit profile sends, sets the variable, if any other file reads it, or if Metro's
+ * cache key stops holding it.
  *
  * What a QA build does differently asks this flag, and nothing else reads the variable. Two things:
  * - a backup's import keeps every activity active, past the limit of 5 (`importSnapshot` in src/store/appStore.ts),
