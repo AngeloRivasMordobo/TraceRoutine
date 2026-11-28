@@ -18,6 +18,18 @@
         "image": "sdk-57"
       }
     },
+    "qa": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "image": "sdk-57"
+      },
+      "env": {
+        "EXPO_PUBLIC_QA_BUILD": "1"
+      }
+    },
     "production": {
       "channel": "production",
       "autoIncrement": true,

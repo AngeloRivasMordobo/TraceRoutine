@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isAnalyticsOptedOut } from '../analytics';
-import { addDays, isDue, pendingSince } from '../engine';
+import { addDays, isDue, pendingSince, type Activity, type Log } from '../engine';
 import type { Persister } from '../data/persistence';
 import { getLang } from '../i18n';
 import { newDraft } from '../ui/editor/editorModel';
 import { appStore, bootstrapStore, ensureStore, logLookup } from './appStore';
+import { isActive } from './limits';
 
 // __DEV__ is a React Native global; tests run in node.
 (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -25,9 +26,19 @@ const device = vi.hoisted(() => ({
   /** The settings the last import wrote in its one transaction, and the key of each setting written on its own. */
   imported: undefined as Record<string, string> | undefined,
   settingWrites: [] as string[],
+  /** The activities the last import wrote in its one transaction, and the id of each activity written on its own. */
+  importedActivities: undefined as Activity[] | undefined,
+  activityWrites: [] as string[],
 }));
+/** Whether this is a QA build (src/qa.ts): a store build unless a test says so. */
+const qa = vi.hoisted(() => ({ build: false }));
 
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => device.tags }));
+vi.mock('../qa', () => ({
+  get QA_BUILD() {
+    return qa.build;
+  },
+}));
 // The real persister opens SQLite. This one keeps the settings in `device.saved`, which outlives a
 // launch the way the database does, so calling bootstrapStore() again is the next launch.
 vi.mock('../data/persistence', () => {
@@ -40,17 +51,18 @@ vi.mock('../data/persistence', () => {
       }
       return { activities: [], logs: [], settings: { ...device.saved } };
     },
-    saveActivity: async () => {},
+    saveActivity: async (a) => { device.activityWrites.push(a.id); },
     deleteActivity: async () => {},
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
     setSetting: async (key, value) => { device.settingWrites.push(key); device.saved[key] = value; },
     clearAll: async () => { device.saved = {}; },
-    importAll: async ({ wipe, settings }) => {
+    importAll: async ({ wipe, settings, activities }) => {
       if (device.failNextImport) {
         device.failNextImport = false;
         throw new Error('NOT NULL constraint failed: activities.icon');
       }
       device.imported = { ...settings };
+      device.importedActivities = activities;
       if (wipe) device.saved = {};
       Object.assign(device.saved, settings);
     },
@@ -202,6 +214,121 @@ describe('a backup import the database refuses (TR-66)', () => {
       expect(device.saved).toMatchObject({ lang: 'es', onboarded: '1', seeded: '1' });
     });
   }
+});
+
+describe('a backup import and the limit of 5 active activities (TR-161)', () => {
+  // Every other path that makes an activity active applies the limit; an import skipped it, so a Merge of a backup
+  // with 5 active activities into 5 left 10.
+  const today = () => appStore.getState().today;
+  const make = (id: string, extra: Partial<Activity> = {}): Activity => ({ ...newDraft(id, '2026-01-05'), name: id, ...extra });
+  const file = (activities: Activity[], logs: Log[] = []) => ({ activities, logs, settings: {} });
+  const get = (id: string) => appStore.getState().activities.find((a) => a.id === id);
+  const activeIds = () => appStore.getState().activities.filter((a) => isActive(a, today())).map((a) => a.id);
+  /** Each archived activity with the day it was archived. */
+  const archivedOn = () => Object.fromEntries(appStore.getState().activities.filter((a) => a.archived).map((a) => [a.id, a.archivedOn ?? null]));
+  /** The activities on the phone before the import. */
+  const onPhone = (...activities: Activity[]) => {
+    for (const a of activities) appStore.upsertActivity(a);
+    device.activityWrites = [];
+  };
+
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    qa.build = false;
+    await bootstrapStore(false); // a phone with no activities
+    device.importedActivities = undefined;
+    device.activityWrites = [];
+  });
+  afterAll(() => { qa.build = false; });
+
+  it('Replace: the first 5 active ones in the file stay active, the rest come in archived on the import day with their whole history', async () => {
+    const order = ['g', 'c', 'a', 'f', 'b', 'e', 'd'];
+    const logs: Log[] = [...order.map((id) => ({ activityId: id, date: '2026-01-10', state: 'done' as const })), { activityId: 'd', date: '2026-01-11', state: 'min', value: 10, note: 'Knee' }];
+    const snap = file(order.map((id) => make(id)), logs);
+    expect(appStore.archivedByImport(snap, 'replace')).toBe(2);
+    expect(await appStore.importSnapshot(snap, 'replace')).toBe(2);
+    expect(activeIds()).toEqual(['g', 'c', 'a', 'f', 'b']);
+    expect(archivedOn()).toEqual({ e: today(), d: today() });
+    expect(Object.values(appStore.getState().logs)).toEqual(logs); // nothing of their history is left out
+    // The archived flags go in the import's one write (TR-66): no activity is written on its own.
+    expect(device.importedActivities?.filter((a) => a.archived).map((a) => [a.id, a.archivedOn])).toEqual([['e', today()], ['d', today()]]);
+    expect(device.activityWrites).toEqual([]);
+  });
+  it('Replace at the limit: 5 active ones all stay active', async () => {
+    const snap = file(['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => make(id)));
+    expect(appStore.archivedByImport(snap, 'replace')).toBe(0);
+    expect(await appStore.importSnapshot(snap, 'replace')).toBe(0);
+    expect(activeIds()).toEqual(['a1', 'a2', 'a3', 'a4', 'a5']);
+    expect(archivedOn()).toEqual({});
+  });
+  it("Merge: what is active on the phone stays active, and the backup's active ones fill the places left, in the file's order", async () => {
+    onPhone(make('h1'), make('h2'), make('h3'), make('h4', { archived: true, archivedOn: '2026-02-01' }));
+    const snap = file(['b3', 'b1', 'b2', 'b4'].map((id) => make(id)));
+    expect(appStore.archivedByImport(snap, 'merge')).toBe(2);
+    expect(await appStore.importSnapshot(snap, 'merge')).toBe(2);
+    expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'b3', 'b1']);
+    expect(archivedOn()).toEqual({ h4: '2026-02-01', b2: today(), b4: today() });
+  });
+  it('Merge at the limit: with 5 active on the phone, each active one of the backup comes in archived, and one it has archived or ended comes in as it is', async () => {
+    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5'].map((id) => make(id)));
+    const old = make('old', { archived: true, archivedOn: '2026-02-01' });
+    const ended = make('ended', { end: '2026-03-01' });
+    const snap = file([make('b1'), old, ended]);
+    expect(appStore.archivedByImport(snap, 'merge')).toBe(1);
+    expect(await appStore.importSnapshot(snap, 'merge')).toBe(1);
+    expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'h5']);
+    expect(get('b1')).toMatchObject({ archived: true, archivedOn: today() });
+    expect(get('old')).toEqual(old);
+    expect(get('ended')).toEqual(ended);
+  });
+  it('Merge: one active on the phone and in the backup takes one place, as the backup has it', async () => {
+    onPhone(...['h1', 'h2', 'h3', 'h4'].map((id) => make(id)));
+    const snap = file([make('h1', { name: 'Walk' }), make('b1'), make('b2')]);
+    expect(await appStore.importSnapshot(snap, 'merge')).toBe(1);
+    expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'b1']);
+    expect(get('h1')?.name).toBe('Walk');
+    expect(archivedOn()).toEqual({ b2: today() });
+  });
+  it('Merge: one archived on the phone that the backup has active needs a place, like a new one', async () => {
+    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5'].map((id) => make(id)), make('old', { archived: true, archivedOn: '2026-03-01' }));
+    expect(await appStore.importSnapshot(file([make('old')]), 'merge')).toBe(1);
+    expect(get('old')).toMatchObject({ archived: true, archivedOn: today() });
+    expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'h5']);
+  });
+  it('Merge into a phone already over the limit (an import of build 1.0.0) archives nothing there and brings nothing more in active', async () => {
+    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((id) => make(id)));
+    expect(await appStore.importSnapshot(file([make('b1')]), 'merge')).toBe(1);
+    expect(activeIds()).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+    expect(archivedOn()).toEqual({ b1: today() });
+  });
+  it('brings an activity the backup has archived in as it is, its day kept, even with places left', async () => {
+    const old = make('old', { archived: true, archivedOn: '2026-02-01' });
+    const older = make('older', { archived: true }); // archived before the app kept the day (TR-115)
+    expect(await appStore.importSnapshot(file([old, older, make('a1')]), 'replace')).toBe(0);
+    expect(get('old')).toEqual(old);
+    expect(get('older')).toEqual(older);
+    expect(activeIds()).toEqual(['a1']);
+  });
+  it("counts for the preview without changing anything, on the phone or on screen", () => {
+    onPhone(...['h1', 'h2', 'h3', 'h4', 'h5'].map((id) => make(id)));
+    const before = appStore.getState();
+    expect(appStore.archivedByImport(file([make('b1'), make('b2')]), 'merge')).toBe(2);
+    expect(appStore.archivedByImport(file([make('b1'), make('b2')]), 'replace')).toBe(0);
+    expect(appStore.getState()).toBe(before);
+    expect(device.importedActivities).toBeUndefined();
+    expect(device.activityWrites).toEqual([]);
+  });
+  it('in a QA build keeps every activity of the backup active, so docs/performance.md can load 7 and 10', async () => {
+    qa.build = true;
+    const seven = file(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((id) => make(id)));
+    expect(appStore.archivedByImport(seven, 'replace')).toBe(0);
+    expect(await appStore.importSnapshot(seven, 'replace')).toBe(0);
+    expect(activeIds()).toHaveLength(7);
+    expect(await appStore.importSnapshot(file([make('b1'), make('b2'), make('b3')]), 'merge')).toBe(0);
+    expect(activeIds()).toHaveLength(10);
+    expect(archivedOn()).toEqual({});
+  });
 });
 
 describe('the tab the app reopens on (TR-146)', () => {

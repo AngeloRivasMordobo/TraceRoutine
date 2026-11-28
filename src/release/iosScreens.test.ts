@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
-import { addDays, parseKey, type CellState } from '../engine';
+import { addDays, parseKey, type Activity, type CellState } from '../engine';
 import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -278,6 +278,88 @@ describe('Importing a backup in Settings (TR-66)', () => {
     press(t('settings.backupImport', undefined, 'en'));
     await settle();
     expect(alerts.map((a) => a.title)).toEqual([t('settings.importError', undefined, 'en')]);
+  });
+});
+
+describe('Importing a backup over the limit of 5 active activities in Settings (TR-161)', () => {
+  const make = (id: string): Activity => ({ ...newDraft(id, appStore.getState().today), name: id });
+  /** The backup "Import backup" picks: these activities, all of them active, and no logs. */
+  const pick = (ids: string[]) => { backupFile.picked = toBackup(ids.map(make), [], {}); };
+  const summary = (activities: number, lang: Lang) => t('settings.importPreview', { activities, logs: 0, from: '–', to: '–' }, lang);
+  /** Settings' "Import backup" up to the preview, which it returns. */
+  const preview = async (os: 'ios' | 'android', lang: Lang) => {
+    render(Settings, os, lang);
+    press(t('settings.backupImport', undefined, lang));
+    await settle();
+    const alert = alerts.at(-1);
+    expect(alert?.title).toBe(t('settings.backupImport', undefined, lang));
+    return alert!;
+  };
+  let before: ReturnType<typeof appStore.snapshot>;
+  beforeEach(async () => {
+    before = appStore.snapshot();
+    await appStore.importSnapshot({ activities: ['h1', 'h2', 'h3'].map(make), logs: [], settings: {} }, 'replace'); // 3 active on the phone
+  });
+  afterEach(async () => {
+    backupFile.picked = null;
+    hideToast();
+    expect(await appStore.importSnapshot(before, 'replace')).toBe(0); // back to the activities and logs the other tests left
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`says before the choice how many would come in archived with each one, and after a Merge how many did and where (${os}, ${lang})`, async () => {
+        pick(['b1', 'b2', 'b3', 'b4']); // next to the 3 on the phone a Merge has 2 places for them, a Replace 5
+        const alert = await preview(os, lang);
+        expect(alert.body).toBe(`${summary(4, lang)}\n\n${t('settings.importArchivesEach', { merge: 2, replace: 0, limit: 5 }, lang)}`);
+        expect(alert.buttons).toEqual([t('editor.cancel', undefined, lang), t('settings.importMerge', undefined, lang), t('settings.importReplace', undefined, lang)]);
+        tapAlert(t('settings.importMerge', undefined, lang));
+        await settle();
+        expect(alerts.at(-1)).toMatchObject({ title: t('settings.importDone', undefined, lang), body: tCount('settings.importArchived', 2, { limit: 5 }, lang) });
+        expect(currentToast()).toBeNull(); // said once, in the alert, which stays until it is read
+        const today = appStore.getState().today;
+        expect(appStore.getState().activities.filter((a) => a.archived).map((a) => [a.id, a.archivedOn])).toEqual([['b3', today], ['b4', today]]);
+        // Settings → Archived lists them, each with its Unarchive.
+        const { text } = render(Settings, os, lang);
+        expect(text.slice(text.indexOf(t('settings.archivedTitle', undefined, lang)))).toMatch(/b3.*b4/);
+      });
+    }
+    it(`gives one number when both choices agree, and a Replace brings that many in archived (${os})`, async () => {
+      await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace'); // a phone with no activities
+      pick(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']);
+      expect((await preview(os, 'en')).body).toBe(`${summary(7, 'en')}\n\n2 activities will come in archived: 5 can be active at a time.`);
+      tapAlert('Replace everything');
+      await settle();
+      expect(alerts.at(-1)).toMatchObject({ title: 'Backup imported', body: '2 activities came in archived: 5 can be active at a time. Bring them back in Settings → Archived.' });
+      expect(appStore.getState().activities.filter((a) => a.archived).map((a) => a.id)).toEqual(['a6', 'a7']);
+    });
+    it(`says nothing about the limit when everything fits, and imports with its toast (${os})`, async () => {
+      pick(['b1', 'b2']); // 3 + 2
+      expect((await preview(os, 'es')).body).toBe(summary(2, 'es'));
+      tapAlert(t('settings.importMerge', undefined, 'es'));
+      await settle();
+      expect(alerts).toHaveLength(1); // the preview, and no other alert
+      expect(currentToast()).toBe('Respaldo importado');
+    });
+  }
+  it('words the messages in the product voice, with the labels the app shows and nothing about paying, in both languages', () => {
+    expect(t('settings.importArchivesEach', { merge: 2, replace: 0, limit: 5 }, 'en')).toBe('Activities that will come in archived: 2 if you choose Merge, 0 if you choose Replace everything. 5 can be active at a time.');
+    expect(t('settings.importArchivesEach', { merge: 2, replace: 0, limit: 5 }, 'es')).toBe('Actividades que se importarán archivadas: 2 si eliges Combinar, 0 si eliges Reemplazar todo. Puede haber 5 activas a la vez.');
+    expect(tCount('settings.importArchived', 2, { limit: 5 }, 'es')).toBe('2 actividades se importaron archivadas: puede haber 5 activas a la vez. Recupéralas en Ajustes → Archivadas.');
+    for (const lang of LANGS) {
+      const label = (key: string) => t(key, undefined, lang);
+      const each = t('settings.importArchivesEach', { merge: 2, replace: 1, limit: 5 }, lang);
+      for (const key of ['settings.importMerge', 'settings.importReplace']) expect(each).toContain(label(key));
+      for (const n of [1, 2]) {
+        const done = tCount('settings.importArchived', n, { limit: 5 }, lang);
+        expect(done).toContain(`${label('tabs.settings')} → ${label('settings.archivedTitle')}`);
+        for (const text of [done, tCount('settings.importArchives', n, { limit: 5 }, lang), each]) {
+          expect(text).toContain('5');
+          expect(text).not.toMatch(/\{\w+\}/); // every number filled in
+          expect(text).not.toMatch(PURCHASE_WORDS);
+        }
+      }
+    }
   });
 });
 

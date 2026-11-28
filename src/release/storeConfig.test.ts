@@ -3,7 +3,7 @@
  * prompt, Spanish and English listed on the App Store, EAS builds on the SDK 57 image and an
  * EAS Submit profile for App Store Connect. Android's live configuration must not move.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,5 +124,52 @@ describe('EAS', () => {
   });
   it('keeps the Google Play submit profile as it was', () => {
     expect(submit.android).toEqual({ serviceAccountKeyPath: '/Users/angelorivas/.config/eas-keys/mordobo-play-eas-submit.json', track: 'internal' });
+  });
+});
+
+describe('The QA build (TR-161)', () => {
+  // A store build brings in at most 5 active activities from a backup; docs/performance.md loads 7 and 10 on a QA
+  // build, where EXPO_PUBLIC_QA_BUILD=1 (written into the bundle as it is built) keeps them all. It must never ship.
+  type Profile = { extends?: string; env?: Record<string, string>; distribution?: string; developmentClient?: boolean; android?: Record<string, unknown>; ios?: Record<string, unknown> };
+  const build = easJson.build as Record<string, Profile>;
+  /** The variables a profile builds with: those of the profile it extends, then its own, as EAS merges them. */
+  const envOf = (name: string, seen: string[] = []): Record<string, string> => {
+    const profile = build[name];
+    if (!profile || seen.includes(name)) return {};
+    return { ...(profile.extends ? envOf(profile.extends, [...seen, name]) : {}), ...profile.env };
+  };
+
+  it('has its own EAS profile: a release build, installed from a link, that sets EXPO_PUBLIC_QA_BUILD=1', () => {
+    expect(build.qa).toMatchObject({ distribution: 'internal', android: { buildType: 'apk' }, ios: { image: 'sdk-57' } });
+    expect(build.qa.developmentClient ?? false).toBe(false);
+    expect(envOf('qa').EXPO_PUBLIC_QA_BUILD).toBe('1');
+  });
+  it('is never the store build: neither production nor a build profile a submit profile sends sets it, also through extends', () => {
+    // `eas build --auto-submit` sends a build with the submit profile of the same name.
+    expect(build.production).toBeDefined();
+    for (const name of new Set(['production', ...Object.keys(easJson.submit)])) expect(envOf(name), name).not.toHaveProperty('EXPO_PUBLIC_QA_BUILD');
+  });
+  it('is read in one place, src/qa.ts, in the form Expo writes into the bundle', () => {
+    const code = ['app', 'src', 'plugins', 'scripts'].flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .map((rel) => join(dir, rel))
+        .filter((file) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(file) && !/\.test\.tsx?$/.test(file)),
+    );
+    const readers = [...code, 'index.ts', 'app.config.js'].filter((file) => readFileSync(join(root, file), 'utf8').includes('EXPO_PUBLIC_QA_BUILD'));
+    expect(readers).toEqual([join('src', 'qa.ts')]);
+    // Expo replaces `process.env.EXPO_PUBLIC_…` written out in full, and nothing else, with the value of the build.
+    expect(readFileSync(join(root, 'src/qa.ts'), 'utf8')).toContain("export const QA_BUILD = process.env.EXPO_PUBLIC_QA_BUILD === '1';");
+  });
+  it('is on only in a build that sets EXPO_PUBLIC_QA_BUILD to 1', async () => {
+    try {
+      for (const [value, on] of [['1', true], [undefined, false], ['0', false], ['true', false], ['', false]] as const) {
+        vi.stubEnv('EXPO_PUBLIC_QA_BUILD', value);
+        vi.resetModules();
+        expect((await import('../qa')).QA_BUILD, String(value)).toBe(on);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });

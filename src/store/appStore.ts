@@ -10,7 +10,8 @@ import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
 import { isTab, type TabKey } from '../navigation/links';
-import { isActive, passesActiveLimit } from './limits';
+import { QA_BUILD } from '../qa';
+import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
 
 export interface AppState {
@@ -66,6 +67,16 @@ const listeners = new Set<() => void>();
 function emit(next: Partial<AppState>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
+}
+
+/**
+ * A backup's activities as an import in `mode` would bring them in now (TR-161): those the limit of 5 active ones has
+ * no place for come in archived (`importWithinLimit`). A QA build (src/qa.ts) keeps them all active, so
+ * docs/performance.md can load 7 and 10 activities.
+ */
+function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedImport {
+  if (QA_BUILD) return { activities: snap.activities, archived: 0 };
+  return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);
 }
 
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
@@ -247,14 +258,21 @@ export const appStore = {
       settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
     };
   },
+  /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
+  archivedByImport(snap: Snapshot, mode: 'replace' | 'merge'): number {
+    return importedActivities(snap, mode).archived;
+  },
   /**
    * Import a backup. `replace` wipes first; `merge` keeps what is here, the imported log winning on a day both have.
    * The database takes all of it or, when it refuses any part, none of it, the wipe included (TR-66), and the screens
    * change only once it has: a failed import throws and leaves the data, on the phone and on screen, as it was.
+   * It applies the limit of 5 active activities as creating one does (TR-161): those it has no place for come in
+   * archived on the day, with their whole history, in the same write. Resolves to how many did.
    */
-  async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<void> {
+  async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<number> {
+    const { activities: incoming, archived } = importedActivities(snap, mode);
     const byId = new Map(mode === 'merge' ? state.activities.map((a) => [a.id, a] as const) : []);
-    for (const a of snap.activities) byId.set(a.id, a);
+    for (const a of incoming) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
     // The wipe takes the settings table with it; write back what this session still shows, so the next
@@ -272,6 +290,7 @@ export const appStore = {
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
     emit({ activities: [...byId.values()], logs });
+    return archived;
   },
   async clearAll(): Promise<void> {
     const lang = state.lang;

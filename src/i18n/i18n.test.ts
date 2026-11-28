@@ -67,6 +67,13 @@ describe('counts', () => {
     expect(tCount('editor.previewFlex', 1, { month: 'October' }, 'en')).toBe('About once in October, you pick the day.');
     expect(tCount('editor.previewFlex', 6, { month: 'octubre' }, 'es')).toBe('Unas 6 veces en octubre, tú eliges los días.');
   });
+  it("words the import's limit messages in the singular for one activity (TR-161)", () => {
+    expect(tCount('settings.importArchives', 1, { limit: 5 }, 'en')).toBe('1 activity will come in archived: 5 can be active at a time.');
+    expect(tCount('settings.importArchives', 1, { limit: 5 }, 'es')).toBe('1 actividad se importará archivada: puede haber 5 activas a la vez.');
+    expect(tCount('settings.importArchived', 1, { limit: 5 }, 'en')).toBe('1 activity came in archived: 5 can be active at a time. Bring it back in Settings → Archived.');
+    expect(tCount('settings.importArchived', 1, { limit: 5 }, 'es')).toBe('1 actividad se importó archivada: puede haber 5 activas a la vez. Recupérala en Ajustes → Archivadas.');
+    expect(tCount('settings.importArchives', 3, { limit: 5 }, 'es')).toBe('3 actividades se importarán archivadas: puede haber 5 activas a la vez.');
+  });
   it('falls back to the plural text where there is no singular one', () => {
     expect(tCount('today.doneOf', 1, { done: 1, total: 1 }, 'en')).toBe('1 of 1 done');
   });

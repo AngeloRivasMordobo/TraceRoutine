@@ -1,6 +1,6 @@
 # Performance and size (TR-78)
 
-What TR-78 asks for, what the code does about it, what has been measured and what is still to measure on devices. Device rows are filled in during QA on a release build (EAS `preview` or `production` profile). A development client loads its JavaScript from Metro, so it is not representative.
+What TR-78 asks for, what the code does about it, what has been measured and what is still to measure on devices. Device rows are filled in during QA on a release build: the EAS `qa` profile for the rows that import a backup of 7 or 10 activities (see [The QA build](#the-qa-build-tr-161)), and `preview` or `production` for the others. A development client loads its JavaScript from Metro, so it is not representative.
 
 ## Targets
 
@@ -86,9 +86,9 @@ To check locally, run the same two commands (`dist/` is gitignored).
 | Cold start, Android | `adb shell am force-stop app.traceroutine`, then `adb shell am start -W -n app.traceroutine/.MainActivity`. Take `TotalTime`, median of 5 runs | < 2,000 ms | | | | | |
 | Cold start, iPhone | Xcode › Instruments › App Launch, on the device, median of 5 runs | < 1,500 ms | | | | | |
 | Month grid, 5 activities, Android | `adb shell dumpsys gfxinfo app.traceroutine reset`. Then scroll the grid, change months and tap cells for 10 s. Then `adb shell dumpsys gfxinfo app.traceroutine` and read "Janky frames" | 0 janky frames | | | | | |
-| Month grid, 10 activities, Android | The same, after importing a JSON backup that has 10 activities ("Import backup" › "Replace everything") | 0 janky frames | | | | | |
-| Month grid, 10 activities, iPhone | Instruments › Animation Hitches, same gestures | No hitches | | | | | |
-| Month grid render, 7 activities, Android (TR-48) | Import a JSON backup that has 7 activities and a year of logs ("Import backup" › "Replace everything"). Use a release build with the grid timer (see below). Tap 5 past cells, then change months 5 times with ‹ ›. Read the lines with `adb logcat -s ReactNativeJS`. Take the median of the taps and of the month changes | < 50 ms for each | | | | | |
+| Month grid, 10 activities, Android | The same, on a QA build, after importing a JSON backup that has 10 active activities ("Import backup" › "Replace everything") | 0 janky frames | | | | | |
+| Month grid, 10 activities, iPhone | Instruments › Animation Hitches, same QA build, backup and gestures | No hitches | | | | | |
+| Month grid render, 7 activities, Android (TR-48) | Import a JSON backup that has 7 active activities and a year of logs ("Import backup" › "Replace everything"). Use a QA build with the grid timer (see below). Tap 5 past cells, then change months 5 times with ‹ ›. Read the lines with `adb logcat -s ReactNativeJS`. Take the median of the taps and of the month changes | < 50 ms for each | | | | | |
 | Month grid render, 7 activities, iPhone (TR-48) | The same backup, build and gestures. Read the lines in Console.app, with the iPhone connected and Action › Include Info Messages on, searching for "grid ms" | < 50 ms for each | | | | | |
 | Download size, Google Play | Play Console › App bundle explorer › download size of the release | < 40 MB | | | | | |
 | Download size, App Store | App Store Connect › TestFlight › the build › App Store file sizes | < 40 MB | | | | | |
@@ -96,7 +96,21 @@ To check locally, run the same two commands (`dist/` is gitignored).
 
 The grid timer for the TR-48 rows is temporary and never committed. In `MonthGrid` (`src/ui/month/MonthGrid.tsx`), add `const t0 = performance.now()` as its first line and `useLayoutEffect(() => console.log('grid ms', performance.now() - t0))` after its last hook, with `useLayoutEffect` imported from `react`. It runs from the start of the render, which builds the grid, to the moment React has committed the new cells. A release build needs these two calls: `console.time` prints nothing there, and React's Profiler reports only in a profiling build.
 
+## The QA build (TR-161)
+
+A store build keeps at most 5 activities active when it imports a backup, as everywhere else: the ones over the limit come in archived (TR-161). The rows above that load 7 or 10 activities need a build that keeps them all active:
+
+```sh
+npx eas build --profile qa --platform android
+npx eas build --profile qa --platform ios
+```
+
+- **What it is.** The `qa` profile of `eas.json` is a release build, like `preview`: the JavaScript is bundled into the app as Hermes bytecode, with no Metro. It is built for internal distribution: EAS gives a link to install it. On Android it is an APK. On an iPhone it is an ad hoc build, so the iPhone has to be registered first (`npx eas device:create`). If Android refuses to install it over the Google Play build (they are signed with different keys), uninstall the Play build first; its data goes with it.
+- **What changes.** The profile sets `EXPO_PUBLIC_QA_BUILD=1`, which Expo writes into the bundle as it builds it. `src/qa.ts` reads it (`QA_BUILD`), and in such a build an import keeps every activity of the backup active. Nothing else changes. To check that a build is one: import a backup with more than 5 active activities. A QA build's preview never says that some will come in archived.
+- **It never reaches a store.** `src/release/storeConfig.test.ts` fails if the `production` profile, or a build profile named like a submit profile, sets the variable (also through `extends`), or if any code other than `src/qa.ts` reads it. A test cannot see the EAS environment variables on expo.dev, so never set `EXPO_PUBLIC_QA_BUILD` there. Submit only `production` builds: if a QA build was made after the one to submit, name that build with `eas submit --id` rather than `--latest`.
+
 ## Changes
 
 - 2026-11-21: per-icon and per-weight imports, plus the CI budget (8 MB of bundle and 2 MB of assets per platform). Android went from 20.21 to 8.57 MB, iOS from 19.03 to 7.39 MB.
 - 2026-11-21 (0b083ed): the engine reads each history once per log lookup. Month grid 21 → 2.0 ms and Stats 87 → 8.4 ms in Node.
+- 2026-11-28 (TR-161): an import keeps at most 5 activities active, so the rows that load 7 or 10 use the new `qa` profile.

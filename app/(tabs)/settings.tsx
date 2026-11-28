@@ -9,7 +9,7 @@ import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
 import { pickTextFile, shareText } from '@/src/data/files';
-import { formatShortDate, freqLabel, LANGS, t, type Lang } from '@/src/i18n';
+import { formatShortDate, freqLabel, LANGS, t, tCount, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
@@ -67,16 +67,18 @@ export default function SettingsScreen() {
     const parsed = parseBackup(text);
     if (!parsed.ok) return Alert.alert(parsed.error === 'newer_version' ? t('settings.importNewer') : t('settings.importError'));
     const s = backupSummary(parsed.backup);
-    const preview = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
+    const summary = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
+    // Activities the limit of 5 active ones has no place for come in archived (TR-161): the preview says how many.
+    const note = archivedNote(appStore.archivedByImport(parsed.backup, 'merge'), appStore.archivedByImport(parsed.backup, 'replace'));
+    const preview = note ? `${summary}\n\n${note}` : summary;
     const apply = async (mode: 'replace' | 'merge') => {
-      try {
-        await appStore.importSnapshot(parsed.backup, mode);
-      } catch {
-        // The import is written all at once or not at all (TR-66): nothing changed, on the phone or on screen.
-        return Alert.alert(t('settings.importFailed'));
-      }
+      const cameArchived = await appStore.importSnapshot(parsed.backup, mode).catch(() => null);
+      // The import is written all at once or not at all (TR-66): nothing changed, on the phone or on screen.
+      if (cameArchived === null) return Alert.alert(t('settings.importFailed'));
       track('import', { mode, logs: s.logs });
-      showToast(t('settings.importDone'));
+      // Some came in archived: an alert, which stays until it is read, says how many and where to bring them back.
+      if (cameArchived) Alert.alert(t('settings.importDone'), tCount('settings.importArchived', cameArchived, { limit: FREE_ACTIVE_LIMIT }));
+      else showToast(t('settings.importDone'));
     };
     Alert.alert(t('settings.backupImport'), preview, [
       { text: t('editor.cancel'), style: 'cancel' },
@@ -215,6 +217,18 @@ export default function SettingsScreen() {
       <ToastHost />
     </SafeAreaView>
   );
+}
+
+/**
+ * What the import's preview says about the limit of 5 active activities (TR-161): how many of the backup's would come
+ * in archived with each choice, one number when both agree (as on a phone with nothing active), or nothing when none
+ * would. A Merge usually archives more, since what is active on the phone stays; on a phone already over the limit
+ * (a backup imported by build 1.0.0) a Replace can.
+ */
+function archivedNote(merge: number, replace: number): string | null {
+  if (!merge && !replace) return null;
+  if (merge === replace) return tCount('settings.importArchives', merge, { limit: FREE_ACTIVE_LIMIT });
+  return t('settings.importArchivesEach', { merge, replace, limit: FREE_ACTIVE_LIMIT });
 }
 
 /**
