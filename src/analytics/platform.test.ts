@@ -5,11 +5,16 @@
  * Google Play app, so a key added for Android would otherwise switch analytics on in the next iOS binary.
  */
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsAllowed } from './policy';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+/** A file of the Sentry SDK the app ships, as built. */
+const sentrySdk = (file: string) => readFileSync(join(root, 'node_modules/@sentry/react-native/dist/js', file), 'utf8');
 
 const os = vi.hoisted(() => ({ OS: 'ios' }));
 const posthog = vi.hoisted(() => ({ created: [] as string[] }));
@@ -172,6 +177,29 @@ describe('the usage-stats switch (TR-163)', () => {
     expect(withDsn()).toEqual([]);
     expect(posthog.created).toEqual([]);
     expect(sentry.close).not.toHaveBeenCalled();
+  });
+  it('keeps no breadcrumb that can name an activity: a tap, a rage tap, a console line, with or without a DSN', async () => {
+    // Sentry.wrap (wrapRoot, app/_layout.tsx) puts the app in Sentry's touch boundary, which records each tap as a
+    // breadcrumb carrying the tapped control's accessibility label, or its text: Today's check reads "Walk: mark as
+    // done", a Month day "Walk, Nov 3: done", and three quick taps add a rage tap with the same label. The next error
+    // or crash sent the last 30 of them, activity names with them, also from the native SDK, which copies each one.
+    const tap = sentrySdk('touchevents.js').match(/DEFAULT_BREADCRUMB_CATEGORY = '([^']+)'/)?.[1];
+    const rageTap = sentrySdk('ragetap.js').match(/category: '([^']+)'/)?.[1];
+    expect([tap, rageTap], "the categories of a tap's breadcrumb and a rage tap's, in the SDK").toEqual([expect.any(String), expect.any(String)]);
+    const app = await launch();
+    app.initSentry();
+    app.setAnalyticsOptOut(false);
+    app.startSentry();
+    expect(withDsn()).toHaveLength(1);
+    const label = 'Walk: mark as done';
+    for (const [options] of sentry.init.mock.calls) {
+      const { beforeBreadcrumb } = options as { beforeBreadcrumb: (crumb: object) => object | null };
+      expect(beforeBreadcrumb({ category: tap, type: 'user', message: `Touch event within element: ${label}`, data: { path: [{ name: 'View', label }] } })).toBeNull();
+      expect(beforeBreadcrumb({ category: rageTap, message: label, data: { clickCount: 3, node: { attributes: { 'sentry-label': label } }, path: [{ name: 'View', label }] } })).toBeNull();
+      expect(beforeBreadcrumb({ category: 'console', message: '[analytics] complete' })).toBeNull();
+      const request = { category: 'fetch', type: 'http', data: { method: 'POST', status_code: 200 } };
+      expect(beforeBreadcrumb(request)).toBe(request);
+    }
   });
   it('gives Sentry its DSN and starts PostHog only once the store has loaded (app/_layout.tsx)', () => {
     const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
