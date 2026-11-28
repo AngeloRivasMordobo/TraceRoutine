@@ -18,8 +18,8 @@ import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
-import { Button } from '../ui/components';
-import { Sheet, Stepper } from '../ui/controls';
+import { Button, Seg } from '../ui/components';
+import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
@@ -1186,6 +1186,186 @@ describe('Rows the canvas gives no state, pressed or hovered (TR-150, TR-118)', 
       expect(grounds(mode).stats).toBe(chosen);
       pointer.pressed = true;
       expect(grounds(mode).stats).toBe(mix(chosen, th.text, 0.14));
+    });
+  }
+});
+
+describe('Controls that showed nothing pressed or hovered (TR-150)', () => {
+  // The editor's icons, colours and weekdays, a Today row's name and line, the close of Today's hint, Android's toggle
+  // and the not-found screen's "Go to Today" changed nothing pressed, and a chosen chip, segment or pill neither. Each
+  // takes the shared look that fits it now: a secondary control's tint on a tile or a row, the text at 14 % pressed and
+  // 7 % hovered, mixed into a chosen one's own ground so it still reads as chosen; the accent text on a bare glyph; a
+  // ghost button's tint on accent words. At rest they are drawn as before.
+  afterEach(() => {
+    pointer.pressed = false;
+    pointer.hovered = false;
+    focus.all = false;
+  });
+  /** `ground` with the theme's text mixed in, at 14 % pressed and 7 % hovered: what a press or a pointer draws over it. */
+  const pressedOn = (th: Theme, ground: string) => mix(ground, th.text, 0.14);
+  const hoveredOn = (th: Theme, ground: string) => mix(ground, th.text, 0.07);
+  /** The style of the last control drawn labelled `label`. */
+  const styleOf = (label: string) => [...pressables].reverse().find((p) => p.label === label)?.style;
+
+  describe("the editor's icons, colours and weekdays", () => {
+    // A new activity on Monday, Wednesday and Friday: its icon is the paint brush, its colour sky.
+    const draw = (mode: ThemeMode) => {
+      route.params = { preset: 'mwf' };
+      render(Editor, 'android', 'en', mode);
+      const at = (label: string) => {
+        const s = styleOf(label);
+        return { bg: s?.backgroundColor, line: s?.borderColor, width: s?.borderWidth };
+      };
+      return {
+        icon: at(t('editor.chooseIcon', { name: t('icons.paint', undefined, 'en') }, 'en')),
+        otherIcon: at(t('editor.chooseIcon', { name: t('icons.barbell', undefined, 'en') }, 'en')),
+        colour: at(t('editor.chooseColor', { name: t('colors.sky', undefined, 'en') }, 'en')),
+        otherColour: at(t('editor.chooseColor', { name: t('colors.amber', undefined, 'en') }, 'en')),
+        monday: at('Monday'),
+        tuesday: at('Tuesday'),
+      };
+    };
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`tint pressed and hovered, a chosen one's tint mixed into its ground, its line kept (${mode})`, () => {
+        const chosenIcon = mix(th.bg, th.accent, 0.12); // the accent at 12 % on the form's ground, as before
+        expect(draw(mode)).toEqual({
+          icon: { bg: chosenIcon, line: th.accent, width: 1.5 },
+          otherIcon: { bg: 'transparent', line: th.line, width: 1 },
+          colour: { bg: undefined, line: th.hues.sky, width: 1.5 },
+          otherColour: { bg: undefined, line: 'transparent', width: 1.5 },
+          monday: { bg: th.accent, line: th.accent, width: 1.5 },
+          tuesday: { bg: th.surface, line: th.line, width: 1.5 },
+        });
+        pointer.pressed = true;
+        expect(draw(mode)).toEqual({
+          icon: { bg: pressedOn(th, chosenIcon), line: th.accent, width: 1.5 },
+          otherIcon: { bg: rgba(th.text, 0.14), line: th.line, width: 1 },
+          colour: { bg: rgba(th.text, 0.14), line: th.hues.sky, width: 1.5 },
+          otherColour: { bg: rgba(th.text, 0.14), line: 'transparent', width: 1.5 },
+          monday: { bg: pressedOn(th, th.accent), line: th.accent, width: 1.5 },
+          tuesday: { bg: pressedOn(th, th.surface), line: th.line, width: 1.5 },
+        });
+        pointer.pressed = false;
+        pointer.hovered = true;
+        expect(draw(mode)).toMatchObject({
+          icon: { bg: hoveredOn(th, chosenIcon) },
+          otherIcon: { bg: rgba(th.text, 0.07) },
+          colour: { bg: rgba(th.text, 0.07) },
+          monday: { bg: hoveredOn(th, th.accent) },
+          tuesday: { bg: hoveredOn(th, th.surface) },
+        });
+      });
+    }
+  });
+
+  describe('a Today row and its hint', () => {
+    const today = () => appStore.getState().today;
+    beforeAll(() => appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk', reminder: null, freq: { type: 'daily' } }));
+    afterEach(() => {
+      appStore.setLog('walk', today(), null);
+      route.params = {};
+    });
+    afterAll(() => appStore.deleteActivity('walk'));
+    /** Walk's row on Today in the theme `mode`: its ground and its line. */
+    const row = (mode: ThemeMode) => {
+      const m = render(Today, 'ios', 'en', mode).html.match(/<div data-bg="([^"]+)" data-border-color="([^"]+)"><button aria-label="Walk: /);
+      if (!m) throw new Error("No row for Walk on Today");
+      return { ground: m[1], line: m[2] };
+    };
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`tints the whole row while its name and line are pressed or hovered, mixed into its ground in each state (${mode})`, () => {
+        const hue = th.hues.sky;
+        const states: [string, () => void, { ground: string; line: string }][] = [
+          ['pending', () => {}, { ground: th.bg, line: th.surface2 }],
+          ['done', () => appStore.setLog('walk', today(), 'done'), { ground: mix(th.bg, hue, 0.06), line: rgba(hue, 0.4) }],
+          ['skipped', () => appStore.setLog('walk', today(), 'skip'), { ground: mix(th.surface2, th.bg, 0.55), line: th.surface2 }],
+          // Pointed out by a tapped reminder (TR-152): its colour on the line, 12 % of it on the ground.
+          ['pointed out', () => { route.params = { focus: 'walk' }; }, { ground: mix(th.bg, hue, 0.12), line: hue }],
+        ];
+        for (const [name, set, rest] of states) {
+          set();
+          pointer.pressed = false;
+          pointer.hovered = false;
+          expect(row(mode), name).toEqual(rest);
+          pointer.pressed = true;
+          expect(row(mode), name).toEqual({ ground: pressedOn(th, rest.ground), line: rest.line });
+          pointer.pressed = false;
+          pointer.hovered = true;
+          expect(row(mode), name).toEqual({ ground: hoveredOn(th, rest.ground), line: rest.line });
+          appStore.setLog('walk', today(), null);
+          route.params = {};
+        }
+      });
+      it(`turns the close of the hint the accent text, pressed or hovered (${mode})`, () => {
+        const close = () => {
+          glyphs.drawn = [];
+          render(Today, 'android', 'en', mode);
+          const drawn = glyphs.drawn.filter((g) => g.name === 'close');
+          expect(drawn).toHaveLength(1); // the hint is up
+          return drawn[0].color;
+        };
+        expect(close()).toBe(th.faint);
+        pointer.pressed = true;
+        expect(close()).toBe(th.accentText);
+        pointer.pressed = false;
+        pointer.hovered = true;
+        expect(close()).toBe(th.accentText);
+      });
+    }
+  });
+
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`tints Android's toggle's track, off and on, and leaves its knob (${mode})`, () => {
+      const knob = mode === 'dark' ? neutral[100] : light.text;
+      const toggle = (value: boolean) => {
+        const m = render(() => createElement(Toggle, { value, onValueChange: () => {}, accessibilityLabel: 'Reminder' }), 'android', 'en', mode).html.match(
+          /role="switch" aria-checked="(?:true|false)"[^>]*><div data-bg="([^"]+)"><div data-bg="([^"]+)">/,
+        );
+        if (!m) throw new Error('No toggle');
+        return { track: m[1], knob: m[2] };
+      };
+      expect([toggle(false), toggle(true)]).toEqual([{ track: th.line, knob }, { track: accentRamp[600], knob }]);
+      pointer.pressed = true;
+      expect([toggle(false), toggle(true)]).toEqual([{ track: pressedOn(th, th.line), knob }, { track: pressedOn(th, accentRamp[600]), knob }]);
+      pointer.pressed = false;
+      pointer.hovered = true;
+      expect([toggle(false), toggle(true)]).toEqual([{ track: hoveredOn(th, th.line), knob }, { track: hoveredOn(th, accentRamp[600]), knob }]);
+    });
+    it(`mixes the tint into a chosen chip's, segment's and pill's accent tint, and leaves the others' as they were (${mode})`, () => {
+      const draw = () => {
+        render(() => createElement(Fragment, null, createElement(Chip, { label: 'Daily', on: true, onPress: () => {} }), createElement(Chip, { label: 'Weekends', onPress: () => {} })), 'android', 'en', mode);
+        const chips = [styleOf('Daily')?.backgroundColor, styleOf('Weekends')?.backgroundColor];
+        render(() => createElement(Seg<'check' | 'minutes'>, { options: [{ value: 'check', label: 'Check' }, { value: 'minutes', label: 'Minutes' }], value: 'check', onChange: () => {} }), 'android', 'en', mode);
+        const segments = [styleOf('Check')?.backgroundColor, styleOf('Minutes')?.backgroundColor];
+        render(Settings, 'android', 'en', mode); // English is the language chosen
+        const pills = [styleOf('EN')?.backgroundColor, styleOf('ES')?.backgroundColor];
+        return { chips, segments, pills };
+      };
+      expect(draw()).toEqual({ chips: [th.accentTint, 'transparent'], segments: [th.accentTint, undefined], pills: [th.accentTint, undefined] });
+      pointer.pressed = true;
+      const chosen = pressedOn(th, th.accentTint);
+      const other = rgba(th.text, 0.14);
+      expect(draw()).toEqual({ chips: [chosen, other], segments: [chosen, other], pills: [chosen, other] });
+      pointer.pressed = false;
+      pointer.hovered = true;
+      expect(draw()).toMatchObject({ chips: [hoveredOn(th, th.accentTint), rgba(th.text, 0.07)] });
+    });
+    it(`gives the not-found screen's "Go to Today" a ghost button's tint pressed or hovered, and the ring for keyboard focus (${mode})`, () => {
+      const link = () => {
+        render(NotFound, 'android', 'en', mode);
+        return styleOf(t('notFound.goToday', undefined, 'en'));
+      };
+      expect(link()?.backgroundColor).toBeUndefined();
+      expect(link()).not.toHaveProperty('outlineColor');
+      expect(render(NotFound, 'ios', 'en', mode).html).toContain(`data-color="${th.accentText}">${t('notFound.goToday', undefined, 'en')}</span>`); // as before
+      pointer.pressed = true;
+      expect(link()?.backgroundColor).toBe(rgba(th.accent, 0.18));
+      pointer.pressed = false;
+      pointer.hovered = true;
+      expect(link()?.backgroundColor).toBe(rgba(th.accent, 0.1));
+      pointer.hovered = false;
+      focus.all = true;
+      expect(link()).toMatchObject({ outlineWidth: 2, outlineColor: th.accent, outlineOffset: 2 });
     });
   }
 });

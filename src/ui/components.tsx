@@ -197,10 +197,14 @@ export function Seg<T extends string>({
   );
 }
 
-/** One option of a Seg: the chosen one on the accent tint; the others take the secondary tints, and the focus ring inside. */
+/**
+ * One option of a Seg: the chosen one on the accent tint. Hovered and pressed each takes the secondary tints, the chosen
+ * one's mixed into its accent tint (TR-150), and the focus ring inside.
+ */
 function SegOption({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
+  const ground = on ? th.accentTint : undefined;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -210,7 +214,7 @@ function SegOption({ label, on, first, onPress }: { label: string; on: boolean; 
       style={[
         styles.segItem,
         !first && [styles.segDivider, { borderLeftColor: th.line }],
-        { backgroundColor: on ? th.accentTint : stateFill(th, 'secondary', ui) },
+        { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground },
         ui.focused && focusRing(th, true),
       ]}>
       <Text style={[styles.segLabel, { color: on ? th.onAccentTint : th.muted }]}>{label}</Text>

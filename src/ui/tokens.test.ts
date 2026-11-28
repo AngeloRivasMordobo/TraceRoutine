@@ -48,6 +48,20 @@ describe.each([['dark', dark], ['light', light]] as const)('%s theme text contra
   it('keeps the text of an accent tag readable on its tint', () => {
     expect(contrast(th.accentTagText, th.accentTint)).toBeGreaterThanOrEqual(4.5);
   });
+  it("keeps a chosen control's label, and a Today row's name, readable while pressed or hovered (TR-150)", () => {
+    // A press mixes the text at 14 % into a chosen control's own ground, 7 % hovered, so it still reads as chosen.
+    for (const state of [{ pressed: true }, { hovered: true }]) {
+      const touched = (ground: string) => stateFill(th, 'secondary', state, { ground }) ?? ground;
+      expect(contrast(th.onAccentTint, touched(th.accentTint)), 'a chosen chip, segment or pill').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(th.onAccent, touched(th.accent)), 'a chosen weekday').toBeGreaterThanOrEqual(4.5);
+      // A chosen icon's glyph on its accent at 12 %, over the form's ground and the icon sheet's: 3:1, as for a graphic.
+      for (const ground of [th.bg, th.surface]) expect(contrast(th.accentText, touched(mix(ground, th.accent, 0.12))), 'a chosen icon').toBeGreaterThanOrEqual(3);
+      // A row pending, done, or pointed out by a reminder, in each hue.
+      for (const hue of Object.values(th.hues)) {
+        for (const ground of [th.bg, mix(th.bg, hue, 0.06), mix(th.bg, hue, 0.12)]) expect(contrast(th.text, touched(ground)), 'a Today row').toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
   it("keeps Stats' trend line (the kicker colour) visible on the ground: 3:1, what WCAG asks of a graphic (TR-57)", () => {
     expect(contrast(th.kicker, th.bg)).toBeGreaterThanOrEqual(3);
   });

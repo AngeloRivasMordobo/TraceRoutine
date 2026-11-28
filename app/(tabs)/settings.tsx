@@ -258,12 +258,14 @@ const PILL_SLOP = { top: 7, bottom: 7 };
 
 /**
  * One option of the pill toggle. accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps
- * the label (onAccentTint, accent-800 there) readable instead of painting it on its own colour. The others take the
- * secondary tints hovered and pressed, and the focus ring inside the pill, which clips (TR-150).
+ * the label (onAccentTint, accent-800 there) readable instead of painting it on its own colour. Hovered and pressed each
+ * takes the secondary tints, the chosen one's mixed into its accent tint, and the focus ring inside the pill, which clips
+ * (TR-150).
  */
 function PillOption({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
+  const ground = on ? th.accentTint : undefined;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -271,7 +273,7 @@ function PillOption({ label, on, onPress }: { label: string; on: boolean; onPres
       onPress={onPress}
       hitSlop={PILL_SLOP}
       {...ui.handlers}
-      style={[styles.pillOpt, { backgroundColor: on ? th.accentTint : stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)]}>
+      style={[styles.pillOpt, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground }, ui.focused && focusRing(th, true)]}>
       <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{label}</Text>
     </Pressable>
   );

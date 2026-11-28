@@ -351,11 +351,13 @@ export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
  * Interaction states, defined once (the Nocturne readme's "Interaction states", TR-150). Every control takes its
  * hovered, pressed, focused and disabled look from here; `usePressState` (states.ts) says which it is in.
  * - A filled, outlined or ghost control (a button, a chip, a segment) takes a tint of its ink as its ground:
- *   Nocturne's `.btn-*:hover` and `:active`.
+ *   Nocturne's `.btn-*:hover` and `:active`. So do the tiles and rows that take a tap (the editor's icons, colours and
+ *   weekdays, a Today row, a Stats row). A chosen one keeps its chosen ground and takes the tint mixed into it, so it
+ *   still reads as chosen while pressed; so does a control on an opaque ground of its own (`stateFill`'s `ground`).
  * - An outlined control drawn round a glyph (the month arrows, a stepper) changes its line: the canvas's hover
  *   line (accent-600) when hovered, Nocturne's pressed step (`th.pressed`) when pressed.
- * - A control that is only words (a Settings row, a text link) turns its words the accent text, as the canvas
- *   hovers Settings' rows and the tab bar (accent-300).
+ * - A control that is only words or a bare glyph (a Settings row, a text link, the close of Today's hint) turns them
+ *   the accent text, as the canvas hovers Settings' rows and the tab bar (accent-300).
  * - Keyboard focus is Nocturne's 2 px accent ring, 2 off the control.
  * - A text field holding focus, which is a field being typed in, draws its accent border and that ring, whether a tap
  *   or a keyboard gave it focus (`fieldFocus`; `useFieldFocus` in states.ts says when).

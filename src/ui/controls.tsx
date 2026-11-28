@@ -80,7 +80,8 @@ type ChipProps = Pick<PressableProps, 'onPress' | 'onLongPress' | 'delayLongPres
 };
 
 /**
- * A chip: chosen, on the accent tint; otherwise a hairline that takes the secondary tints hovered and pressed. It is 36
+ * A chip: chosen, on the accent tint; otherwise a hairline. Hovered and pressed it takes the secondary tints, a chosen
+ * one's mixed into its accent tint, so it still reads as chosen (a cycle's step, which a tap removes, TR-150). It is 36
  * tall, and lines of chips are 5.6 apart: it takes taps above and below it halfway to the next line, over 41.6 points
  * (TR-75). With 4 on each side, two lines shared 2.4 points, and the lower chip took a tap nearer the upper one.
  */
@@ -88,6 +89,7 @@ const CHIP_SLOP = { top: space[2] / 2, bottom: space[2] / 2 };
 export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...handlers }: ChipProps) {
   const th = useTheme();
   const ui = usePressState({ onPressOut });
+  const ground = on ? th.accentTint : undefined;
   return (
     <Pressable
       accessibilityRole="button"
@@ -98,7 +100,7 @@ export function Chip({ label, on, accessibilityLabel, style, onPressOut, ...hand
       {...ui.handlers}
       style={[
         styles.chip,
-        { borderColor: on ? th.accentLine : th.line, backgroundColor: on ? th.accentTint : (stateFill(th, 'secondary', ui) ?? 'transparent') },
+        { borderColor: on ? th.accentLine : th.line, backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground ?? 'transparent' },
         ui.focused && focusRing(th),
         style,
       ]}>
@@ -132,7 +134,10 @@ export function Toggle(props: ToggleProps) {
 type ToggleProps = { value: boolean; onValueChange: (on: boolean) => void; accessibilityLabel: string };
 const knobColor = (th: ReturnType<typeof useTheme>) => (th.name === 'dark' ? neutral[100] : th.text);
 
-/** Android's toggle: the track and the knob slide over the canvas's 0.2 s with CSS `ease`, or jump under Reduce Motion. */
+/**
+ * Android's toggle: the track and the knob slide over the canvas's 0.2 s with CSS `ease`, or jump under Reduce Motion.
+ * Hovered or pressed, the track takes a secondary control's tint, mixed into its colour off or on; the knob stays (TR-150).
+ */
 function CanvasToggle({ value, onValueChange, accessibilityLabel }: ToggleProps) {
   const th = useTheme();
   const reduceMotion = useReduceMotion();
@@ -142,7 +147,8 @@ function CanvasToggle({ value, onValueChange, accessibilityLabel }: ToggleProps)
     else Animated.timing(on, { toValue: value ? 1 : 0, duration: 200, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: false }).start();
   }, [on, value, reduceMotion]);
   const ui = usePressState();
-  const backgroundColor = on.interpolate({ inputRange: [0, 1], outputRange: [th.line, accentRamp[600]] });
+  const track = (ground: string) => stateFill(th, 'secondary', ui, { ground }) ?? ground;
+  const backgroundColor = on.interpolate({ inputRange: [0, 1], outputRange: [track(th.line), track(accentRamp[600])] });
   const translateX = on.interpolate({ inputRange: [0, 1], outputRange: [0, TOGGLE.width - 2 * TOGGLE.padding - TOGGLE.knob] });
   return (
     <Pressable

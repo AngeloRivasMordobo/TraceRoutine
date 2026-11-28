@@ -36,7 +36,7 @@ import { usePressState } from '@/src/ui/states';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
-import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, rgba, space, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
+import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, space, stateFill, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
@@ -322,12 +322,12 @@ export default function EditorScreen() {
 
           <FieldLabel>{t('editor.icon')}</FieldLabel>
           <View style={[styles.rowGap, { gap: space[3] }]}>
-            {shownIcons.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} onPress={() => patch({ icon: k })} />)}
+            {shownIcons.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} ground={th.bg} onPress={() => patch({ icon: k })} />)}
             <Chip label={t('editor.moreIcons')} on={!(inlineIcons as readonly string[]).includes(draft.icon)} onPress={() => setIconSheet(true)} />
           </View>
           <Sheet visible={iconSheet} onClose={() => setIconSheet(false)} title={t('editor.icon')}>
             <View style={[styles.rowGap, { gap: space[3] }]}>
-              {ICON_KEYS.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} onPress={() => { patch({ icon: k }); setIconSheet(false); }} />)}
+              {ICON_KEYS.map((k) => <IconTile key={k} icon={k} on={draft.icon === k} ground={th.surface} onPress={() => { patch({ icon: k }); setIconSheet(false); }} />)}
             </View>
           </Sheet>
 
@@ -554,41 +554,50 @@ export default function EditorScreen() {
 }
 
 /*
- * The editor's own small controls. Each one tracks its state, so keyboard focus draws Nocturne's ring round it, as
- * every control does (TR-150); they are components of their own because a hook cannot run inside the lists' map.
+ * The editor's own small controls. Each one tracks its state, so keyboard focus draws Nocturne's ring round it, and a
+ * press or a pointer a secondary control's tint, as every control does (TR-150); a chosen one keeps its chosen look
+ * and takes the tint mixed into it. They are components of their own because a hook cannot run inside the lists' map.
  */
 
-/** An icon to pick: the chosen one in the accent, outlined and tinted. */
-function IconTile({ icon, on, onPress }: { icon: string; on: boolean; onPress: () => void }) {
+/**
+ * An icon to pick: the chosen one in the accent, outlined and tinted, its accent at 12 % drawn opaque over `ground`,
+ * what the tile sits on (the form's ground, the icon sheet's surface), so a press can mix its tint into it.
+ */
+function IconTile({ icon, on, ground, onPress }: { icon: string; on: boolean; ground: string; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
+  const chosen = on ? mix(ground, th.accent, 0.12) : undefined;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={t('editor.chooseIcon', { name: t(`icons.${icon}`) })} accessibilityState={{ selected: on }} onPress={onPress} {...ui.handlers}
-      style={[styles.iconBtn, { borderColor: on ? th.accent : th.line, borderWidth: on ? 1.5 : 1, backgroundColor: on ? rgba(th.accent, 0.12) : 'transparent' }, ui.focused && focusRing(th)]}>
+      style={[styles.iconBtn, { borderColor: on ? th.accent : th.line, borderWidth: on ? 1.5 : 1, backgroundColor: stateFill(th, 'secondary', ui, { ground: chosen }) ?? chosen ?? 'transparent' }, ui.focused && focusRing(th)]}>
       <ActivityIcon name={icon} color={on ? th.accentText : th.icon} />
     </Pressable>
   );
 }
 
-/** A colour to pick: a disc of the hue, ringed in it when chosen. */
+/** A colour to pick: a disc of the hue, ringed in it when chosen. Pressed or hovered, the tint fills the ring round the disc. */
 function Swatch({ hue, name, on, hitSlop, onPress }: { hue: string; name: string; on: boolean; hitSlop: Insets; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={t('editor.chooseColor', { name })} accessibilityState={{ selected: on }} onPress={onPress} hitSlop={hitSlop} {...ui.handlers}
-      style={[styles.swatchRing, on && { borderColor: hue }, ui.focused && focusRing(th)]}>
+      style={[styles.swatchRing, on && { borderColor: hue }, { backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th)]}>
       <View style={[styles.swatch, { backgroundColor: hue }]} />
     </Pressable>
   );
 }
 
-/** A weekday of a weekly activity, by its letter; a screen reader hears the day in full (TR-75). */
+/**
+ * A weekday of a weekly activity, by its letter; a screen reader hears the day in full (TR-75). Pressed, the tint mixes
+ * into its ground: its surface, or the accent of a chosen day, whose line stays the accent.
+ */
 function WeekdayButton({ name, letter, on, onPress }: { name: string; letter: string; on: boolean; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
+  const ground = on ? th.accent : th.surface;
   return (
     <Pressable accessibilityRole="checkbox" accessibilityLabel={name} accessibilityState={{ checked: on }} onPress={onPress} hitSlop={2} {...ui.handlers}
-      style={[styles.dow, { backgroundColor: on ? th.accent : th.surface, borderColor: on ? th.accent : th.line }, ui.focused && focusRing(th)]}>
+      style={[styles.dow, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground, borderColor: on ? th.accent : th.line }, ui.focused && focusRing(th)]}>
       <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letter}</Text>
     </Pressable>
   );

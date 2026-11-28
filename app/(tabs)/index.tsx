@@ -14,7 +14,7 @@ import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, stateInk, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -135,9 +135,10 @@ export default function TodayScreen() {
               <View style={styles.hint}>
                 <UIIcon name="info" color={th.faint} size={13} />
                 <Text style={[styles.hintText, { color: th.faint }]}>{t('today.hint')}</Text>
-                {/* A 13-point glyph: its taps reach 16 around it, over 44, inside the hint's margins (TR-75). */}
+                {/* A 13-point glyph: its taps reach 16 around it, over 44, inside the hint's margins (TR-75). Pressed or
+                    hovered it turns the accent text, as a control that is only a glyph or words does (TR-150). */}
                 <Pressable onPress={appStore.dismissHint} hitSlop={16} accessibilityRole="button" accessibilityLabel={t('today.hintClose')} {...hintUi.handlers} style={hintUi.focused && focusRing(th)}>
-                  <UIIcon name="close" color={th.faint} size={13} />
+                  <UIIcon name="close" color={stateInk(th, th.faint, hintUi)} size={13} />
                 </Pressable>
               </View>
             )}
@@ -265,6 +266,11 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
     : { backgroundColor: 'transparent', borderColor: color };
   const tag = st ? t(`states.${st}`) : '';
   const line = st === 'skip' ? skippedSubtitle(a, today, L) : subtitle(a, today, L, !!st);
+  // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
+  // through; now its ground is the faded colour, still opaque, and only its contents fade. The row a tapped reminder
+  // points out (TR-152) takes the canvas's chosen look in its own colour: the whole colour on the border, 12 % of it on
+  // the ground.
+  const ground = highlighted ? mix(th.bg, color, 0.12) : hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg;
 
   return (
     <View style={[styles.rowWrap, { backgroundColor: th.surface2 }]}>
@@ -273,13 +279,9 @@ function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; hi
         <View
           style={[
             styles.row,
-            // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole,
-            // which let "SKIP" show through; now its ground is the faded colour, still opaque, and only
-            // its contents fade. The row a tapped reminder points out (TR-152) takes the canvas's chosen
-            // look in its own colour: the whole colour on the border, 12 % of it on the ground.
-            highlighted
-              ? { borderColor: color, backgroundColor: mix(th.bg, color, 0.12) }
-              : { borderColor: hit ? rgba(color, 0.4) : th.surface2, backgroundColor: hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg },
+            // Pressed or hovered, the name and the line (the row's menu) tint the whole row, a secondary control's tint
+            // mixed into its ground, so it stays opaque and keeps its look: done, skipped or pointed out (TR-150).
+            { borderColor: highlighted ? color : hit ? rgba(color, 0.4) : th.surface2, backgroundColor: stateFill(th, 'secondary', menuUi, { ground }) ?? ground },
           ]}>
           <Pressable
             testID={`check-${a.id}`}
