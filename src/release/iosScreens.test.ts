@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
-import { addDays, parseKey, type Activity, type CellState } from '../engine';
+import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatMonthYear, formatRelativeDay, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -1785,6 +1785,38 @@ describe('Stats opened from Month (TR-118)', () => {
       expect(render(Stats, 'ios', 'en').text).toContain(formatMonthYear(y, m, 'en'));
     }
   });
+});
+
+describe('A number of times a week in Month and Stats (TR-157)', () => {
+  // Read three times a week from Monday 28 September 2026, Monday to Wednesday, seen on Saturday 31 October. October
+  // starts on a Thursday: its weeks run from Monday 28 September to Sunday 1 November and count whole, so both
+  // screens read 100 % and Stats counts the 15 sessions of those weeks. Build 1.0.0 (1) read 80 % and 12 sessions.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-31T12:00:00'));
+    appStore.refreshToday();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    appStore.upsertActivity({ ...newDraft('read', '2026-09-28'), name: 'Read', reminder: null, freq: { type: 'perWeek', times: 3 } });
+    for (let date = '2026-09-28'; date <= '2026-10-31'; date = addDays(date, 1)) if ([1, 2, 3].includes(weekday(date))) appStore.setLog('read', date, 'done');
+  });
+  afterAll(() => {
+    appStore.deleteActivity('read');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  for (const lang of LANGS) {
+    it(`reads 100 % for October in Month and in Stats alike (${lang})`, () => {
+      render(Month, 'ios', lang);
+      const labels = pressables.map((p) => p.label);
+      expect(labels).toContain(`${t('month.overall', undefined, lang)}: 100%`);
+      expect(labels).toContain(`Read, ${freqLabel({ type: 'perWeek', times: 3 }, lang)}, 100%`);
+      const { html, text } = render(Stats, 'android', lang);
+      expect(text).toContain(formatMonthYear(2026, 10, lang));
+      expect(html).toMatch(/aria-label="100%"[^>]*>100%<\/span>/);
+      expect(text).toContain(`Read ${tCount('stats.sessions', 15, {}, lang)} 100%`);
+    });
+  }
 });
 
 describe('Touch targets, labels and text size (TR-75)', () => {

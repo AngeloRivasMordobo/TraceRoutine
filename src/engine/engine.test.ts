@@ -6,6 +6,7 @@ import {
   applyPreset,
   cellState,
   consistency,
+  countedRange,
   cycleLetters,
   cycleStep,
   daysBetween,
@@ -25,6 +26,7 @@ import {
   isValidKey,
   lastDoneBefore,
   makeKey,
+  monthRange,
   nextDue,
   nextLogState,
   parseKey,
@@ -156,6 +158,16 @@ describe.each(DST_ZONES)('dates across the daylight-saving changes in $zone', ({
     for (const k of [autumn, spring]) {
       const a = mk({ type: 'everyN', n: 2, anchor: 'calendar' }, 0, undefined, { start: addDays(k, -2) });
       expect(eachDay(addDays(k, -2), addDays(k, 4)).filter((d) => isDue(a, d, NONE))).toEqual([addDays(k, -2), k, addDays(k, 2), addDays(k, 4)]);
+    }
+  });
+  it('counts whole weeks of "twice a week" in the month of each change (TR-157)', () => {
+    // Done every Monday and Sunday since six weeks before: each week of the month is met, so the month reads 100 %.
+    for (const k of [autumn, spring]) {
+      const a = mk({ type: 'perWeek', times: 2 }, 0, undefined, { start: startOfWeek(addDays(k, -42)) });
+      const L: LogLookup = (_id, d) => ([1, 0].includes(weekday(d)) ? 'done' : null);
+      const { y, m } = parseKey(k);
+      const { first, last } = monthRange(y, m);
+      expect(consistency(a, first, last, addDays(k, 60), L).pct, k).toBe(100);
     }
   });
 });
@@ -370,6 +382,113 @@ describe('consistency over scheduled days (TR-27)', () => {
   it('aggregates across activities', () => {
     expect(aggregate([{ hits: 3, expected: 4, pct: 75 }, { hits: 1, expected: 4, pct: 25 }])).toEqual({ hits: 4, expected: 8, pct: 50 });
     expect(aggregate([])).toEqual({ hits: 0, expected: 0, pct: null });
+  });
+});
+
+describe('a number of times a week counts whole weeks, each in the month that holds its Thursday (TR-157)', () => {
+  // Weeks run Monday to Sunday, and each belongs to one month: the one that holds its Thursday, as ISO 8601 weeks do.
+  // A month counts its weeks whole, days of the month before or after included. October 2026 starts on a Thursday, so
+  // its weeks run from Monday 28 September to Sunday 1 November. Build 1.0.0 (1) cut the weeks at the 1st: the first
+  // one still expected every session but kept only the days of the new month, and the one that ran into the next
+  // month never counted against either.
+  const LATER: DateKey = '2027-03-01'; // every week below is over
+  const weekly = (times: number, start: DateKey, end: DateKey | null = null): Activity => mk({ type: 'perWeek', times }, 0, undefined, { start, end });
+  /** Done on these weekdays (Sunday = 0 … Saturday = 6) of every week. */
+  const on = (...days: number[]): LogLookup => (_id, d) => (days.includes(weekday(d)) ? 'done' : null);
+  const month = (a: Activity, y: number, m: number, L: LogLookup, today = LATER): Consistency => {
+    const { first, last } = monthRange(y, m);
+    return consistency(a, first, last, today, L);
+  };
+
+  it('reads 100 % in every month for a goal met every week, with the sessions early or late in the week', () => {
+    // Three sessions a week from Monday 28 September 2026: Monday to Wednesday, Friday to Sunday, or Monday, Wednesday
+    // and Friday. Build 1.0.0 (1) read 80 % for October with the first, and 87 % for November with the second.
+    const a = weekly(3, '2026-09-28');
+    for (const L of [on(1, 2, 3), on(5, 6, 0), on(1, 3, 5)]) {
+      expect(month(a, 2026, 10, L)).toEqual({ hits: 15, expected: 15, pct: 100 });
+      expect(month(a, 2026, 11, L)).toEqual({ hits: 12, expected: 12, pct: 100 });
+      expect(month(a, 2026, 12, L)).toEqual({ hits: 15, expected: 15, pct: 100 });
+      expect(month(a, 2027, 1, L)).toEqual({ hits: 12, expected: 12, pct: 100 });
+    }
+  });
+  it('gives each week to the month that holds its Thursday, whole', () => {
+    const a = weekly(3, '2026-09-28');
+    expect(countedRange(a, '2026-10-01', '2026-10-31')).toEqual({ from: '2026-09-28', to: '2026-11-01' });
+    expect(countedRange(a, '2026-11-01', '2026-11-30')).toEqual({ from: '2026-11-02', to: '2026-11-29' });
+    expect(countedRange(a, '2026-12-01', '2026-12-31')).toEqual({ from: '2026-11-30', to: '2027-01-03' });
+    // Whole weeks are their own range, a range with no Thursday holds no week, and the other rules count [from, to].
+    expect(countedRange(a, '2026-10-19', '2026-11-01')).toEqual({ from: '2026-10-19', to: '2026-11-01' });
+    expect(countedRange(a, '2026-10-19', '2026-10-21')).toBeNull();
+    expect(countedRange(mk({ type: 'daily' }, -400), '2026-10-01', '2026-10-31')).toEqual({ from: '2026-10-01', to: '2026-10-31' });
+    // An activity that lasts one week, done on two of its days: only the month of its Thursday counts it.
+    const lastOfOctober = weekly(2, '2026-10-26', '2026-11-01'); // Thursday 29 October
+    expect(month(lastOfOctober, 2026, 10, on(6, 0))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    expect(month(lastOfOctober, 2026, 11, on(6, 0))).toEqual({ hits: 0, expected: 0, pct: null });
+    const firstOfDecember = weekly(2, '2026-11-30', '2026-12-06'); // Thursday 3 December
+    expect(month(firstOfDecember, 2026, 11, on(1, 2))).toEqual({ hits: 0, expected: 0, pct: null });
+    expect(month(firstOfDecember, 2026, 12, on(1, 2))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    // Thursday 31 December 2026 keeps the week across the new year in December.
+    const newYear = weekly(2, '2026-12-28', '2027-01-03');
+    expect(month(newYear, 2026, 12, on(6, 0))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    expect(month(newYear, 2027, 1, on(6, 0))).toEqual({ hits: 0, expected: 0, pct: null });
+  });
+  it('expects no more sessions than the days a week had, when the activity starts on a Saturday or ends on a Tuesday', () => {
+    const fromSaturday = weekly(3, '2026-10-10');
+    expect(consistency(fromSaturday, '2026-10-05', '2026-10-11', LATER, on(6))).toEqual({ hits: 1, expected: 2, pct: 50 });
+    // The days before it started do not count.
+    expect(consistency(fromSaturday, '2026-10-05', '2026-10-11', LATER, on(1, 3, 6, 0))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    const toTuesday = weekly(3, '2026-09-28', '2026-10-13');
+    expect(consistency(toTuesday, '2026-10-12', '2026-10-18', LATER, on(1))).toEqual({ hits: 1, expected: 2, pct: 50 });
+    // Nor the days after it ended.
+    expect(consistency(toTuesday, '2026-10-12', '2026-10-18', LATER, on(1, 2, 3, 4))).toEqual({ hits: 2, expected: 2, pct: 100 });
+    expect(consistency({ ...toTuesday, freq: { type: 'perWeek', times: 1 } }, '2026-10-12', '2026-10-18', LATER, on(2))).toEqual({ hits: 1, expected: 1, pct: 100 });
+    // Its October: two whole weeks and the two days of its last one.
+    expect(month(toTuesday, 2026, 10, on(1, 3, 5))).toEqual({ hits: 7, expected: 8, pct: 88 });
+  });
+  it('never counts the week still running against you, even one the activity ended in', () => {
+    const a = weekly(3, '2026-09-28');
+    // Wednesday 21 October: done on Monday, and the week has room until Sunday.
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-21', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-21', NONE)).toEqual({ hits: 0, expected: 0, pct: null });
+    // On its Sunday the week is over, and it counts whole.
+    expect(consistency(a, '2026-10-19', '2026-10-25', '2026-10-25', on(1))).toEqual({ hits: 1, expected: 3, pct: 33 });
+    // October seen on Saturday the 31st: its last week ends on Sunday 1 November, so it is still running.
+    expect(month(a, 2026, 10, on(1), '2026-10-31')).toEqual({ hits: 5, expected: 13, pct: 38 });
+    // Ended on Tuesday 20 October: that week counts once its Sunday is over, as the two days it had.
+    const ended = { ...a, end: '2026-10-20' };
+    expect(consistency(ended, '2026-10-19', '2026-10-25', '2026-10-22', on(1))).toEqual({ hits: 1, expected: 1, pct: 100 });
+    expect(consistency(ended, '2026-10-19', '2026-10-25', '2026-10-26', on(1))).toEqual({ hits: 1, expected: 2, pct: 50 });
+  });
+  it('gives whole Monday-to-Sunday weeks, the ranges the 12-week trend asks for, what it gave before', () => {
+    /** consistency() of a number of times a week before TR-157, which cut each week at from, to, the end and today. */
+    const before = (a: Activity, from: DateKey, to: DateKey, today: DateKey, L: LogLookup): Consistency => {
+      const start = isBefore(from, a.start) ? a.start : from;
+      let last = isBefore(today, to) ? today : to;
+      if (a.end && isBefore(a.end, last)) last = a.end;
+      const times = Math.max(1, a.freq.times ?? 1);
+      let [hits, expected] = [0, 0];
+      for (let w = startOfWeek(start); !isBefore(last, w); w = addDays(w, 7)) {
+        const wEnd = addDays(w, 6);
+        let done = 0;
+        for (let d = isBefore(w, start) ? start : w; !isBefore(isBefore(last, wEnd) ? last : wEnd, d); d = addDays(d, 1)) if (isHit(L(a.id, d))) done++;
+        hits += Math.min(done, times);
+        expected += isBefore(last, wEnd) ? Math.min(done, times) : times;
+      }
+      return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };
+    };
+    // Done, the minimum, skipped or nothing, scattered over the days. Each activity starts on a Monday, and one ends on
+    // a Sunday, so every week is whole or outside its dates; the weeks run past TODAY, a Thursday.
+    const states: (LogState | null)[] = ['done', null, 'min', 'skip', null, 'done', null];
+    const L: LogLookup = (_id, d) => states[(toDayNumber(d) * 7919) % 11 % 7];
+    let weeks = 0;
+    for (const times of [1, 2, 3, 5, 7]) {
+      for (const a of [weekly(times, '2026-05-04'), weekly(times, '2026-06-01', '2026-08-09')]) {
+        for (let w = '2026-04-27'; isBefore(w, T(21)); w = addDays(w, 7), weeks++) {
+          expect(consistency(a, w, addDays(w, 6), TODAY, L), `${times}× from ${a.start}, week of ${w}`).toEqual(before(a, w, addDays(w, 6), TODAY, L));
+        }
+      }
+    }
+    expect(weeks).toBeGreaterThan(200);
   });
 });
 

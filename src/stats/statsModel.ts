@@ -2,7 +2,7 @@
  * Pure statistics (TR-55 … TR-57): month consistency, best month, weekday pattern, 12-week trend.
  * Every number comes from the engine's definition of expected/hit, so Stats and the grid always agree.
  */
-import { addDays, aggregate, consistency, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { addDays, aggregate, consistency, countedRange, isBefore, isDue, isHit, monthRange, parseKey, startOfWeek, weekday, type Activity, type Consistency, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { shiftMonth } from '../ui/month/gridModel';
 
 export const MIN_DAYS_FOR_PATTERNS = 14;
@@ -38,7 +38,16 @@ export function withHistoryEnd(activities: readonly Activity[], logs: Iterable<L
   });
 }
 
-export interface MonthRow { activity: Activity; consistency: Consistency; /** Days actually logged as done or minimum, which a flexible rule can push past `consistency.hits`. */ done: number }
+export interface MonthRow {
+  activity: Activity;
+  consistency: Consistency;
+  /**
+   * Days actually logged as done or minimum, which a flexible rule can push past `consistency.hits`. They are the days
+   * the number counts: for a number of times a week, the month's whole weeks, days of the month before or after
+   * included (TR-157).
+   */
+  done: number;
+}
 
 export function monthStats(activities: Activity[], y: number, m: number, today: DateKey, L: LogLookup): { rows: MonthRow[]; overall: Consistency } {
   const { first, last } = monthRange(y, m);
@@ -48,9 +57,10 @@ export function monthStats(activities: Activity[], y: number, m: number, today: 
   return { rows, overall: aggregate(rows.map((r) => r.consistency)) };
 }
 
-/** Every day in the window up to today that carries a done or minimum log. */
+/** Every day `consistency` counts over [first, last] (`countedRange`) up to today that carries a done or minimum log. */
 function doneDays(activity: Activity, first: DateKey, last: DateKey, today: DateKey, L: LogLookup): number {
-  return daysWith(activity, first, last, today, L, isHit);
+  const counted = countedRange(activity, first, last);
+  return counted ? daysWith(activity, counted.from, counted.to, today, L, isHit) : 0;
 }
 
 /** The days of [first, last] whose log `counts`, in the window `consistency` counts over: the activity's own dates, never past today. */

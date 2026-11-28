@@ -33,7 +33,7 @@ import { parseBackup, toBackup } from '../data/backup';
 import { addDays, consistency, daysBetween, defaultRule, dueToday, isBefore, isDue, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
-import { loggedDays, MIN_LOGGED_DAYS, weekdayPattern, weeklyTrend } from '../stats/statsModel';
+import { loggedDays, MIN_LOGGED_DAYS, monthStats, weekdayPattern, weeklyTrend } from '../stats/statsModel';
 import { FREE_ACTIVE_LIMIT, showsPro } from '../store/limits';
 import { applyDuration, newDraft, previewSummary, withType, type DurationKind } from '../ui/editor/editorModel';
 import { buildMonthGrid } from '../ui/month/gridModel';
@@ -360,6 +360,38 @@ const todayScreen = read('app/(tabs)/index.tsx');
 const statsScreen = read('app/(tabs)/stats.tsx');
 /** The arguments of the `weeklyTrend(…)` call in Stats (null when there is none). */
 const statsTrendArgs = /\bweeklyTrend\(([^)]*)\)/.exec(statsScreen)?.[1].split(',').map((arg) => arg.trim()) ?? null;
+/**
+ * A number of times a week counts whole Monday-to-Sunday weeks, each in the month that holds most of its days, the one
+ * with its Thursday (TR-157). Stats draws its month with monthStats(…), and run on every month of 2026, with Month's
+ * grid (buildMonthGrid) giving the same number, a "3 times a week" activity done every week reads 100%, its sessions
+ * early in the week, late, or on Monday, Wednesday and Friday; and an activity that lasts a single week counts in one
+ * month only, all three of its sessions, a month that holds four or more of its days. Build 1.0.0 (1) read 87% for
+ * October 2026, which starts on a Thursday: fallo 4, now in the record's history. Month's own number and rows are
+ * rendered in src/release/iosScreens.test.ts. false when Stats no longer calls monthStats(…): find how it counts a
+ * month now and update this check.
+ */
+const weeksCountWhole = (() => {
+  if (!/\bmonthStats\(/.test(statsScreen)) return false;
+  const after = '2027-02-01'; // every week of 2026 is over
+  const weekly = (start: string, end: string | null = null): Activity => ({ ...fixture('w', { type: 'perWeek', times: 3 } as Partial<FrequencyRule>), start, end });
+  const on = (...days: number[]): LogLookup => (_, d) => (days.includes(weekday(d)) ? 'done' : null);
+  /** The month's number for `a` in Stats, if Month gives the same one (null when they differ). */
+  const counted = (a: Activity, L: LogLookup, ym: string) => {
+    const [y, m] = ym.split('-').map(Number);
+    const stats = monthStats([a], y, m, after, L).rows[0]?.consistency;
+    return isDeepStrictEqual(stats, buildMonthGrid([a], y, m, after, L).rows[0]?.consistency) ? stats : null;
+  };
+  const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
+  const everyWeekMet = [on(1, 2, 3), on(5, 6, 0), on(1, 3, 5)].every((L) => months.every((ym) => counted(weekly(FIXTURE_START), L, ym)?.pct === 100));
+  const weekAlone = (monday: string) => {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+    const countedIn = [...new Set(days.map((d) => d.slice(0, 7)))]
+      .map((ym) => ({ ym, c: counted(weekly(monday, days[6]), on(1, 3, 0), ym) }))
+      .filter(({ c }) => !c || c.expected > 0);
+    return countedIn.length === 1 && isDeepStrictEqual(countedIn[0].c, { hits: 3, expected: 3, pct: 100 }) && days.filter((d) => d.startsWith(countedIn[0].ym)).length >= 4;
+  };
+  return everyWeekMet && Array.from({ length: 52 }, (_, i) => weekAlone(addDays(FIXTURE_START, 7 * i))).every(Boolean);
+})();
 /** A string of the "stats" block of a dictionary, as written (placeholders not filled in). */
 const statsString = (lang: Lang, key: string) => ((JSON.parse(read(`src/i18n/${lang}.json`)) as { stats: Record<string, string> }).stats[key] ?? '');
 const statsStrings = (lang: Lang) => Object.entries((JSON.parse(read(`src/i18n/${lang}.json`)) as { stats: Record<string, string> }).stats);
@@ -1293,6 +1325,18 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
       ],
     },
     {
+      claim: "a number of times a week counted in whole Monday-to-Sunday weeks, each in the month that holds most of its days (monthStats in app/(tabs)/stats.tsx and Month's buildMonthGrid, run on every month of 2026, TR-157)",
+      holds: weeksCountWhole,
+      phrases: [
+        ['enDescription', "Stats shows the month's consistency and each activity's"],
+        ['mxDescription', 'En Estadísticas ves la constancia del mes y de cada actividad'],
+        ['esDescription', 'En Estadísticas ves la constancia del mes y de cada actividad'],
+        ['enWhatsNew', 'Activities done a number of times a week no longer lose the sessions of a week that started the month before: each week now counts whole, in the month that holds most of its days'],
+        ['mxWhatsNew', 'Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días'],
+        ['esWhatsNew', 'Las actividades de un número de veces por semana ya no pierden las sesiones de una semana que empezó el mes anterior: ahora cada semana cuenta entera, en el mes en el que cae la mayor parte de sus días'],
+      ],
+    },
+    {
       claim: 'todayGestures (tap done, long-press minimum, swipe left skip)',
       holds: isDeepStrictEqual(d.todayGestures, { tap: 'done', longPress: 'min', swipeLeft: 'skip' }),
       phrases: [
@@ -1485,13 +1529,6 @@ const trendWeeksMonWedFri = (() => {
   }
   return null;
 })();
-/** A "3 times a week" activity done every Monday, Wednesday and Friday: October 2026 starts on a Thursday. */
-const perWeekFullAtMonthStart = (() => {
-  const a = fixture('w', { type: 'perWeek', times: 3 } as Partial<FrequencyRule>);
-  const L: LogLookup = (_, d) => ([1, 3, 5].includes(weekday(d)) ? 'done' : null);
-  return consistency(a, '2026-10-01', '2026-10-31', '2026-11-01', L).pct === 100;
-})();
-
 /**
  * Lines of the listing that build 1.0.0 (1) does not make true, each one a numbered row of "Fallos conocidos" in
  * the record (the drafts too, for the bug that only shows in Spanish). They stay in App Store Connect until the next
@@ -1504,7 +1541,6 @@ function KNOWN_ISSUES(d: typeof record.declarations): { fallo: number; where: Wh
   return [
     { fallo: 1, where: 'enDescription', phrase: 'Tap a past cell to edit the past, no drama.', holdsNow: null, check: 'tap targets of the Month grid (src/ui/month/MonthGrid.tsx), only on a device' },
     { fallo: 1, where: 'notes', phrase: 'tap a past cell to change it', holdsNow: null, check: 'tap targets of the Month grid, only on a device' },
-    { fallo: 4, where: 'enDescription', phrase: "Stats shows the month's consistency and each activity's", holdsNow: perWeekFullAtMonthStart, check: 'consistency() of a 3-times-a-week activity done every week, over a month that starts on a Thursday, must be 100%' },
     { fallo: 5, where: 'enDescription', phrase: 'Pending first.', holdsNow: !todayListsDueToday || pendingFirstInDueToday, check: todayListsDueToday ? 'dueToday in src/engine/rules.ts keeps the order the activities were created in' : 'app/(tabs)/index.tsx no longer lists dueToday(…) as it comes: check the order and update this entry' },
     { fallo: 6, where: 'notes', phrase: `patterns appear after ${d.patternsAfterScheduledDays} scheduled days`, holdsNow: shown.best <= d.patternsAfterScheduledDays && shown.worst <= d.patternsAfterScheduledDays, check: `weekdayPatternShownAfterDays: Stats names the best weekday after ${shown.best} due days and the day you miss most after ${shown.worst}` },
     {

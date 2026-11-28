@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, NO_LOGS, type Activity, type Log, type LogLookup, type LogState } from '../engine';
+import { addDays, NO_LOGS, weekday, type Activity, type Log, type LogLookup, type LogState } from '../engine';
+import { buildMonthGrid } from '../ui/month/gridModel';
 import { bestMonth, lastValue, loggedDays, MIN_LOGGED_DAYS, monthStats, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd } from './statsModel';
 
 const TODAY = '2026-08-27';
@@ -103,6 +104,54 @@ describe('the 12-week trend (TR-57)', () => {
     expect(trendPolylines(Array.from({ length: 12 }, () => week(null)))).toBeNull();
     expect(trendPolylines([...Array.from({ length: 11 }, () => week(null)), week(100)])).toBeNull();
     expect(trendPolylines([week(0), week(0)])?.line).toBe('6.0,66.0 306.0,66.0'); // two weeks at 0 % are a line
+  });
+});
+
+describe('a number of times a week in Stats and Month: whole weeks, each in the month of its Thursday (TR-157)', () => {
+  // Read three times a week from Monday 28 September 2026, Monday to Wednesday, up to Wednesday 2 December. October
+  // starts on a Thursday, so its weeks run from Monday 28 September to Sunday 1 November.
+  const DEC_2 = '2026-12-02';
+  const read: Activity = { ...daily('read', 0), start: '2026-09-28', freq: { type: 'perWeek', times: 3 } };
+  const monToWed = logs((_, d) => ([1, 2, 3].includes(weekday(d)) && d <= DEC_2 ? 'done' : null));
+
+  it('reads 100 % in every month for a goal met every week, the same in Stats as in Month', () => {
+    // Build 1.0.0 (1) read 80 % for October and 81 % for November, in both.
+    for (const m of [10, 11, 12]) {
+      const stats = monthStats([read], 2026, m, DEC_2, monToWed);
+      const month = buildMonthGrid([read], 2026, m, DEC_2, monToWed);
+      expect(stats.overall.pct, `2026-${m}`).toBe(100);
+      expect(month.rows[0].consistency, `2026-${m}`).toEqual(stats.rows[0].consistency);
+      expect(month.overall, `2026-${m}`).toEqual(stats.overall);
+    }
+  });
+  it("counts as the month's sessions the days done in its weeks, days of the month before or after included", () => {
+    // October: 15 sessions, 3 of them in September. Its number counts them, so "N sessions" does too.
+    expect(monthStats([read], 2026, 10, DEC_2, monToWed).rows[0]).toMatchObject({ done: 15, consistency: { hits: 15, expected: 15 } });
+    // November leaves Monday 30 November to December, whose week it starts; that week is still running.
+    expect(monthStats([read], 2026, 11, DEC_2, monToWed).rows[0]).toMatchObject({ done: 12, consistency: { hits: 12, expected: 12 } });
+    expect(monthStats([read], 2026, 12, DEC_2, monToWed).rows[0]).toMatchObject({ done: 3, consistency: { hits: 3, expected: 3 } });
+  });
+  it('makes no month the best one for starting on a Monday', () => {
+    // Monday, Wednesday and Friday from Monday 1 June 2026, seen on Friday 27 November: every month is met. Build
+    // 1.0.0 (1) named June, the one month of them that starts on a Monday; it is the latest of the best now.
+    const run: Activity = { ...daily('run', 0), start: '2026-06-01', freq: { type: 'perWeek', times: 3 } };
+    const mwf = logs((_, d) => ([1, 3, 5].includes(weekday(d)) && d <= '2026-11-27' ? 'done' : null));
+    for (let m = 6; m <= 11; m++) expect(monthStats([run], 2026, m, '2026-11-27', mwf).overall.pct, `2026-${m}`).toBe(100);
+    expect(bestMonth([run], '2026-11-27', mwf)).toMatchObject({ y: 2026, m: 11, pct: 100 });
+  });
+  it('keeps the 12-week trend of whole weeks, and a first week from a Saturday expects only its two days', () => {
+    // From Saturday 8 August (TODAY is Thursday 27 August): done that Saturday, three times the next week, twice the
+    // one after and on Monday of this week.
+    const swim: Activity = { ...daily('swim', 0), start: '2026-08-08', freq: { type: 'perWeek', times: 3 } };
+    const done = ['2026-08-08', '2026-08-10', '2026-08-12', '2026-08-14', '2026-08-18', '2026-08-20', '2026-08-24'];
+    const t = weeklyTrend([swim], TODAY, logs((_, d) => (done.includes(d) ? 'done' : null)));
+    expect(t.points.slice(-4).map((p) => [p.weekStart, p.expected, p.pct])).toEqual([
+      ['2026-08-03', 2, 50], // Saturday and Sunday: it expected 3 sessions of those two days (33 %)
+      ['2026-08-10', 3, 100],
+      ['2026-08-17', 3, 67],
+      ['2026-08-24', 1, 100], // still running
+    ]);
+    expect(t.points.slice(0, -4).map((p) => p.pct)).toEqual(Array.from({ length: 8 }, () => null));
   });
 });
 

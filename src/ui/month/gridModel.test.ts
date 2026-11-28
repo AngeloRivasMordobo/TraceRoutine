@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, type Activity, type LogLookup } from '../../engine';
+import { addDays, weekday, type Activity, type LogLookup } from '../../engine';
 import { buildMonthGrid, cellTipKey, monthParam, shiftMonth } from './gridModel';
 
 const TODAY = '2026-08-27';
@@ -55,6 +55,18 @@ describe('month grid model', () => {
     const g = buildMonthGrid([water], 2026, 8, TODAY, L);
     expect(g.rows[0].consistency).toEqual({ hits: 1, expected: 10, pct: 10 });
     expect(g.overall.pct).toBe(10);
+  });
+  it("counts a number of times a week over the month's whole weeks, each in the month of its Thursday (TR-157)", () => {
+    // Three times a week from Monday 28 September 2026, Monday to Wednesday. October's weeks run from Monday 28
+    // September to Sunday 1 November, November's from the 2nd to the 29th: every one is met.
+    const read = base('read', { type: 'perWeek', times: 3 }, 0, { start: '2026-09-28' });
+    const monToWed: LogLookup = (_, date) => ([1, 2, 3].includes(weekday(date)) ? 'done' : null);
+    const october = buildMonthGrid([read], 2026, 10, '2026-12-02', monToWed);
+    expect(october.rows[0].consistency).toEqual({ hits: 15, expected: 15, pct: 100 });
+    expect(october.overall).toEqual({ hits: 15, expected: 15, pct: 100 });
+    expect(buildMonthGrid([read], 2026, 11, '2026-12-02', monToWed).rows[0].consistency).toEqual({ hits: 12, expected: 12, pct: 100 });
+    // The cells are still the month's own days.
+    expect([october.rows[0].cells[0].date, october.rows[0].cells.at(-1)?.date]).toEqual(['2026-10-01', '2026-10-31']);
   });
   it('shifts months across years', () => {
     expect(shiftMonth(2026, 12, 1)).toEqual({ y: 2027, m: 1 });

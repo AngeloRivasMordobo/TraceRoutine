@@ -1,7 +1,7 @@
 /**
  * Consistency over scheduled days (Pillar 4), cell states and edit rules.
  */
-import { addDays, isBefore, isSameOrBefore, startOfWeek } from './dates';
+import { addDays, daysBetween, isBefore, isSameOrBefore, startOfWeek } from './dates';
 import { inWindow, isDue, isRelative } from './rules';
 import {
   isHit,
@@ -17,7 +17,9 @@ import {
  * hits / expected inside [from, to], never counting beyond today.
  * - Calendar-anchored rules: every due day is expected; done and minimum are hits.
  * - Relative rules: a run of consecutive pending days is a single opportunity.
- * - Flexible (perWeek): per week, min(hits, times) / times; the current week does not penalize yet.
+ * - Flexible (perWeek): whole Monday-to-Sunday weeks, each in the range that holds its Thursday (`countedRange`); per
+ *   week, min(hits, times) / times, out of fewer when the activity only had fewer days that week; the current week
+ *   does not penalize yet.
  * - Today pending never counts as expected.
  */
 export function consistency(
@@ -27,60 +29,86 @@ export function consistency(
   today: DateKey,
   L: LogLookup,
 ): Consistency {
+  if (a.freq.type === 'perWeek') return weeklyConsistency(a, from, to, today, L);
   const start = isBefore(from, a.start) ? a.start : from;
   let last = isBefore(today, to) ? today : to;
   if (a.end && isBefore(a.end, last)) last = a.end;
   if (isBefore(last, start)) return { hits: 0, expected: 0, pct: null };
 
-  const f = a.freq;
   let hits = 0;
   let expected = 0;
-
-  if (f.type === 'perWeek') {
-    const times = Math.max(1, f.times ?? 1);
-    for (let w = startOfWeek(start); isSameOrBefore(w, last); w = addDays(w, 7)) {
-      const wEnd = addDays(w, 6);
-      const a0 = isBefore(w, start) ? start : w;
-      const b0 = isBefore(last, wEnd) ? last : wEnd;
-      let done = 0;
-      for (let d = a0; isSameOrBefore(d, b0); d = addDays(d, 1)) if (isHit(L(a.id, d))) done++;
-      const weekClosed = isSameOrBefore(wEnd, last);
-      if (weekClosed) {
-        expected += times;
-        hits += Math.min(done, times);
-      } else {
-        const c = Math.min(done, times);
-        expected += c;
-        hits += c;
-      }
+  const relative = isRelative(a);
+  let inRun = false;
+  for (let d = start; isSameOrBefore(d, last); d = addDays(d, 1)) {
+    if (!isDue(a, d, L)) {
+      inRun = false;
+      continue;
     }
-  } else {
-    const relative = isRelative(a);
-    let inRun = false;
-    for (let d = start; isSameOrBefore(d, last); d = addDays(d, 1)) {
-      if (!isDue(a, d, L)) {
-        inRun = false;
-        continue;
-      }
-      const st = L(a.id, d);
-      const hit = isHit(st);
-      const pendingToday = d === today && !st;
-      if (relative) {
-        if (!inRun) {
-          inRun = true;
-          if (!pendingToday) expected++;
-        }
-        if (hit) {
-          hits++;
-          inRun = false;
-        } else if (st === 'skip') {
-          inRun = false;
-        }
-      } else {
+    const st = L(a.id, d);
+    const hit = isHit(st);
+    const pendingToday = d === today && !st;
+    if (relative) {
+      if (!inRun) {
+        inRun = true;
         if (!pendingToday) expected++;
-        if (hit) hits++;
       }
+      if (hit) {
+        hits++;
+        inRun = false;
+      } else if (st === 'skip') {
+        inRun = false;
+      }
+    } else {
+      if (!pendingToday) expected++;
+      if (hit) hits++;
     }
+  }
+  return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };
+}
+
+/**
+ * The days `consistency` counts for `a` over [from, to] (TR-157). A number of times a week counts the whole
+ * Monday-to-Sunday weeks whose Thursday falls in [from, to], as ISO 8601 weeks belong to a year: every week belongs to
+ * exactly one month, the one that holds most of its days, and counts whole there, days of the month before or after
+ * included. October 2026 starts on a Thursday, so it counts from Monday 28 September to Sunday 1 November. Whole weeks,
+ * as the 12-week trend asks for, are their own range. Every other rule counts [from, to] as it is. Null when there is
+ * nothing to count (for a number of times a week, no Thursday). The activity's own dates and today narrow it further.
+ */
+export function countedRange(a: Activity, from: DateKey, to: DateKey): { from: DateKey; to: DateKey } | null {
+  const weeks = a.freq.type === 'perWeek';
+  // The Monday of the first week with its Thursday on or after `from`, and the Sunday of the last one with it on or before `to`.
+  const first = weeks ? startOfWeek(addDays(from, 3)) : from;
+  const last = weeks ? addDays(startOfWeek(addDays(to, -3)), 6) : to;
+  return isBefore(last, first) ? null : { from: first, to: last };
+}
+
+/**
+ * A number of times a week (TR-157): each week of `countedRange` counts whole. Its done and minimum days inside the
+ * activity's own dates and not after today are the hits, up to `times`, even those before `from` or after `to`. A
+ * week the activity covers whole expects `times`; one it only partly covers (it starts on a Saturday, or ends on a
+ * Tuesday) expects no more sessions than the days it had. A week whose Sunday is still to come never counts against
+ * you: it expects what it holds so far. Build 1.0.0 (1) cut the weeks at the 1st of the month, so its first week lost
+ * the sessions it had before the 1st and the one that ran into the next month counted against neither.
+ */
+function weeklyConsistency(a: Activity, from: DateKey, to: DateKey, today: DateKey, L: LogLookup): Consistency {
+  const range = countedRange(a, from, to);
+  if (!range) return { hits: 0, expected: 0, pct: null };
+  const times = Math.max(1, a.freq.times ?? 1);
+  let hits = 0;
+  let expected = 0;
+  for (let monday = range.from; isBefore(monday, range.to); monday = addDays(monday, 7)) {
+    const sunday = addDays(monday, 6);
+    // The week's days inside the activity's own dates.
+    const first = isBefore(monday, a.start) ? a.start : monday;
+    const last = a.end && isBefore(a.end, sunday) ? a.end : sunday;
+    if (isBefore(last, first)) continue;
+    let done = 0;
+    for (let d = first; isSameOrBefore(d, last) && isSameOrBefore(d, today); d = addDays(d, 1)) if (isHit(L(a.id, d))) done++;
+    const counted = Math.min(done, times);
+    const days = daysBetween(first, last) + 1;
+    hits += counted;
+    if (isBefore(today, sunday)) expected += counted;
+    else expected += days < 7 ? Math.min(times, days) : times;
   }
   return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };
 }
