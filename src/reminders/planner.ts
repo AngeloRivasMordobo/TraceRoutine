@@ -1,5 +1,5 @@
 /**
- * Pure reminder planning (TR-59, TR-60): which local notifications should exist for the next
+ * Pure reminder planning (TR-59, TR-60, TR-110): which local notifications should exist for the next
  * days, given the activities, the logs and the morning-summary setting. Idempotent by design:
  * the service cancels everything and schedules this list.
  */
@@ -18,6 +18,10 @@ export interface PlannedNotification {
 
 export interface PlanOptions {
   days?: number;
+  /**
+   * Reminders at or before `morningTime` come at that time in one notification a day: the summary, with no buttons,
+   * when two or more are due, and that activity's own reminder, with Done and Minimum, when one is (TR-110).
+   */
   morningSummary: boolean;
   morningTime: string;
   /** Skip notifications already in the past today. */
@@ -30,6 +34,9 @@ export interface PlanOptions {
 }
 
 const timeLE = (a: string, b: string) => a <= b;
+
+/** An activity due on a day of the plan, with the cycle's step that day. */
+type Due = { a: Activity; step: string | null };
 
 /**
  * A reminder's time as "HH:MM", or null when it does not say one. The editor picks times (TR-107), and every build
@@ -62,7 +69,7 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
   const out: PlannedNotification[] = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
-    const dueToday: { a: Activity; step: string | null }[] = [];
+    const dueToday: Due[] = [];
     for (const a of active) {
       const PL = lookups.get(a.id)!;
       if (date === today && L(a.id, date)) continue; // already done / minimum / skipped today
@@ -72,9 +79,12 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
     }
     if (!dueToday.length) continue;
     const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(timeOf.get(a.id)!, opts.morningTime)) : [];
-    const individual = dueToday.filter((x) => !folded.includes(x));
     const notPast = (time: string) => !(opts.now && date === opts.now.date && time <= opts.now.time);
-    if (folded.length && notPast(opts.morningTime)) {
+    /** An activity's own reminder, the one the service gives Done and Minimum. */
+    const own = ({ a, step }: Due, time: string): PlannedNotification => ({
+      id: `act:${a.id}:${date}`, date, time, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step), body: step ? `${a.name} · ${step}` : a.name,
+    });
+    if (folded.length > 1 && notPast(opts.morningTime)) {
       out.push({
         id: `sum:${date}`,
         date,
@@ -84,10 +94,12 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
         body: opts.texts.summaryBody(folded.map(({ a, step }) => (step ? `${a.name} (${step})` : a.name))),
       });
     }
-    for (const { a, step } of individual) {
-      const time = timeOf.get(a.id)!;
-      if (!notPast(time)) continue;
-      out.push({ id: `act:${a.id}:${date}`, date, time, kind: 'activity', activityId: a.id, title: opts.texts.dueToday(a.name, step), body: step ? `${a.name} · ${step}` : a.name });
+    // A summary of one would be that activity's reminder without its buttons, and with the defaults (a reminder at
+    // 08:00, the summary at 08:00) no reminder ever showed them: it goes as its own reminder, at the summary's time.
+    if (folded.length === 1 && notPast(opts.morningTime)) out.push(own(folded[0], opts.morningTime));
+    for (const due of dueToday) {
+      const time = timeOf.get(due.a.id)!;
+      if (!folded.includes(due) && notPast(time)) out.push(own(due, time));
     }
   }
   return out;

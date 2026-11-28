@@ -432,7 +432,6 @@
     "dueToday": "{name} is due today",
     "dueTodayStep": "{name} is due today · {step}",
     "summaryTitle": "{n} due today",
-    "summaryTitleOne": "1 due today",
     "summaryBody": "{names}",
     "actionDone": "Done",
     "actionMin": "Minimum",

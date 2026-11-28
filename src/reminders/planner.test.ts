@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, type Activity, type LogLookup } from '../engine';
-import { t } from '../i18n';
-import { fireDate, planReminders, readTime } from './planner';
+import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
+import { fireDate, planReminders, readTime, type PlanOptions } from './planner';
 
 const TODAY = '2026-08-27';
 const T = (o: number) => addDays(TODAY, o);
 const texts = { dueToday: (n: string, s: string | null) => (s ? `${n} · ${s}` : n), summaryTitle: (n: number) => `${n} due`, summaryBody: (names: string[]) => names.join(', ') };
 const mk = (id: string, freq: Activity['freq'], reminder: string, extra: Partial<Activity> = {}): Activity => ({ id, name: id, icon: 'star', color: 'accent', record: 'check', start: T(-10), end: null, reminder, freq, ...extra });
 const NONE: LogLookup = () => null;
+/** The texts src/reminders/service.ts gives the planner, in `lang`. */
+const words = (lang: Lang): PlanOptions['texts'] => ({
+  dueToday: (name, step) => (step ? t('reminders.dueTodayStep', { name, step }, lang) : t('reminders.dueToday', { name }, lang)),
+  summaryTitle: (n) => t('reminders.summaryTitle', { n }, lang),
+  summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }, lang),
+});
 
 describe('reminder planner', () => {
   it('schedules one notification per due day and never on off days', () => {
@@ -26,11 +32,12 @@ describe('reminder planner', () => {
   });
   it('folds early reminders into the morning summary and keeps later ones individual', () => {
     const gym = mk('gym', { type: 'daily' }, '06:30');
+    const walk = mk('walk', { type: 'daily' }, '07:45');
     const read = mk('read', { type: 'daily' }, '21:30');
-    const plan = planReminders([gym, read], TODAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts });
+    const plan = planReminders([gym, walk, read], TODAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts });
     expect(plan.map((p) => p.kind)).toEqual(['summary', 'activity']);
-    expect(plan[0].body).toBe('gym');
-    expect(plan[1].activityId).toBe('read');
+    expect(plan[0]).toMatchObject({ id: `sum:${TODAY}`, time: '08:00', title: '2 due', body: 'gym, walk' });
+    expect(plan[1]).toMatchObject({ activityId: 'read', time: '21:30' });
   });
   it('includes the cycle step in the text and projects relative rules', () => {
     const gym = mk('gym', { type: 'cycle', anchor: 'relative', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Rest', rest: true }] }, '06:30', { start: T(-1) });
@@ -93,19 +100,22 @@ describe('fourteen days of reminders for six frequencies (TR-59)', () => {
     // The cycle names its step, rest days aside.
     expect(p.filter((n) => n.activityId === 'lift').slice(0, 4).map((n) => n.title)).toEqual(['lift · Pull', 'lift · Legs', 'lift · Push', 'lift · Pull']);
   });
-  it('folds them into one morning summary a day when each is due at or before it', () => {
+  it('folds them into one notification a day at the summary time when each is due at or before it', () => {
     const p = plan('07:00', true);
-    expect(p.map((n) => n.id)).toEqual(Array.from({ length: 14 }, (_, i) => `sum:${D(i)}`));
-    expect(p.every((n) => n.kind === 'summary' && n.time === '08:00')).toBe(true);
+    // Day 10 has only Water due: a summary of one goes as Water's own reminder, which has Done and Minimum (TR-110).
+    expect(p.map((n) => n.id)).toEqual(Array.from({ length: 14 }, (_, i) => (i === 10 ? `act:water:${D(10)}` : `sum:${D(i)}`)));
+    expect(p.every((n) => n.time === '08:00' && n.kind === (n.date === D(10) ? 'activity' : 'summary'))).toBe(true);
     expect(p[2].body).toBe('water, meds, guitar');
     expect(p[5]).toMatchObject({ title: '6 due', body: 'water, plants, meds, guitar, read, lift (Legs)' });
-    expect(p[10].body).toBe('water');
+    expect(p[10]).toEqual({ id: `act:water:${D(10)}`, date: D(10), time: '08:00', kind: 'activity', activityId: 'water', title: 'water', body: 'water' });
   });
   it('plans the same notifications, each once, however many times it runs', () => {
-    const runs = Array.from({ length: 10 }, () => plan('09:00', false));
-    for (const run of runs) expect(run).toEqual(runs[0]);
-    const ids = runs[0].map((n) => n.id);
-    expect(new Set(ids).size).toBe(ids.length);
+    for (const [time, morningSummary] of [['09:00', false], ['07:00', true]] as const) {
+      const runs = Array.from({ length: 10 }, () => plan(time, morningSummary));
+      for (const run of runs) expect(run).toEqual(runs[0]);
+      const ids = runs[0].map((n) => n.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
   });
   it('waits two days after a day done today for an activity every 2 days counting from the last time', () => {
     const a = mk('run', { type: 'everyN', n: 2, anchor: 'relative' }, '18:00', { start: '2026-11-01' });
@@ -118,23 +128,64 @@ describe('fourteen days of reminders for six frequencies (TR-59)', () => {
 describe('the morning summary (TR-60)', () => {
   // Thursday 19 November 2026, in the app's English: Gym's cycle, started on 1 November, is on Legs.
   const DAY = '2026-11-19';
-  const words = {
-    dueToday: (name: string, step: string | null) => (step ? t('reminders.dueTodayStep', { name, step }, 'en') : t('reminders.dueToday', { name }, 'en')),
-    summaryTitle: (n: number) => (n === 1 ? t('reminders.summaryTitleOne', undefined, 'en') : t('reminders.summaryTitle', { n }, 'en')),
-    summaryBody: (names: string[]) => t('reminders.summaryBody', { names: names.join(', ') }, 'en'),
-  };
   const five = (freq: Activity['freq']) => [
     mk('gym', { type: 'cycle', anchor: 'calendar', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Legs' }, { label: 'Rest', rest: true }] }, '08:00', { name: 'Gym', start: '2026-11-01' }),
     ...['Read', 'Treatment', 'Water', 'Walk'].map((name) => mk(name.toLowerCase(), freq, '08:00', { name, start: '2026-11-01' })),
   ];
 
   it('sends one notification for five activities due at 08:00, with their real names and the cycle step', () => {
-    const p = planReminders(five({ type: 'daily' }), DAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts: words });
+    const p = planReminders(five({ type: 'daily' }), DAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts: words('en') });
     expect(p).toEqual([{ id: `sum:${DAY}`, date: DAY, time: '08:00', kind: 'summary', title: '5 due today', body: 'Gym (Legs), Read, Treatment, Water, Walk' }]);
   });
   it('sends nothing on a day when none of them is due', () => {
     const offDays = five({ type: 'daily' }).map((a) => ({ ...a, freq: { type: 'weekdays' as const, days: [6] } })); // Saturdays only
-    expect(planReminders(offDays, DAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts: words })).toEqual([]);
+    expect(planReminders(offDays, DAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts: words('en') })).toEqual([]);
+  });
+});
+
+describe("a morning summary of one is that activity's own reminder (TR-110)", () => {
+  // Thursday 19 November 2026: Gym's cycle, started on 1 November, is on its third step (Legs, Pierna). With the
+  // defaults, the reminder at 08:00 and the summary at 08:00, every reminder folded into the summary, which has no
+  // Done or Minimum: with one activity due, its buttons never showed.
+  const DAY = '2026-11-19';
+  const gym = (lang: Lang, reminder = '08:00') => mk('gym', { type: 'cycle', anchor: 'calendar', steps: localizedCycleSteps(lang) }, reminder, { name: 'Gym', start: '2026-11-01' });
+  const read = (reminder: string, freq: Activity['freq'] = { type: 'daily' }) => mk('read', freq, reminder, { name: 'Read', start: '2026-11-01' });
+  const opts = (lang: Lang, extra: Partial<PlanOptions> = {}): PlanOptions => ({ days: 1, morningSummary: true, morningTime: '08:00', texts: words(lang), ...extra });
+  const own = (lang: Lang, date = DAY) => {
+    const [title, body] = { en: ['Gym is due today · Legs', 'Gym · Legs'], es: ['Hoy toca Gym · Pierna', 'Gym · Pierna'] }[lang];
+    return { id: `act:gym:${date}`, date, time: '08:00', kind: 'activity', activityId: 'gym', title, body };
+  };
+
+  it('sends it at the summary time with the title and body of its own reminder, the step included, in both languages', () => {
+    for (const lang of LANGS) {
+      for (const reminder of ['08:00', '06:30']) expect(planReminders([gym(lang, reminder)], DAY, NONE, opts(lang)), `${lang} ${reminder}`).toEqual([own(lang)]);
+    }
+  });
+  it('still folds two or more into one summary, and sends the one left as its own once the other is logged today', () => {
+    expect(planReminders([gym('en'), read('07:00')], DAY, NONE, opts('en'))).toEqual([{ id: `sum:${DAY}`, date: DAY, time: '08:00', kind: 'summary', title: '2 due today', body: 'Gym (Legs), Read' }]);
+    const readDone: LogLookup = (id, d) => (id === 'read' && d === DAY ? 'done' : null);
+    expect(planReminders([gym('en'), read('07:00')], DAY, readDone, opts('en'))).toEqual([own('en')]);
+  });
+  it('keeps a later reminder of the day at its own time, and drops it at the summary time once that has passed today', () => {
+    const at = (p: PlanOptions) => planReminders([gym('en'), read('21:30')], DAY, NONE, p).map((n) => `${n.id} ${n.time} ${n.kind}`);
+    expect(at(opts('en'))).toEqual([`act:gym:${DAY} 08:00 activity`, `act:read:${DAY} 21:30 activity`]);
+    // Gym rests on the 20th.
+    expect(at(opts('en', { days: 3, now: { date: DAY, time: '08:00' } }))).toEqual([
+      `act:read:${DAY} 21:30 activity`, 'act:read:2026-11-20 21:30 activity', 'act:gym:2026-11-21 08:00 activity', 'act:read:2026-11-21 21:30 activity',
+    ]);
+  });
+  it('sends one notification a day at the summary time over the 14 days, the same each time it plans', () => {
+    // Read on Mondays, Wednesdays and Fridays; Gym rests on the fourth day of its cycle (20, 24 and 28 November, 2
+    // December). From Thursday 19 November both are due on four days, one of them on eight, and neither on two.
+    const plan = () => planReminders([gym('en'), read('07:00', { type: 'weekdays', days: [1, 3, 5] })], DAY, NONE, opts('en', { days: 14 }));
+    const p = plan();
+    expect(plan()).toEqual(p);
+    expect(p.every((n) => n.time === '08:00')).toBe(true);
+    const byDay = p.map((n) => `${n.date.slice(8)} ${n.kind}: ${n.kind === 'summary' ? n.body : n.activityId}`);
+    expect(byDay).toEqual([
+      '19 activity: gym', '20 activity: read', '21 activity: gym', '22 activity: gym', '23 summary: Gym (Legs), Read', '25 summary: Gym (Push), Read',
+      '26 activity: gym', '27 summary: Gym (Legs), Read', '29 activity: gym', '30 summary: Gym (Pull), Read', '01 activity: gym', '02 activity: read',
+    ]);
   });
 });
 
@@ -150,10 +201,11 @@ describe('reminder times not written "HH:MM", as a hand-edited backup may carry 
   });
   it('plans each at the time it says, folds an early one into the morning summary, and plans nothing for one it cannot read', () => {
     const walk = mk('walk', { type: 'daily' }, '7:30'); // before 08:00, though "7:30" > "08:00" as text
+    const water = mk('water', { type: 'daily' }, '06:00');
     const read = mk('read', { type: 'daily' }, '9 pm');
     const soon = mk('soon', { type: 'daily' }, 'soon');
-    const plan = planReminders([walk, read, soon], TODAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts });
-    expect(plan.map((p) => `${p.kind}:${p.time}:${p.kind === 'summary' ? p.body : p.activityId}`)).toEqual(['summary:08:00:walk', 'activity:21:00:read']);
+    const plan = planReminders([walk, water, read, soon], TODAY, NONE, { days: 1, morningSummary: true, morningTime: '08:00', texts });
+    expect(plan.map((p) => `${p.kind}:${p.time}:${p.kind === 'summary' ? p.body : p.activityId}`)).toEqual(['summary:08:00:walk, water', 'activity:21:00:read']);
     expect(plan.every((p) => !Number.isNaN(fireDate(p).getTime()))).toBe(true);
   });
   it('never plans one of today that has already passed, which iOS refuses and which stopped every reminder after it', () => {

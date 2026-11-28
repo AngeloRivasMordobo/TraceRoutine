@@ -903,13 +903,24 @@ const CHECKS: Record<Key, Check> = {
       const service = read('src/reminders/service.ts');
       const category = /setNotificationCategoryAsync\(CATEGORY, \[([\s\S]*?)\]\);/.exec(service)?.[1] ?? '';
       const handled = /appStore\.setLog\(data\.activityId, data\.date, action\)/.test(service);
+      // The service schedules an activity's reminder in the category whose buttons log the day, a summary in none.
+      const withButtons = /categoryIdentifier: n\.kind === 'activity' \? CATEGORY : undefined/.test(service);
+      // With the morning summary, one notification a day at its time with what is due: the summary when two or more
+      // are due, that activity's own reminder, with its buttons, when one is (TR-110). The fixtures have days of each.
+      const summaryDays = dates.map((date) => {
+        const ids = acts.filter((a) => isDue(a, date, NO_LOGS)).map((a) => a.id);
+        const [n, ...more] = folded.filter((x) => x.date === date);
+        if (!ids.length || !n || more.length || n.time !== '08:00') return !ids.length && !n ? 'none' : 'wrong';
+        if (ids.length > 1) return n.kind === 'summary' && n.body === ids.join(',') ? 'summary' : 'wrong';
+        return n.kind === 'activity' && n.activityId === ids[0] && withButtons ? 'own' : 'wrong';
+      });
       return {
         now: {
           onlyOnDueDays: one.every((n) => n.kind === 'activity') && isDeepStrictEqual(one.map((n) => `${n.activityId}|${n.date}`).sort(), due),
-          morningSummary: folded.every((n) => n.kind === 'summary' && n.time === '08:00') && isDeepStrictEqual(folded.map((n) => n.date), sorted(due.map((k) => k.split('|')[1]))),
+          morningSummary: !summaryDays.includes('wrong') && summaryDays.includes('summary') && summaryDays.includes('own'),
           notificationActions: [...category.matchAll(/\{ identifier: '(\w+)'[^}]*opensAppToForeground: false/g)].map((m) => m[1]).filter((action) => handled && service.includes(`action === '${action}'`)),
         },
-        evidence: 'planReminders in src/reminders/planner.ts for two activities over 14 days (one notification per activity, only on its due days; with the morning summary, one notification a day with what is due), and the notification actions in src/reminders/service.ts that log without opening the app',
+        evidence: "planReminders in src/reminders/planner.ts for two activities over 14 days (one notification per activity, only on its due days; with the morning summary, one notification a day at its time with what is due: the summary when two or more are due, and when one is, that activity's own reminder, which src/reminders/service.ts schedules with its buttons, TR-110), and the notification actions in src/reminders/service.ts that log without opening the app",
       };
     }),
     asc: 'Version → Description ("REMINDERS WITHOUT NAGGING": one heads-up per activity, only on the days it\'s due; the morning summary; mark it done or minimum from the notification without opening the app) and App Review Information → Notes (step 5); screenshot 07 if the reminder texts change.',

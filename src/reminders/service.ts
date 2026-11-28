@@ -231,7 +231,7 @@ async function scheduleReminders(): Promise<number> {
     now: { date: todayKey(now), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` },
     texts: {
       dueToday: (name, step) => (step ? t('reminders.dueTodayStep', { name, step }) : t('reminders.dueToday', { name })),
-      summaryTitle: (n) => (n === 1 ? t('reminders.summaryTitleOne') : t('reminders.summaryTitle', { n })),
+      summaryTitle: (n) => t('reminders.summaryTitle', { n }), // two or more: a summary of one goes as that reminder (TR-110)
       summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }),
     },
   }).slice(0, 60); // iOS keeps at most 64 pending notifications

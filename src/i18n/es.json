@@ -432,7 +432,6 @@
     "dueToday": "Hoy toca {name}",
     "dueTodayStep": "Hoy toca {name} · {step}",
     "summaryTitle": "Hoy tocan {n}",
-    "summaryTitleOne": "Hoy toca 1",
     "summaryBody": "{names}",
     "actionDone": "Hecha",
     "actionMin": "Mínima",

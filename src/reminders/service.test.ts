@@ -24,6 +24,8 @@ const native = vi.hoisted(() => ({
   ops: [] as string[],
   /** The category (the buttons) each scheduled notification was given. */
   categoryOf: {} as Record<string, string | undefined>,
+  /** What each scheduled notification says and carries, and when it fires (ms). */
+  contentOf: {} as Record<string, { title?: string; body?: string; data?: unknown; at: number }>,
   /** What the permission check waits on, to hold a plan back while it runs. */
   permissionGate: Promise.resolve(),
   dismissed: [] as string[],
@@ -101,7 +103,7 @@ vi.mock('expo-notifications', () => ({
     native.ops.push('cancel');
     native.afterCancel();
   },
-  scheduleNotificationAsync: async ({ identifier, content, trigger }: { identifier: string; content: { categoryIdentifier?: string }; trigger: { date: Date } }) => {
+  scheduleNotificationAsync: async ({ identifier, content, trigger }: { identifier: string; content: { title?: string; body?: string; categoryIdentifier?: string; data?: unknown }; trigger: { date: Date } }) => {
     // As expo-notifications does natively: iOS refuses a date that has passed (its time interval must be over 0),
     // Android removes it and resolves.
     const passed = trigger.date.getTime() <= Date.now();
@@ -110,6 +112,7 @@ vi.mock('expo-notifications', () => ({
     native.scheduled.push(identifier);
     native.ops.push(identifier);
     native.categoryOf[identifier] = content.categoryIdentifier;
+    native.contentOf[identifier] = { title: content.title, body: content.body, data: content.data, at: trigger.date.getTime() };
     return identifier;
   },
 }));
@@ -158,7 +161,7 @@ async function start(os: 'ios' | 'android', { loaded = true } = {}) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${DAY}T07:00:00`));
-  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {}, refused: [], afterCancel: () => {} });
+  Object.assign(native, { scheduled: [], ops: [], categoryOf: {}, contentOf: {}, permissionGate: Promise.resolve(), dismissed: [], categories: [], channels: [], tasks: [], taskFails: false, listeners: [], launch: null, cleared: 0, defined: {}, refused: [], afterCancel: () => {} });
   Object.assign(disk, { activities: [gym], logs: [], writes: [], rows: [], gate: Promise.resolve() });
   analytics.events = [];
 });
@@ -424,13 +427,51 @@ describe('configureNotifications', () => {
 
 describe('the morning summary (TR-153)', () => {
   it('has no buttons: it lists several activities, and a tap on it opens Today', async () => {
-    disk.activities = [gym, { ...gym, id: 'read', name: 'Read', reminder: '07:30' }];
+    disk.activities = [gym, { ...gym, id: 'read', name: 'Read', reminder: '07:30' }, { ...gym, id: 'walk', name: 'Walk', reminder: '07:00' }];
     const app = await start('android');
     app.appStore.setMorningSummary(true);
     await app.rescheduleReminders();
     expect(native.scheduled).toContain(`sum:${DAY}`);
+    expect(native.contentOf[`sum:${DAY}`]).toMatchObject({ title: '2 due today', body: 'Read, Walk', data: { summary: true, date: DAY } });
     expect(native.categoryOf[`sum:${DAY}`]).toBeUndefined();
     expect(native.categoryOf[`act:gym:${DAY}`]).toBe('activity'); // Gym at 09:00, after the summary, keeps its own
+  });
+});
+
+describe('a morning summary of one activity (TR-110)', () => {
+  // The defaults: a new activity's reminder at 08:00 and the summary at 08:00. Every reminder folded into the summary,
+  // which has no buttons, so with one activity due Done and Minimum never showed.
+  for (const os of ['ios', 'android'] as const) {
+    it(`comes as that activity's own reminder at the summary time, whose Done logs the day (${os})`, async () => {
+      disk.activities = [{ ...gym, reminder: '07:30' }, { ...gym, id: 'read', name: 'Read', reminder: '08:00', freq: { type: 'weekdays', days: [1, 3, 5] } }];
+      const app = await start(os);
+      app.appStore.setMorningSummary(true);
+      await app.rescheduleReminders();
+      // Saturday 21 November: only Gym is due. Monday 23: Gym and Read, one summary.
+      const id = `act:gym:${DAY}`;
+      expect(native.scheduled.filter((n) => n.endsWith(DAY))).toEqual([id]);
+      expect(native.categoryOf[id]).toBe('activity');
+      expect(native.contentOf[id]).toEqual({ title: 'Gym is due today', body: 'Gym', data: { activityId: 'gym', date: DAY }, at: new Date(`${DAY}T08:00:00`).getTime() });
+      expect(native.scheduled.filter((n) => n.endsWith('2026-11-23'))).toEqual(['sum:2026-11-23']);
+      // Done, as the platform hands it over with the app in the background or closed.
+      if (os === 'ios') await app.handleResponse(app.fromListener(tap('done')));
+      else {
+        await import('./backgroundTask.android');
+        await native.defined[app.RESPONSE_TASK]({ data: { actionIdentifier: 'done', notification: { request: { identifier: id, content: { dataString: JSON.stringify({ activityId: 'gym', date: DAY }) } } } } });
+      }
+      expect(disk.writes).toEqual([`gym|${DAY}|done`]);
+      expect(native.scheduled).not.toContain(id);
+      expect(native.scheduled).toContain('act:gym:2026-11-22');
+    });
+  }
+  it('names it in the language of the app', async () => {
+    disk.activities = [{ ...gym, name: 'Gimnasio', reminder: '08:00' }];
+    const app = await start('ios');
+    app.appStore.setLang('es');
+    app.appStore.setMorningSummary(true);
+    await app.rescheduleReminders();
+    expect(native.contentOf[`act:gym:${DAY}`]).toMatchObject({ title: 'Hoy toca Gimnasio', body: 'Gimnasio' });
+    expect(native.categoryOf[`act:gym:${DAY}`]).toBe('activity');
   });
 });
 
