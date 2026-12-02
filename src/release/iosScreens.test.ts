@@ -4323,10 +4323,16 @@ describe('The conversational editor, where its experiment is on (TR-98)', () => 
     // A unit, a date or a reminder's time can only be wrong after a visit to the form, which a static render cannot
     // make: the screen's own code says where such an error goes.
     const screen = readFileSync(fileURLToPath(new URL('../../app/editor.tsx', import.meta.url)), 'utf8');
-    expect(screen).toMatch(/if \(variant === 'conversation' && first && !SENTENCE_ERRORS\.includes\(first\)\) setVariant\('form'\);/);
+    // `sentence` is the sentence on screen: the experiment's editor, unless the form holds one of a template's activities (TR-93).
+    expect(screen).toMatch(/const sentence = variant === 'conversation' && !part;/);
+    expect(screen).toMatch(/if \(sentence && first && !SENTENCE_ERRORS\.includes\(first\)\) setVariant\('form'\);/);
     expect(screen).toMatch(/const \[experiment\] = useState\(\(\) => !existing && editorVariant\(\) === 'conversation'\);/);
-    expect(screen.split("track('create_activity'")).toHaveLength(2);
-    expect(screen).toMatch(/track\('create_activity', \{[^}]*\beditor_variant: variant \}\)/);
+    // The two editors' one Create sends the event with the editor it was tapped in. A template's own Create (TR-93)
+    // is the only other place that sends it, with the template's id and no editor: it is tapped in the review.
+    expect(screen.split("track('create_activity'")).toHaveLength(3);
+    expect(screen.match(/track\('create_activity', \{[^}]*\beditor_variant: variant \}\)/g)).toHaveLength(1);
+    expect(screen.match(/track\('create_activity', \{[^}]*\btemplate: review\.template\.id \}\)/g)).toHaveLength(1);
+    expect(screen).not.toMatch(/track\('create_activity', \{[^}]*\beditor_variant:[^}]*\btemplate:/);
     expect(screen.split('appStore.upsertActivity(next)')).toHaveLength(2); // one way to save
     expect(screen).toMatch(/<SentenceEditor draft=\{draft\} lang=\{lang\} patch=\{patch\} patchFreq=\{patchFreq\} error=\{err\(\.\.\.SENTENCE_ERRORS\)\} \/>/);
   });
@@ -4424,6 +4430,115 @@ describe('The conversational editor, where its experiment is on (TR-98)', () => 
     it('names its sheet after the blank, as the form names the field', () => {
       expect(BLANKS.map((b) => t(BLANK_LABEL[b], undefined, 'es'))).toEqual(['Nombre', 'Frecuencia', 'Si un día no lo haces', 'Versión mínima']);
     });
+  });
+});
+
+describe('The sentence beside the templates, where both show (TR-98, TR-93)', () => {
+  // Both live on the new-activity screen. The experiment's sentence is what the "New" tab holds, under the same tabs
+  // as the form; one of a template's activities always opens in the form, as an edit does.
+  const events: [string, unknown][] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  beforeEach(() => {
+    notifications.granted = true;
+    experiment.editor = 'conversation';
+  });
+  afterEach(() => {
+    experiment.editor = 'form';
+    pro.on = false;
+    templatesFlow.reset();
+    events.length = 0;
+    hideToast();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** Whether the sentence is drawn, by its first blank; and the experiment's switch, by its two options. */
+  const sentenceDrawn = () => pressables.some((p) => p.testID === 'sentence-name');
+  const switchDrawn = (html: string, lang: Lang) => new RegExp(`<button role="radio"[^>]*><span[^>]*>${t('conversation.asSentence', undefined, lang)}</span>`).test(html);
+  const tabsDrawn = (html: string) => html.match(/role="tab"/g)?.length ?? 0;
+  const templatesTab = (os: 'ios' | 'android', lang: Lang) => {
+    const name = t('templates.tabTemplates', undefined, lang);
+    return os === 'ios' ? t('tabs.named', { name, n: 2, count: 2 }, lang) : name;
+  };
+  const card = (id: string, lang: Lang) => {
+    const tpl = templateById(id)!;
+    return `${t(tpl.name, undefined, lang)}. ${t(tpl.about, undefined, lang)} ${tCount('templates.count', tpl.activities.length, {}, lang)}`;
+  };
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`with Pro, draws the tabs over the sentence, and "Templates" opens the gallery (${os}, ${lang})`, () => {
+        pro.on = true;
+        const { html, text } = render(Editor, os, lang);
+        expect(tabsDrawn(html)).toBe(2);
+        expect(sentenceDrawn()).toBe(true);
+        // The tabs first, then the experiment's switch, then the sentence.
+        expect(text).toContain(`${t('templates.tabNew', undefined, lang)} ${t('templates.tabTemplates', undefined, lang)} ${t('conversation.asSentence', undefined, lang)} ${t('conversation.asForm', undefined, lang)}`);
+        press(templatesTab(os, lang));
+        const gallery = render(Editor, os, lang);
+        expect(gallery.text).toContain(t('templates.intro', undefined, lang));
+        expect(tabsDrawn(gallery.html)).toBe(2);
+        expect(sentenceDrawn()).toBe(false);
+        expect(switchDrawn(gallery.html, lang)).toBe(false);
+      });
+      it(`opens one of a template's activities in the form, with Done and no switch to the sentence (${os}, ${lang})`, async () => {
+        pro.on = true;
+        templatesFlow.show('templates');
+        render(Editor, os, lang);
+        press(card('morning', lang));
+        templatesFlow.edit(2);
+        const { html, text } = render(Editor, os, lang);
+        expect(sentenceDrawn()).toBe(false);
+        expect(switchDrawn(html, lang)).toBe(false);
+        expect(tabsDrawn(html)).toBe(0);
+        expect(text).toContain(t('editor.editTitle', undefined, lang));
+        expect(html).toContain(`<input aria-label="${t('editor.name', undefined, lang)}" data-value="${t('templates.items.morning.read', undefined, lang)}"`);
+        expect(text).toContain(t('editor.icon', undefined, lang).toUpperCase()); // a field only the form has
+        // Done hands it back to the review; the "New" tab then holds the sentence again, with the screen's own activity.
+        press(t('templates.done', undefined, lang));
+        await settle();
+        expect(templatesFlow.get().review).toMatchObject({ part: null });
+        templatesFlow.show('new');
+        const back = render(Editor, os, lang);
+        expect(sentenceDrawn()).toBe(true);
+        expect(switchDrawn(back.html, lang)).toBe(true);
+        expect(pressables.find((p) => p.testID === 'sentence-name')?.label).toBe(`${t('editor.name', undefined, lang)}: ${t('conversation.nameBlank', undefined, lang)}`);
+      });
+    }
+  }
+  it('Android without Pro: the locked "Templates" tab over the sentence, a tap on it leading to Settings', () => {
+    const { html, text } = render(Editor, 'android', 'en');
+    expect(tabsDrawn(html)).toBe(2);
+    expect(sentenceDrawn()).toBe(true);
+    expect(text).toContain('New Templates Pro In a sentence Form');
+    press(`${t('templates.tabTemplates', undefined, 'en')}, ${t('templates.pro', undefined, 'en')}`);
+    expect(route.pushed).toEqual(['/(tabs)/settings']);
+  });
+  it('iOS without Pro: the sentence with no tabs and no word about templates or Pro', () => {
+    for (const lang of LANGS) {
+      const { html, text } = render(Editor, 'ios', lang);
+      expect(tabsDrawn(html)).toBe(0);
+      expect(sentenceDrawn()).toBe(true);
+      expect(text).not.toContain(t('templates.tabTemplates', undefined, lang));
+      expect(text).not.toMatch(PURCHASE_WORDS);
+    }
+  });
+  it("sends a template's activities with its id and no editor, and the sentence's own with the editor and no template", async () => {
+    pro.on = true;
+    templatesFlow.show('templates');
+    render(Editor, 'android', 'en');
+    press(card('pushPullLegs', 'en'));
+    render(Editor, 'android', 'en');
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(events.filter(([event]) => event === 'create_activity')).toEqual([['create_activity', { type: 'cycle', anchor: 'relative', first_activity: false, template: 'pushPullLegs' }]]);
+    events.length = 0;
+    templatesFlow.reset();
+    route.params = { name: 'Meditate' };
+    render(Editor, 'android', 'en');
+    expect(sentenceDrawn()).toBe(true);
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(events.filter(([event]) => event === 'create_activity')).toEqual([['create_activity', { type: 'everyN', anchor: 'calendar', first_activity: false, editor_variant: 'conversation' }]]);
   });
 });
 

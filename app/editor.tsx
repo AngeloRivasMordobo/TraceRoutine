@@ -312,7 +312,7 @@ export default function EditorScreen() {
       const first = firstError(errors);
       // The sentence has a blank for a name and for a frequency. Any other error (a unit, a date, a reminder's time)
       // is in a field only the form has, so the form opens on it (TR-98).
-      if (variant === 'conversation' && first && !SENTENCE_ERRORS.includes(first)) setVariant('form');
+      if (sentence && first && !SENTENCE_ERRORS.includes(first)) setVariant('form');
       const y = first ? errorY[first] : undefined;
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: !reduceMotion });
       // VoiceOver and TalkBack stay on the button, and neither the scroll nor the words under the field reach them: they
