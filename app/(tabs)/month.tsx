@@ -5,10 +5,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { parseKey } from '@/src/engine';
 import { formatMonthYear, t } from '@/src/i18n';
 import { monthOverall } from '@/src/stats/statsModel';
-import { useAppStore, useLogLookup } from '@/src/store/appStore';
+import { appStore, useAppStore, useLogLookup } from '@/src/store/appStore';
+import { shareAccess, type ShareAccess } from '@/src/store/shareLimit';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
+import { alertShareLimit, ShareMonthSheet } from '@/src/ui/share/ShareMonthSheet';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
 import { focusRing, font, radius, space, stateFill, TOUCH } from '@/src/ui/tokens';
@@ -22,6 +24,12 @@ const ARROW = 34;
 const ARROW_SLOP = (TOUCH - ARROW) / 2;
 const PREV_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right: space[2] / 2 };
 const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[2] / 2, right: ARROW_SLOP };
+/**
+ * "Share month" (TR-92) is the canvas's round button with its share glyph. The canvas puts it in the header's corner,
+ * which the month's arrows hold here, so it sits before them, a gap wider than theirs away: 11.2 points, so its taps
+ * and "Previous month"'s, 5 past each, never meet.
+ */
+const SHARE_GAP = space[2];
 
 export default function MonthScreen() {
   const th = useTheme();
@@ -36,6 +44,14 @@ export default function MonthScreen() {
   const active = activities.filter((a) => !a.archived);
   // Keyboard focus rings the month's number, as every control (TR-150).
   const overallUi = usePressState();
+  // What sharing looks like, asked as the button is tapped and kept while the sheet is open (TR-92).
+  const [sharing, setSharing] = useState<ShareAccess | null>(null);
+  const share = () => {
+    const access = shareAccess(today, appStore.lastShareMonth());
+    // This month's share is used: the alert says when the next one is, and on Android leads to Settings' Pro card.
+    if (!access.allowed && access.next) alertShareLimit(access.next, (to) => router.navigate(to));
+    else setSharing(access);
+  };
 
   // The canvas's 34-point round button, here the month's arrows; their test ids are for the end-to-end flows (TR-76).
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
@@ -50,6 +66,8 @@ export default function MonthScreen() {
             <Kicker>{t('month.kicker')}</Kicker>
             <Title>{formatMonthYear(y, m)}</Title>
           </View>
+          {/* Nothing to share before the first activity: the grid is still the invitation to create one. */}
+          {active.length > 0 && <Button testID="month-share" variant="icon" icon="share" size={ARROW} iconSize={15} label={t('share.title')} onPress={share} style={styles.share} />}
           {step(-1, t('month.prev'), 'back')}
           {step(1, t('month.next'), 'forward')}
         </View>
@@ -81,6 +99,7 @@ export default function MonthScreen() {
           </View>
         </View>
       )}
+      {sharing && <ShareMonthSheet y={y} m={m} access={sharing} onClose={() => setSharing(null)} />}
       <ToastHost />
     </SafeAreaView>
   );
@@ -90,6 +109,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { paddingHorizontal: space[6], paddingTop: space[5] },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  share: { marginRight: SHARE_GAP },
   /** The corners of the pressed tint (and of the focus ring) round the number, its bar and its label. */
   overallBlock: { borderRadius: radius.md },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[5] },

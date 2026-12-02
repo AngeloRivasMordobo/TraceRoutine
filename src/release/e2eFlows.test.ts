@@ -96,7 +96,7 @@ vi.mock('expo-haptics', () => ({
 }));
 vi.mock('../ui/TimeField', () => ({ TimeField: () => null }));
 vi.mock('@react-native-community/datetimepicker', () => ({ default: () => null, DateTimePickerAndroid: { open: () => {} } }));
-vi.mock('../data/files', () => ({ shareText: async (name: string) => { shared.names.push(name); }, pickTextFile: async () => null }));
+vi.mock('../data/files', () => ({ shareText: async (name: string) => { shared.names.push(name); }, shareImage: async () => {}, pickTextFile: async () => null }));
 // The flows' start allows notifications (.maestro/common/start.yaml), so saving an activity asks nothing.
 vi.mock('expo-notifications', () => ({
   addNotificationResponseReceivedListener: () => ({ remove: () => {} }),

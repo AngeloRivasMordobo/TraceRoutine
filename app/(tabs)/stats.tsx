@@ -1,14 +1,15 @@
-import { Link, useLocalSearchParams } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
+import { proAccess } from '@/src/store/entitlements';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
-import { ActivityIcon } from '@/src/ui/icons';
+import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
@@ -56,6 +57,8 @@ export default function StatsScreen() {
   const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
   // Archived activities alone are no activity to log, as on Today and Month.
   const hasActive = activities.some((a) => !a.archived);
+  // The advanced stats are Pro (TR-97): open with it; without it, locked on Android and not drawn at all on iOS.
+  const advanced = proAccess(Platform.OS);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
     <Button variant="icon" icon={icon} size={26} iconSize={13} label={label} onPress={() => setYm(shiftMonth(y, m, delta))} />
@@ -140,6 +143,8 @@ export default function StatsScreen() {
                 <Text style={{ color: th.muted }}>{t('stats.tooEarlyTrend')}</Text>
               )}
             </View>
+
+            {advanced !== 'hidden' && <AdvancedEntry locked={advanced === 'locked'} />}
           </>
         )}
         <View style={{ height: space[12] }} />
@@ -186,6 +191,34 @@ function BarRow({ activity: a, pct, done, average, on, onPress }: { activity: Ac
       <View style={[styles.track, { backgroundColor: th.surface2 }]}>
         <View style={[styles.fill, { backgroundColor: color, width: `${pct ?? 0}%` }]} />
       </View>
+    </Pressable>
+  );
+}
+
+/**
+ * The way into the advanced stats (TR-97), under the trend once Stats has numbers. With Pro it opens them. Without
+ * it, where the app may talk about Pro (Android), it carries the "Pro" tag and leads to Settings, whose Pro card says
+ * what Pro is; iOS v1 draws no entry at all (`proAccess`). The canvas draws no such row: it is one of Stats' cards,
+ * with a Settings row's caret, and takes a secondary control's tint pressed or hovered (TR-150).
+ */
+function AdvancedEntry({ locked }: { locked: boolean }) {
+  const th = useTheme();
+  const router = useRouter();
+  const ui = usePressState();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[t('advanced.title'), locked ? t('advanced.proTag') : null, t('advanced.entryHelp')].filter(Boolean).join(', ')}
+      onPress={() => (locked ? router.navigate('/(tabs)/settings') : router.push('/advanced-stats'))}
+      {...ui.handlers}
+      style={[styles.advanced, { borderColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th)]}>
+      <UIIcon name="stats" color={th.icon} size={16} />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.advancedTitle, { color: th.text }]}>{t('advanced.title')}</Text>
+        <Text style={[styles.advancedHelp, { color: th.subtle }]}>{t('advanced.entryHelp')}</Text>
+      </View>
+      {locked && <Tag label={t('advanced.proTag')} tone="accent" />}
+      <UIIcon name="forward" color={th.faint} size={13} />
     </Pressable>
   );
 }
@@ -240,4 +273,7 @@ const styles = StyleSheet.create({
   trendTitle: { fontFamily: font.medium, fontSize: font.size.body, marginBottom: space[4] },
   axis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space[1] },
   axisText: { fontFamily: font.family, fontSize: 9.5 },
+  advanced: { flexDirection: 'row', alignItems: 'center', gap: space[4], borderWidth: 1, borderRadius: radius.md, padding: space[5], marginTop: space[5] },
+  advancedTitle: { fontFamily: font.medium, fontSize: font.size.body },
+  advancedHelp: { fontFamily: font.family, fontSize: font.size.meta, marginTop: 2 },
 });

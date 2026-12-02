@@ -5,7 +5,8 @@
  */
 export type EventName =
   | 'create_activity' | 'complete' | 'minimum' | 'skip' | 'open_grid' | 'edit_past' | 'export' | 'backup' | 'import'
-  | 'free_limit_reached' | 'pro_interest' | 'onboarding_completed' | 'onboarding_skipped' | 'language' | 'theme' | 'reminders_scheduled';
+  | 'free_limit_reached' | 'pro_interest' | 'onboarding_completed' | 'onboarding_skipped' | 'language' | 'theme' | 'reminders_scheduled'
+  | 'share_month';
 
 export type Props = Record<string, string | number | boolean | null | undefined>;
 export interface Sink {
@@ -32,6 +33,7 @@ export const ALLOWED_PROPS: Record<EventName, readonly string[]> = {
   language: ['lang'],
   theme: ['theme'],
   reminders_scheduled: ['count'],
+  share_month: ['format', 'names_hidden'],
 };
 
 const MAX_STRING = 24;

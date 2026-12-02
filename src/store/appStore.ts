@@ -3,7 +3,7 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
@@ -16,6 +16,7 @@ import { QA_BUILD } from '../qa';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
+import { monthOf, readShareMonth } from './shareLimit';
 import { sampleActivities, sampleLogs } from './sample';
 
 export interface AppState extends Appearance {
@@ -28,6 +29,10 @@ export interface AppState extends Appearance {
   morningTime: string;
   analyticsOptOut: boolean;
   proInterest: boolean;
+  /** Optional streaks (TR-97): off unless turned on in Settings, and shown only in the advanced stats. */
+  streaks: boolean;
+  /** How many missed days in a row a streak survives: 0, 1 or 2. */
+  streakGrace: GraceDays;
   today: DateKey;
   activities: Activity[];
   /** `${activityId}|${date}` → log */
@@ -47,6 +52,8 @@ let state: AppState = {
   morningTime: '08:00',
   analyticsOptOut: false,
   proInterest: false,
+  streaks: false,
+  streakGrace: DEFAULT_GRACE_DAYS,
   today: todayKey(),
   activities: [],
   logs: {},
@@ -64,6 +71,18 @@ let lastTab: TabKey = 'index';
  * memory only. Never set in any other build, where "today" follows the clock.
  */
 let pinnedToday: DateKey | null = null;
+/**
+ * The calendar month ("2026-12") of the last share that counted against the one a month someone without Pro has
+ * (TR-92, src/store/shareLimit.ts), or null. Like `lastTab` it is not in `AppState`: Month reads it as its share
+ * button is tapped, and a change tells no listener.
+ */
+let lastShareMonth: string | null = null;
+
+/** The grace days a setting holds ("0", "1" or "2"), or the default for anything else. */
+function readGrace(value: string | undefined): GraceDays {
+  const days = value === undefined || value === '' ? NaN : Number(value);
+  return isGraceDays(days) ? days : DEFAULT_GRACE_DAYS;
+}
 
 /** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
 function langSettings(lang: Lang): Record<string, string> {
@@ -113,6 +132,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   }
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
+  lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
   emit({
     ready: true,
     lang,
@@ -124,6 +144,8 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     morningTime: snap.settings.morningTime ?? '08:00',
     analyticsOptOut: snap.settings.analyticsOptOut === '1',
     proInterest: snap.settings.proInterest === '1',
+    streaks: snap.settings.streaks === '1',
+    streakGrace: readGrace(snap.settings.streakGrace),
     activities,
     logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
   });
@@ -185,6 +207,7 @@ export const appStore = {
     setProForQa(seed.pro);
     setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
+    lastShareMonth = null;
     setI18nLang(seed.lang);
     emit({
       today: seed.today,
@@ -196,6 +219,8 @@ export const appStore = {
       morningSummary: true,
       morningTime: '08:00',
       proInterest: false,
+      streaks: false,
+      streakGrace: DEFAULT_GRACE_DAYS,
       activities,
       logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
     });
@@ -243,6 +268,21 @@ export const appStore = {
     if (tab === lastTab) return;
     lastTab = tab;
     void persister.setSetting('lastTab', tab);
+  },
+  /** The month of the last share that counted against the one a month (TR-92), or null: see `markShared`. */
+  lastShareMonth(): string | null {
+    return lastShareMonth;
+  },
+  /**
+   * A month was shared without Pro (TR-92): this calendar month's one share is used. Kept in the settings, through
+   * a backup restored with Replace and through Delete all data, so neither gives the month's share back. No listener
+   * is told.
+   */
+  markShared() {
+    const month = monthOf(state.today);
+    if (month === lastShareMonth) return;
+    lastShareMonth = month;
+    void persister.setSetting('lastShareMonth', month);
   },
   /**
    * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
@@ -320,6 +360,17 @@ export const appStore = {
     emit({ proInterest: true });
     void persister.setSetting('proInterest', '1');
   },
+  /** Optional streaks on or off (TR-97). Off by default; they show only in the advanced stats. */
+  setStreaks(streaks: boolean) {
+    emit({ streaks });
+    void persister.setSetting('streaks', streaks ? '1' : '0');
+  },
+  /** How many missed days in a row a streak survives (TR-97): 0, 1 or 2. Anything else changes nothing. */
+  setStreakGrace(streakGrace: number) {
+    if (!isGraceDays(streakGrace)) return;
+    emit({ streakGrace });
+    void persister.setSetting('streakGrace', String(streakGrace));
+  },
   activeCount(): number {
     return state.activities.filter((a) => isActive(a, state.today)).length;
   },
@@ -327,7 +378,15 @@ export const appStore = {
     return {
       activities: state.activities,
       logs: Object.values(state.logs),
-      settings: { lang: state.lang, themeMode: state.themeMode, ...appearanceSettings(state), morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
+      settings: {
+        lang: state.lang,
+        themeMode: state.themeMode,
+        ...appearanceSettings(state),
+        morningSummary: state.morningSummary ? '1' : '0',
+        morningTime: state.morningTime,
+        streaks: state.streaks ? '1' : '0',
+        streakGrace: String(state.streakGrace),
+      },
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -359,8 +418,11 @@ export const appStore = {
       morningSummary: state.morningSummary ? '1' : '0',
       morningTime: state.morningTime,
       analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      streaks: state.streaks ? '1' : '0',
+      streakGrace: String(state.streakGrace),
       seeded: '1',
       lastTab,
+      ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
     emit({ activities: [...byId.values()], logs });
@@ -378,8 +440,11 @@ export const appStore = {
     await persister.setSetting('seeded', '1');
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
+    // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
+    if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
-    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
+    // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
+    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS });
   },
 };
 

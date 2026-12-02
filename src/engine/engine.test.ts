@@ -11,16 +11,19 @@ import {
   cycleStep,
   daysBetween,
   daysInMonth,
+  DEFAULT_GRACE_DAYS,
   defaultRule,
   describeFrequency,
   dueToday,
   eachDay,
   fromDayNumber,
   futureState,
+  GRACE_DAYS,
   inWindow,
   isBefore,
   isDue,
   isEditable,
+  isGraceDays,
   isHit,
   isRelative,
   isValidKey,
@@ -36,6 +39,7 @@ import {
   signature,
   simulatePerfect,
   startOfWeek,
+  streak,
   toDayNumber,
   todayKey,
   validateRule,
@@ -819,5 +823,149 @@ describe('each history is read once per lookup (TR-78)', () => {
     const { L, total } = counting(logs);
     expect(pendingSince(a, TODAY, L)).toBe(T(-364));
     expect(total()).toBeLessThan(2000); // the walks read 67,892
+  });
+});
+
+describe('optional streaks (TR-97)', () => {
+  // TODAY is Thursday 27 August 2026. A streak counts the scheduled days done in a row, up to today.
+  /** The logs of the days `from`..`to` (offsets from today), each in the state `state`. */
+  const span = (from: number, to: number, state: LogState = 'done'): Record<DateKey, LogState> => Object.fromEntries(eachDay(T(from), T(to)).map((d) => [d, state]));
+  const daily = mk({ type: 'daily' }, -60);
+  const days = (count: number) => ({ count, unit: 'days' });
+
+  it('offers 0, 1 or 2 grace days, and starts with 1', () => {
+    expect([...GRACE_DAYS]).toEqual([0, 1, 2]);
+    expect(DEFAULT_GRACE_DAYS).toBe(1);
+    expect([0, 1, 2, 3, '1', null].map(isGraceDays)).toEqual([true, true, true, false, false, false]);
+  });
+  it('counts the scheduled days done in a row, and today once it is done', () => {
+    expect(streak(daily, TODAY, logs(span(-12, -1)))).toEqual(days(12));
+    expect(streak(daily, TODAY, logs(span(-12, 0)))).toEqual(days(13));
+    expect(streak(daily, TODAY, NONE)).toEqual(days(0));
+  });
+  it('never breaks on today while it is pending, whatever the grace', () => {
+    for (const grace of GRACE_DAYS) expect(streak(daily, TODAY, logs(span(-5, -1)), grace), `grace ${grace}`).toEqual(days(5));
+  });
+  it('counts the minimum as done', () => {
+    expect(streak(daily, TODAY, logs({ ...span(-6, -4), ...span(-3, -1, 'min') }), 0)).toEqual(days(6));
+  });
+  it('is neither broken nor counted by a skip, which is a decision', () => {
+    for (const grace of GRACE_DAYS) expect(streak(daily, TODAY, logs({ ...span(-9, -5), [T(-4)]: 'skip', ...span(-3, -1) }), grace), `grace ${grace}`).toEqual(days(8));
+  });
+  it('is never broken by an off day', () => {
+    const mwf = mk({ type: 'weekdays', days: [1, 3, 5] }, -60);
+    const done = Object.fromEntries(eachDay(T(-27), T(-1)).filter((d) => [1, 3, 5].includes(weekday(d))).map((d) => [d, 'done' as LogState]));
+    expect(Object.keys(done)).toHaveLength(12);
+    expect(streak(mwf, TODAY, logs(done), 0)).toEqual(days(12));
+    // A cycle's rest days are off days too: Push, Pull and Legs done for two rounds.
+    const cycle = mk({ type: 'cycle', steps: PUL }, -8);
+    const rounds = Object.fromEntries(eachDay(T(-8), T(-1)).filter((d) => isDue(cycle, d, NONE)).map((d) => [d, 'done' as LogState]));
+    expect(streak(cycle, TODAY, logs(rounds), 0)).toEqual(days(6));
+  });
+  it('does not count a day logged on an off day, which an edit can leave', () => {
+    const everyOther = mk({ type: 'everyN', n: 2 }, -10); // due on -10, -8, -6, -4, -2, 0
+    expect(streak(everyOther, TODAY, logs(span(-10, -1)), 0)).toEqual(days(5));
+  });
+  it('survives as many missed days in a row as there are grace days, and no more; a missed day never counts', () => {
+    const oneMissed = logs({ ...span(-9, -5), ...span(-3, -1) });
+    expect(streak(daily, TODAY, oneMissed, 0)).toEqual(days(3));
+    expect(streak(daily, TODAY, oneMissed, 1)).toEqual(days(8));
+    expect(streak(daily, TODAY, oneMissed)).toEqual(days(8)); // one grace day unless told otherwise
+    const twoMissed = logs({ ...span(-9, -6), ...span(-3, -1) });
+    expect(streak(daily, TODAY, twoMissed, 1)).toEqual(days(3));
+    expect(streak(daily, TODAY, twoMissed, 2)).toEqual(days(7));
+    // Each miss is forgiven on its own, as long as no more than the grace days come in a row.
+    const everyThird = logs({ ...span(-9, -8), ...span(-6, -5), ...span(-3, -2) });
+    expect(streak(daily, TODAY, everyThird, 1)).toEqual(days(6));
+  });
+  it('keeps its count while the last days missed are within the grace days, and is 0 past them', () => {
+    const missedYesterday = logs(span(-9, -2));
+    expect(streak(daily, TODAY, missedYesterday, 1)).toEqual(days(8));
+    expect(streak(daily, TODAY, missedYesterday, 0)).toEqual(days(0));
+    const missedTwo = logs(span(-9, -3));
+    expect(streak(daily, TODAY, missedTwo, 1)).toEqual(days(0));
+    expect(streak(daily, TODAY, missedTwo, 2)).toEqual(days(7));
+  });
+  it('counts misses in a row across a skip, which forgives nothing', () => {
+    const l = logs({ ...span(-9, -5), [T(-3)]: 'skip', ...span(-1, -1) });
+    expect(streak(daily, TODAY, l, 1)).toEqual(days(1));
+    expect(streak(daily, TODAY, l, 2)).toEqual(days(6));
+  });
+  it('reads a rule that counts from the last time day by day, as the grid draws it: a day late is a missed day', () => {
+    const everyTwo = mk({ type: 'everyN', n: 2, anchor: 'relative' }, -20);
+    const onTime = Object.fromEntries([-20, -18, -16, -14, -12, -10, -8, -6, -4, -2].map((o) => [T(o), 'done' as LogState]));
+    expect(streak(everyTwo, TODAY, logs(onTime), 0)).toEqual(days(10));
+    // Due on -8, done a day late on -7: one missed day, then due again from -5.
+    const late = Object.fromEntries([-20, -18, -16, -14, -12, -10, -7, -5, -3, -1].map((o) => [T(o), 'done' as LogState]));
+    expect(streak(everyTwo, TODAY, logs(late), 0)).toEqual(days(4));
+    expect(streak(everyTwo, TODAY, logs(late), 1)).toEqual(days(10));
+    // Due again on +1: today is an off day, and breaks nothing.
+    expect(isDue(everyTwo, TODAY, logs(late))).toBe(false);
+  });
+  it('keeps the streak an ended activity ended with, and counts nothing before a start', () => {
+    const ended = mk({ type: 'daily' }, -30, -10);
+    expect(streak(ended, TODAY, logs(span(-14, -10)), 0)).toEqual(days(5));
+    expect(streak(mk({ type: 'daily' }, -3), TODAY, logs(span(-10, -1)), 0)).toEqual(days(3));
+    expect(streak(mk({ type: 'daily' }, 5), TODAY, logs(span(-10, 0)), 0)).toEqual(days(0));
+  });
+
+  describe('a number of times a week counts weeks', () => {
+    // The running week starts on Monday 24 August (offset -3); the three before it on -10, -17 and -24.
+    const weekly = mk({ type: 'perWeek', times: 3 }, -60);
+    const weeksIn = (count: number) => ({ count, unit: 'weeks' });
+    /** `n` sessions from the Monday at `offset`. */
+    const sessions = (offset: number, n: number, state: LogState = 'done') => span(offset, offset + n - 1, state);
+
+    it('counts each week whose goal was met, and the running one once it is', () => {
+      const met = { ...sessions(-24, 3), ...sessions(-17, 3), ...sessions(-10, 4) };
+      expect(startOfWeek(TODAY)).toBe(T(-3));
+      expect(streak(weekly, TODAY, logs(met), 0)).toEqual(weeksIn(3));
+      expect(streak(weekly, TODAY, logs({ ...met, ...sessions(-3, 2) }), 0)).toEqual(weeksIn(3)); // 2 of 3 so far
+      expect(streak(weekly, TODAY, logs({ ...met, ...sessions(-3, 3) }), 0)).toEqual(weeksIn(4));
+    });
+    it('is never broken by the week still running, on its Sunday either', () => {
+      const met = { ...sessions(-24, 3), ...sessions(-17, 3), ...sessions(-10, 3) };
+      const sunday = T(3);
+      expect(streak(weekly, sunday, logs(met), 0)).toEqual(weeksIn(3));
+      expect(streak(weekly, addDays(sunday, 1), logs(met), 0)).toEqual(weeksIn(0)); // the week is over, with nothing done
+    });
+    it('counts the sessions a past week fell short by as the misses the grace days forgive', () => {
+      const shortByOne = { ...sessions(-24, 3), ...sessions(-17, 2), ...sessions(-10, 3) };
+      expect(streak(weekly, TODAY, logs(shortByOne), 0)).toEqual(weeksIn(1));
+      expect(streak(weekly, TODAY, logs(shortByOne), 1)).toEqual(weeksIn(2)); // the short week is forgiven, not counted
+      const shortByTwo = { ...sessions(-24, 3), ...sessions(-17, 1), ...sessions(-10, 3) };
+      expect(streak(weekly, TODAY, logs(shortByTwo), 1)).toEqual(weeksIn(1));
+      expect(streak(weekly, TODAY, logs(shortByTwo), 2)).toEqual(weeksIn(2));
+      // Once a week: one missed week is one miss, two in a row are two.
+      const once = mk({ type: 'perWeek', times: 1 }, -60);
+      expect(streak(once, TODAY, logs({ ...sessions(-31, 1), ...sessions(-24, 1), ...sessions(-10, 1) }), 1)).toEqual(weeksIn(3));
+      expect(streak(once, TODAY, logs({ ...sessions(-31, 1), ...sessions(-10, 1) }), 1)).toEqual(weeksIn(1));
+    });
+    it('asks a week for one session fewer for each skip, and for nothing of a week skipped whole', () => {
+      const withSkip = { ...sessions(-24, 3), ...sessions(-17, 2), [T(-13)]: 'skip' as LogState, ...sessions(-10, 3) };
+      expect(streak(weekly, TODAY, logs(withSkip), 0)).toEqual(weeksIn(3));
+      const skippedWhole = { ...sessions(-24, 3), ...sessions(-17, 3, 'skip'), ...sessions(-10, 3) };
+      expect(streak(weekly, TODAY, logs(skippedWhole), 0)).toEqual(weeksIn(2));
+    });
+    it('asks a week the activity only partly covers for no more sessions than its days', () => {
+      const fromSaturday = mk({ type: 'perWeek', times: 3 }, -12); // Saturday 15 August: two days of its first week
+      expect(weekday(T(-12))).toBe(6);
+      expect(streak(fromSaturday, TODAY, logs({ ...span(-12, -11), ...sessions(-10, 3) }), 0)).toEqual(weeksIn(2));
+      expect(streak(fromSaturday, TODAY, logs({ [T(-12)]: 'done', ...sessions(-10, 3) }), 0)).toEqual(weeksIn(1));
+    });
+  });
+
+  it('reads each day of a year of history once', () => {
+    const a = mk({ type: 'everyN', n: 2, anchor: 'relative' }, -365);
+    const map = new Map<string, LogState>();
+    for (let i = -365; i < 0; i += 2) map.set(`a|${T(i)}`, 'done');
+    const reads = new Map<string, number>();
+    const L: LogLookup = (id, date) => {
+      reads.set(date, (reads.get(date) ?? 0) + 1);
+      return map.get(`${id}|${date}`) ?? null;
+    };
+    expect(streak(a, TODAY, L, 1).count).toBe(183);
+    // Once for the rule, which keeps what it works out per lookup (TR-78), and once for the day's own state.
+    expect(Math.max(...reads.values())).toBeLessThanOrEqual(2);
   });
 });

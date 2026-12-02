@@ -214,6 +214,22 @@ describe('the QA start in a QA build (TR-76)', () => {
     await app.appStore.seedForQa(SAMPLE);
     expect(editorVariant()).toBe('form');
   });
+  it('turns streaks off again, with one grace day, as on a new install (TR-97)', async () => {
+    Object.assign(disk.settings, { streaks: '1', streakGrace: '2' });
+    const app = await launch();
+    expect(app.appStore.getState()).toMatchObject({ streaks: true, streakGrace: 2 });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ streaks: false, streakGrace: 1 });
+    expect(disk.settings).not.toHaveProperty('streaks');
+  });
+  it("gives the month's one share back, as on a new install (TR-92)", async () => {
+    disk.settings.lastShareMonth = '2026-11';
+    const app = await launch();
+    expect(app.appStore.lastShareMonth()).toBe('2026-11');
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.lastShareMonth()).toBeNull();
+    expect(disk.settings).not.toHaveProperty('lastShareMonth');
+  });
   it('turns Pro on with pro=1, and off again with the next seed without it', async () => {
     const app = await launch();
     const { hasPro } = await import('./entitlements');

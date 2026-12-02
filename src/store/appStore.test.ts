@@ -483,6 +483,113 @@ describe('the appearance choices of Settings (TR-98)', () => {
   });
 });
 
+describe('optional streaks in the settings (TR-97)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const streaks = () => ({ streaks: appStore.getState().streaks, streakGrace: appStore.getState().streakGrace });
+
+  it('are off on a new install, with one grace day', () => {
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+  it('stay as chosen once the app is closed and opened again', async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(device.saved).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false); // next launch
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    appStore.setStreakGrace(0);
+    appStore.setStreaks(false);
+    await settle();
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 0 });
+  });
+  it('take 0, 1 or 2 grace days and nothing else, from the app or from the database', async () => {
+    for (const days of [3, -1, 1.5, NaN]) appStore.setStreakGrace(days);
+    expect(appStore.getState().streakGrace).toBe(1);
+    for (const saved of ['3', '', 'two', '-1']) {
+      device.saved = { streaks: '1', streakGrace: saved };
+      await bootstrapStore(false);
+      expect(streaks(), saved).toEqual({ streaks: true, streakGrace: 1 });
+    }
+  });
+  it("are in a backup's settings, stay through a Replace in its one write, and go back to off with Delete all data", async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(appStore.snapshot().settings).toMatchObject({ streaks: '1', streakGrace: '2' });
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    // A backup made before streaks existed, or by another phone, changes nothing: its settings are not read.
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { streaks: '0', streakGrace: '0' } }, 'merge');
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    await appStore.clearAll();
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+});
+
+describe("the month's one share without Pro (TR-92)", () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const thisMonth = () => appStore.getState().today.slice(0, 7);
+
+  it('keeps the month of the last share, once the app is closed and opened again', async () => {
+    expect(appStore.lastShareMonth()).toBeNull();
+    appStore.markShared();
+    await settle();
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false); // next launch
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('reads a value that is no month as no share', async () => {
+    device.saved = { lastShareMonth: 'yesterday' };
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBeNull();
+  });
+  it('writes it once a month, and tells no listener, so a share reschedules no reminder', async () => {
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    device.settingWrites = [];
+    appStore.markShared();
+    appStore.markShared();
+    await settle();
+    stop();
+    expect(device.settingWrites).toEqual(['lastShareMonth']);
+    expect(heard).not.toHaveBeenCalled();
+  });
+  it('stays through a backup restored with Replace, in the import\'s one write, and through Delete all data', async () => {
+    appStore.markShared();
+    await settle();
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ lastShareMonth: thisMonth() });
+    await appStore.clearAll();
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('writes no month where none was shared', async () => {
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.imported).not.toHaveProperty('lastShareMonth');
+    await appStore.clearAll();
+    expect(device.saved).not.toHaveProperty('lastShareMonth');
+  });
+});
+
 describe('bringing an activity back from the archive', () => {
   beforeEach(async () => {
     device.saved = {};

@@ -9,10 +9,11 @@ import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
 import { pickTextFile, shareText } from '@/src/data/files';
-import type { CellState } from '@/src/engine';
+import { GRACE_DAYS, type CellState } from '@/src/engine';
 import { formatShortDate, freqLabel, LANGS, t, tCount, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
+import { proAccess } from '@/src/store/entitlements';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
 import type { AccentMode, CellStyle, TodayLayout } from '@/src/ui/appearance';
 import { Cell } from '@/src/ui/Cell';
@@ -40,6 +41,8 @@ export default function SettingsScreen() {
   const morningTime = useAppStore((s) => s.morningTime);
   const analyticsOptOut = useAppStore((s) => s.analyticsOptOut);
   const proInterest = useAppStore((s) => s.proInterest);
+  const streaks = useAppStore((s) => s.streaks);
+  const streakGrace = useAppStore((s) => s.streakGrace);
   const activities = useAppStore((s) => s.activities);
   const logs = useAppStore((s) => s.logs);
   const today = useAppStore((s) => s.today);
@@ -139,6 +142,20 @@ export default function SettingsScreen() {
             <Row icon="bell" label={t('settings.morningTime')}>
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
+          )}
+          {/* Optional streaks (TR-97), off by default. They show only in the advanced stats, so the switch is here only
+              for someone who has them: without Pro there is no row at all, on either platform. */}
+          {proAccess(Platform.OS) === 'open' && (
+            <>
+              <Row icon="stats" label={t('settings.streaks')} help={t('settings.streaksHelp')}>
+                <Toggle value={streaks} onValueChange={appStore.setStreaks} accessibilityLabel={t('settings.streaks')} />
+              </Row>
+              {streaks && (
+                <Row icon="stats" label={t('settings.streakGrace')} help={t('settings.streakGraceHelp')}>
+                  <PillSeg<string> options={GRACE_DAYS.map((days) => ({ value: String(days), label: String(days) }))} value={String(streakGrace)} onChange={(days) => appStore.setStreakGrace(Number(days))} testID="settings-grace" />
+                </Row>
+              )}
+            </>
           )}
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
