@@ -93,6 +93,37 @@ describe('Reminder buttons with the app closed (TR-151)', () => {
     const androidPrebuild = await getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package });
     expect(androidPrebuild.exp._internal?.autolinkedModules).toContain('expo-task-manager');
   });
+  it("keeps the app awake when iOS starts it in the background for a button: the app's own module, linked on iOS only", async () => {
+    // With the app closed iOS starts it in the background for Done or Minimum and suspends it once the tap is
+    // answered, which expo-notifications does before any JavaScript has loaded: on the iOS 26.5 simulator the app was
+    // suspended 1.1 s after the tap and the day was logged only when the app was next opened (2026-12-02).
+    // modules/launch-hold holds a background task over that start. Expo's autolinking takes it from the app's
+    // `modules/` folder, for iOS alone; it has no JavaScript side, and the test above shows it adds no background mode.
+    const iosPrebuild = await getPrebuildConfigAsync(root, { platforms: ['ios'], bundleIdentifier: ios.bundleIdentifier });
+    expect(iosPrebuild.exp._internal?.autolinkedModules).toContain('launch-hold');
+    const androidPrebuild = await getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package });
+    expect(androidPrebuild.exp._internal?.autolinkedModules).not.toContain('launch-hold');
+    const module = join(root, 'modules/launch-hold');
+    expect(JSON.parse(readFileSync(join(module, 'expo-module.config.json'), 'utf8'))).toEqual({ platforms: ['apple'], apple: { appDelegateSubscribers: ['LaunchHoldAppDelegateSubscriber'] } });
+    // The pod is named as the Swift module Expo's provider imports, and builds every Swift file beside it.
+    expect(readdirSync(join(module, 'ios')).sort()).toEqual(['LaunchHold.podspec', 'LaunchHoldAppDelegateSubscriber.swift']);
+    const podspec = readFileSync(join(module, 'ios/LaunchHold.podspec'), 'utf8');
+    expect(podspec).toMatch(/s\.name\s+= 'LaunchHold'/);
+    expect(podspec).toMatch(/s\.dependency 'ExpoModulesCore'/);
+    const swift = readFileSync(join(module, 'ios/LaunchHoldAppDelegateSubscriber.swift'), 'utf8');
+    expect(swift).toMatch(/public class LaunchHoldAppDelegateSubscriber: ExpoAppDelegateSubscriber \{/);
+    // Only a start in the background is held: a launch from the home screen begins no task.
+    expect(swift).toMatch(/didFinishLaunchingWithOptions[^{]+\{\s*guard application\.applicationState == \.background else \{\s*return true\s*\}\s*task = application\.beginBackgroundTask\(/);
+    expect(swift.match(/beginBackgroundTask\(/g)).toHaveLength(1);
+    // The task is always ended, once: by the timer, or when iOS asks for the time back. One never ended gets the app killed.
+    expect(swift).toMatch(/beginBackgroundTask\(withName: "[^"]+"\) \{ \[weak self\] in\s*self\?\.end\(application\)\s*\}/);
+    expect(swift).toMatch(/asyncAfter\(deadline: \.now\(\) \+ Self\.seconds\) \{ \[weak self\] in\s*self\?\.end\(application\)\s*\}/);
+    expect(swift).toMatch(/guard task != \.invalid else \{\s*return\s*\}\s*application\.endBackgroundTask\(task\)\s*task = \.invalid/);
+    // Long enough for the JavaScript to load, log the day and plan the reminders; under the 30 s or so iOS allows.
+    const seconds = Number(/static let seconds: TimeInterval = (\d+)\n/.exec(swift)?.[1]);
+    expect(seconds).toBeGreaterThanOrEqual(10);
+    expect(seconds).toBeLessThanOrEqual(25);
+  });
   it('defines the task, and starts the reminders service, before Expo Router starts: the entry point imports them first', () => {
     // A Done tapped with the app closed starts the JavaScript with no screen, and TaskManager drops a task it cannot find.
     // On iOS the service listens for taps from the moment it loads; Expo Router would load it only to build its routes.

@@ -1864,7 +1864,7 @@ function KNOWN_ISSUES(): { fallo: number; where: Where; phrase: string; holdsNow
   return [
     { fallo: 1, where: 'enDescription', phrase: 'Tap a past cell to edit the past, no drama.', holdsNow: null, check: 'tap targets of the Month grid (src/ui/month/MonthGrid.tsx, fixed for 1.0.1 by TR-51), only on a device' },
     { fallo: 1, where: 'notes', phrase: 'tap a past cell to change it', holdsNow: null, check: 'tap targets of the Month grid (TR-51), only on a device' },
-    { fallo: 8, where: 'enDescription', phrase: "From an activity's notification you can mark it done or minimum without opening the app.", holdsNow: null, check: 'Done or Minimum tapped on a reminder with the app not running (launchResponse() in src/reminders/service.ts, TR-151), only on an iPhone: docs/RELEASE-IOS.md §4, step 4' },
+    { fallo: 8, where: 'enDescription', phrase: "From an activity's notification you can mark it done or minimum without opening the app.", holdsNow: null, check: 'Done or Minimum tapped on a reminder with the app not running (launchResponse() in src/reminders/service.ts, and modules/launch-hold, which keeps the app awake while it loads; logged within 2 s on the iOS 26.5 simulator on 2026-12-02; TR-151), only on an iPhone: docs/RELEASE-IOS.md §4, step 4' },
   ];
 }
 
