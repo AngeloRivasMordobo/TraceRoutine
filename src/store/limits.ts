@@ -89,6 +89,7 @@ export const PRO_ONLY_KEYS = [
   'settings.freeLimitBody',
   'settings.freeLimitPro',
   'freq.neverPaid',
+  'templates.pro',
 ] as const;
 
 /**

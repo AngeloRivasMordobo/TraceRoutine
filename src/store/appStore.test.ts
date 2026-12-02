@@ -424,6 +424,60 @@ describe('bringing an activity back from the archive', () => {
   });
 });
 
+describe('several activities created at once, as a template creates them (TR-93)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    await bootstrapStore(false);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    device.importedActivities = undefined;
+    device.imported = undefined;
+    device.activityWrites = [];
+  });
+  const make = (id: string, extra: Partial<Activity> = {}): Activity => ({ ...newDraft(id, appStore.getState().today), name: id, ...extra });
+  const ids = () => appStore.getState().activities.map((a) => a.id);
+
+  it('come in together: one change on screen, and one write that takes them all or none, in their order', async () => {
+    appStore.upsertActivity(make('here'));
+    device.activityWrites = [];
+    let changes = 0;
+    const stop = appStore.subscribe(() => { changes += 1; });
+    expect(appStore.createActivities([make('water'), make('stretch'), make('read')])).toBe(true);
+    stop();
+    expect(changes).toBe(1); // so the reminders are planned once
+    expect(ids()).toEqual(['here', 'water', 'stretch', 'read']);
+    await settle();
+    expect(device.importedActivities?.map((a) => a.id)).toEqual(['water', 'stretch', 'read']);
+    expect(device.imported).toEqual({}); // no setting written, and nothing wiped
+    expect(device.activityWrites).toEqual([]); // not one write each, which could leave a template half saved
+  });
+  it('are all refused when the limit of 5 active ones has no place for every one, and nothing changes', async () => {
+    ['a1', 'a2', 'a3'].forEach((id) => appStore.upsertActivity(make(id)));
+    const before = appStore.getState();
+    expect(appStore.createActivities([make('water'), make('stretch'), make('read')])).toBe(false);
+    expect(appStore.getState()).toBe(before);
+    await settle();
+    expect(device.importedActivities).toBeUndefined();
+    expect(appStore.createActivities([make('water'), make('stretch')])).toBe(true); // two places, two activities
+    expect(appStore.activeCount()).toBe(5);
+    expect(appStore.createActivities([make('read')])).toBe(false);
+    expect(appStore.activeCount()).toBe(5);
+  });
+  it('count only the active ones against the limit: one that has ended already takes no place', () => {
+    ['a1', 'a2', 'a3', 'a4'].forEach((id) => appStore.upsertActivity(make(id)));
+    const today = appStore.getState().today;
+    expect(appStore.createActivities([make('ended', { start: addDays(today, -9), end: addDays(today, -1) }), make('water')])).toBe(true);
+    expect(appStore.activeCount()).toBe(5);
+    expect(ids()).toContain('ended');
+  });
+  it('create nothing from an empty list', async () => {
+    const before = appStore.getState();
+    expect(appStore.createActivities([])).toBe(false);
+    expect(appStore.getState()).toBe(before);
+    await settle();
+    expect(device.importedActivities).toBeUndefined();
+  });
+});
+
 describe('the day an activity is archived (TR-115)', () => {
   beforeEach(async () => {
     device.saved = {};

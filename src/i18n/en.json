@@ -468,6 +468,54 @@
     "other": "Something else",
     "skip": "Not now"
   },
+  "templates": {
+    "tabNew": "New",
+    "tabTemplates": "Templates",
+    "pro": "Pro",
+    "proHint": "Opens Settings",
+    "intro": "Each one creates its activities with the frequency already set. You can change them before saving.",
+    "count": "{n} activities",
+    "countOne": "1 activity",
+    "all": "All templates",
+    "reviewHelp": "Leave out the ones you don't want, or open one to change it before saving.",
+    "editNamed": "Edit {name}",
+    "create": "Create {n} activities",
+    "created": "{n} activities created — they're on your grid now",
+    "done": "Done",
+    "fit": "Only {n} of these {total} fit: {limit} activities can be active at a time. Leave some out to continue.",
+    "fitOne": "Only 1 of these {total} fits: {limit} activities can be active at a time. Leave some out to continue.",
+    "fitNone": "None of these fit: {limit} activities can be active at a time. To add them, first archive one you no longer use (its history is kept).",
+    "fitNoneOne": "It doesn't fit: {limit} activities can be active at a time. To add it, first archive one you no longer use (its history is kept).",
+    "items": {
+      "pushPullLegs": {
+        "name": "Push / Pull / Legs",
+        "about": "A cycle with a rest day. It waits until you do each step."
+      },
+      "skincare": {
+        "name": "Skincare",
+        "about": "Retinol every other day and a cleanse every day.",
+        "retinol": "Retinol",
+        "cleanse": "Cleanse"
+      },
+      "treatment": {
+        "name": "Treatment every other day",
+        "about": "Follows the calendar and has an end date."
+      },
+      "morning": {
+        "name": "Morning routine",
+        "about": "Water, a stretch and a few minutes of reading, every day.",
+        "water": "Drink water",
+        "stretch": "Stretch",
+        "read": "Read 10 minutes"
+      },
+      "study": {
+        "name": "Study",
+        "about": "Study a few times a week on the days you pick, and review on fixed days.",
+        "study": "Study",
+        "review": "Review"
+      }
+    }
+  },
   "notFound": {
     "body": "This screen does not exist.",
     "goToday": "Go to Today"
