@@ -4106,6 +4106,18 @@ describe('Today as blocks, when Settings → Appearance says so (TR-98)', () => 
     expect(names).toEqual(['Tea', 'Read', 'Swim']);
     expect(html).toContain(`${t('today.skip', undefined, 'en')}</span></button></div></div><div></div></div>`); // Swim's row ends with the empty half
   });
+  it('gives the empty half the sides of a tile, so a last tile on its own is as wide as the ones above it', () => {
+    // A view sharing a row starts from its line and its padding, and the room left is split evenly: an empty half
+    // with neither left Regar plantas 11 points wider than Leer and Tratamiento above it (iOS 26.5 simulator,
+    // 2026-12-02). No static render shows a width, so this reads the two styles: what each starts from is the same.
+    const source = readFileSync('app/(tabs)/index.tsx', 'utf8');
+    const constant = (name: string) => Number(source.match(new RegExp(`^const ${name} = (\\d+);$`, 'm'))?.[1]);
+    const style = (name: string) => source.match(new RegExp(`^  ${name}: \\{([^}]*)\\},$`, 'm'))?.[1] ?? '';
+    expect([constant('TILE_LINE'), constant('TILE_PAD')]).toEqual([1, 10]); // the canvas's tile
+    expect(style('tile')).toContain('flex: 1, borderWidth: TILE_LINE,');
+    expect(style('tile')).toContain('paddingHorizontal: TILE_PAD,');
+    expect(style('tileSpace')).toBe(' flex: 1, paddingHorizontal: TILE_PAD + TILE_LINE ');
+  });
   it('says the new words in the product voice, in both languages', () => {
     expect([t('today.doneWord', undefined, 'en'), t('today.minShort', undefined, 'en'), t('today.tileMinimum', { name: 'Tea' }, 'en'), t('today.tileSkip', { name: 'Tea' }, 'en')]).toEqual(['done', 'Min', 'Tea: log the minimum', 'Tea: skip today']);
     expect([t('today.doneWord', undefined, 'es'), t('today.minShort', undefined, 'es'), t('today.tileMinimum', { name: 'Té' }, 'es'), t('today.tileSkip', { name: 'Té' }, 'es')]).toEqual(['hechas', 'Mín', 'Té: registrar la mínima', 'Té: omitir hoy']);

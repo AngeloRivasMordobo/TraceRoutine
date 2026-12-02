@@ -39,6 +39,9 @@ const HIGHLIGHT_MS = 2500;
 const DAY_RING = { size: 124, stroke: 8, radius: 54 } as const;
 const TILES_ACROSS = 2;
 const TILE_CHECK = 44;
+/** A tile's line and the padding at its sides, which the empty half of a row keeps too (below). */
+const TILE_LINE = 1;
+const TILE_PAD = 10;
 
 /** What is due as the list draws it: one activity to a row, or in the blocks layout a row of tiles. */
 function inRows(due: Activity[], across: number): Activity[][] {
@@ -538,8 +541,11 @@ const styles = StyleSheet.create({
   ringTotal: { fontFamily: font.medium, fontSize: 15 },
   ringWord: { fontFamily: font.family, fontSize: 10 },
   tileRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
-  tileSpace: { flex: 1 },
-  tile: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, overflow: 'hidden' },
+  // The empty half beside a last tile on its own. A view that shares a row starts from its line and its padding and
+  // the room left is then split evenly, so an empty half with neither left that tile 11 points wider than the tiles
+  // above it (iOS 26.5 simulator, 2026-12-02). It keeps a tile's sides, drawing nothing.
+  tileSpace: { flex: 1, paddingHorizontal: TILE_PAD + TILE_LINE },
+  tile: { flex: 1, borderWidth: TILE_LINE, borderRadius: 12, paddingHorizontal: TILE_PAD, overflow: 'hidden' },
   // The name and its line take the tile's top, its padding included, and grow, so the checks of a row of tiles line up.
   tileHead: { flexGrow: 1, paddingTop: 12, paddingBottom: 9 },
   tileName: { flex: 1, fontFamily: font.medium, fontSize: 12, lineHeight: 15.6 },
