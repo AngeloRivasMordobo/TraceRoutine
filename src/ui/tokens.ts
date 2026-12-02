@@ -8,6 +8,7 @@
  */
 
 import { Platform } from 'react-native';
+import type { CellState } from '../engine';
 
 export const neutral = {
   100: '#f3f5fe',
@@ -35,7 +36,9 @@ export const accentRamp = {
 
 /**
  * One accent per activity — the design canvas's four hues, in its order, all at
- * the accent's own lightness so no row shouts louder than another.
+ * the accent's own lightness so no row shouts louder than another. They are the dark
+ * theme's; each theme carries its own in `Theme.hues`, which screens read through
+ * `activityColor(key, th)`.
  */
 export const activityColors = {
   sky: '#82a7e6',
@@ -49,9 +52,9 @@ export const ACTIVITY_COLOR_KEYS = Object.keys(activityColors) as ActivityColor[
 /** Colors stored before the palette moved to the design's four; kept so old activities still render. */
 const LEGACY_COLORS: Record<string, ActivityColor> = { coral: 'amber', mint: 'teal', rose: 'accent' };
 
-/** The hue for a stored `Activity.color`, resolving legacy names. Falls back to the accent. */
-export function activityColor(key: string): string {
-  return activityColors[(key in activityColors ? key : LEGACY_COLORS[key] ?? 'accent') as ActivityColor];
+/** The hue for a stored `Activity.color` in the theme `th`, resolving legacy names. Falls back to the accent. */
+export function activityColor(key: string, th: Theme): string {
+  return th.hues[(key in activityColors ? key : LEGACY_COLORS[key] ?? 'accent') as ActivityColor];
 }
 
 export interface Theme {
@@ -62,8 +65,13 @@ export interface Theme {
   line: string;
   text: string;
   muted: string;
-  /** One step below `muted`: the canvas's neutral-600 — sub-lines, help text, frequency labels, inactive nav. */
+  /** One step below `muted`: the canvas's neutral-600 — sub-lines, help text, frequency labels. */
   subtle: string;
+  /**
+   * The tertiary words: placeholders, the footer, the hints, the trend's axis, the carets, the editor preview's days
+   * off, and Today's skipped check. The canvas draws them in neutral-700, at 2.7:1 on the dark ground; the dark theme
+   * takes neutral-600, at 4.1:1, a step toward AA (decision of 2026-11-27, TR-147, TR-15).
+   */
   faint: string;
   /** Icon glyph inside an outlined control: the canvas's neutral-400. */
   icon: string;
@@ -79,15 +87,54 @@ export interface Theme {
   accentLine: string;
   /** Accent-coloured text on the ground: a deep ramp step, never the base accent (Nocturne readme). */
   accentText: string;
-  /** The screen kicker above each title: accent-400 on the dark ground, as the canvas draws it. */
+  /** The screen kicker above each title, and the line of Stats' trend: accent-400 on the dark ground, as the canvas draws both. */
   kicker: string;
   /** Text on an accent-toned tag, which sits on `accentTint`. */
   accentTagText: string;
+  /**
+   * The line of an outlined control while it is pressed: Nocturne's pressed step, one past the base accent —
+   * accent-400 on the dark ground, accent-600 on the light one (readme, "Interaction states"). As a line it keeps
+   * 3:1 on the grounds those controls sit on (TR-150). See `stateLine`.
+   */
   pressed: string;
+  /**
+   * The tint the Pro card (Android only) fades down from, at 55 %: accent-900 on the dark ground, as the canvas
+   * draws it. On the light ground accent-900 turned the card's top dark under dark ink (3.9:1, TR-133), so the light
+   * theme fades from accent-100 and the card keeps the theme's inks.
+   */
+  proTint: string;
   /** Nocturne ships no danger ramp; these come from the design canvas. */
   danger: string;
-  /** The recessed ground the tab bar sits on. */
+  /**
+   * The four activity hues on this ground: the canvas's on the dark one (`activityColors`). On the light ground those
+   * read at 1.9 to 2.8:1, so the light theme takes deeper versions of the same hues, at 4.5:1 or more on the ground
+   * and on a card, with the light text on them at 4.5:1 too (TR-147).
+   */
+  hues: Record<ActivityColor, string>;
+  /** The fill of a meter on its track (Today's bar, Stats' ring, Month's legend, the trend's area): accent-500 in the dark theme, as the canvas draws them. */
+  meter: string;
+  /** Month's overall bar, a gradient from left to right: the canvas's accent-600 to accent-400 in the dark theme. */
+  meterGradient: readonly [string, string];
+  /** The check of a minimum day, over a circle half filled with the hue: the canvas's neutral-200 in the dark theme. */
+  onHalf: string;
+  /**
+   * The outline of a missed day in Month (TR-123, TR-49): neutral-600, at 3:1 or more on the ground in both themes
+   * (4.1:1 on the dark one, 3.5:1 on the light one). The canvas draws no missed day; the app drew it in the theme's
+   * line, at 1.8:1 and 1.6:1, too near an off day's hairline to tell the two apart without colour (`cellLook`).
+   */
+  missedLine: string;
+  /** The recessed ground the tab bar sits on: the ground shaded with black, as the canvas mixes its bar. */
   chrome: string;
+  /**
+   * The label and icon of a tab that is not shown. The canvas's neutral-600 read at 4.2:1 on the dark bar, under the
+   * 4.5:1 a label needs; the dark theme takes neutral-500, at 6.3:1, as the Google Play 1.0.0 build drew them (decision
+   * of 2026-11-27, TR-134).
+   */
+  navInactive: string;
+  /** The label and icon of the tab shown, and the "+" glyph: the canvas's accent-300 on the dark bar. */
+  navActive: string;
+  /** The ring of the middle elevation step (the toast, a lifted chip): Nocturne's neutral-700 on the dark ground. */
+  lineMid: string;
   /** The ring of the highest elevation step. */
   lineStrong: string;
   section: string;
@@ -103,7 +150,8 @@ export const dark: Theme = {
   text: '#e9e9ed',
   muted: neutral[500],
   subtle: neutral[600],
-  faint: neutral[700],
+  // One step up from the canvas's neutral-700, which read at 2.7:1 (TR-147); subtle keeps the canvas's neutral-600.
+  faint: neutral[600],
   icon: neutral[400],
   textSoft: neutral[300],
   accent: '#9184d9',
@@ -115,8 +163,18 @@ export const dark: Theme = {
   kicker: accentRamp[400],
   accentTagText: accentRamp[100],
   pressed: accentRamp[400],
+  proTint: accentRamp[900],
   danger: '#d98a8a',
+  hues: activityColors,
+  meter: accentRamp[500],
+  meterGradient: [accentRamp[600], accentRamp[400]],
+  onHalf: neutral[200],
+  missedLine: neutral[600],
   chrome: mix('#161826', '#000000', 0.12),
+  // The canvas's neutral-600 read at 4.2:1 on the bar (TR-134).
+  navInactive: neutral[500],
+  navActive: accentRamp[300],
+  lineMid: neutral[700],
   lineStrong: neutral[500],
   section: '#262a60',
   sectionGlow: '#353b80',
@@ -129,12 +187,14 @@ export const light: Theme = {
   surface2: neutral[300],
   line: neutral[400],
   text: neutral[900],
-  muted: neutral[700],
-  subtle: neutral[600],
-  faint: neutral[500],
-  icon: neutral[600],
+  // The design only draws the dark theme. On this ground its greys and its accent read under AA (TR-147), so each ink
+  // takes a deeper step: every one is 4.5:1 or more on the ground and on a card. Faint words are the subtle ones here.
+  muted: neutral[800],
+  subtle: neutral[700],
+  faint: neutral[700],
+  icon: neutral[700],
   textSoft: neutral[800],
-  accent: accentRamp[600],
+  accent: accentRamp[700],
   onAccent: neutral[100],
   accentTint: accentRamp[200],
   onAccentTint: accentRamp[800],
@@ -144,9 +204,22 @@ export const light: Theme = {
   // (accent-100…400) all but vanish, so text takes the deep steps instead.
   kicker: accentRamp[700],
   accentTagText: accentRamp[800],
-  pressed: accentRamp[700],
-  danger: '#b3555a',
-  chrome: neutral[300],
+  pressed: accentRamp[600],
+  proTint: accentRamp[100],
+  danger: '#963b42',
+  hues: { sky: '#3c5d96', amber: '#795623', teal: '#116d5d', accent: accentRamp[700] },
+  // On the neutral-300 track accent-500 read at 2:1; a meter needs 3:1.
+  meter: accentRamp[700],
+  meterGradient: [accentRamp[700], accentRamp[800]],
+  // Neutral-200 vanished on the top half, which is the light ground.
+  onHalf: neutral[900],
+  missedLine: neutral[600],
+  // The bar is the ground shaded a little, as the dark bar is; on neutral-300 the inactive tabs fell under AA
+  // (TR-134). The tabs take deeper steps than the dark theme's: neutral-700 and accent-800.
+  chrome: mix(neutral[200], '#000000', 0.03),
+  navInactive: neutral[700],
+  navActive: accentRamp[800],
+  lineMid: neutral[500],
   lineStrong: neutral[500],
   section: accentRamp[100],
   sectionGlow: accentRamp[200],
@@ -208,7 +281,7 @@ const ambient = {
 } as const;
 
 export function elevation(level: 'sm' | 'md' | 'lg', th: Theme) {
-  const ring = { sm: th.line, md: th.faint, lg: th.lineStrong }[level];
+  const ring = { sm: th.line, md: th.lineMid, lg: th.lineStrong }[level];
   return { borderWidth: 1, borderColor: ring, ...(ambient[level] ?? {}) };
 }
 
@@ -216,26 +289,175 @@ export function elevation(level: 'sm' | 'md' | 'lg', th: Theme) {
 export const TOUCH = 44;
 
 /**
+ * How far the system's text size may scale words drawn in a box of fixed size (TR-75): not at all in a cell or in
+ * Month's day strip, whose columns are 9.5 points wide; up to the 130 % TR-75 asks for in the editor preview's day
+ * boxes, which hold it on a 320-point-wide phone. Everywhere else text scales freely.
+ */
+export const TEXT_SCALE = { cell: 1, preview: 1.3 } as const;
+
+/*
+ * Month's days (TR-49), the canvas's cell style A ("relleno suave", its `cellFor`): done is a solid fill of the
+ * activity's hue, the minimum the bottom half filled over a soft tint, skipped the canvas's grey, a day due with no log
+ * the hue at 14 % (8 % when the frequency is flexible), a day off the schedule a faint hairline; `Cell` rings today.
+ * In grey, a skipped day and a day to do were one fill (1.0:1 apart), and a missed day and an off day one outline
+ * (1.3:1 apart, the off day the stronger in the light theme). Each state now differs from every other state its row
+ * can show by a shape, or by a contrast that can be seen (TR-123, TR-75):
+ * - a skipped day keeps its grey and carries a dash across its middle, half its width, in the faint grey Today draws a
+ *   skipped check in, at 3:1 or more on that grey;
+ * - a missed day's outline is `missedLine`, at 3:1 or more on the ground;
+ * - an off day's hairline is the theme's line at 55 %: the canvas's neutral-800 on the dark ground, and neutral-400 on
+ *   the light one, where neutral-800 at 55 % read stronger than a missed day.
+ */
+
+/** The canvas's strengths: the tint of a day to do and of the minimum's top half, of an available day, of an off day's line. */
+const CELL_TINT = { soft: 0.14, flex: 0.08, off: 0.55 } as const;
+
+/** What a day draws: its fill and its 1-point line ('transparent' for none), the minimum's half, the skipped day's dash, a letter's ink. */
+export interface CellLook {
+  fill: string;
+  line: string;
+  half: boolean;
+  /** The colour of the dash across a skipped day, or null. */
+  dash: string | null;
+  ink: string;
+}
+
+/** The look of a day in `state`, for an activity of the hue `hue`, in the theme `th`. */
+export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
+  const look: CellLook = { fill: 'transparent', line: 'transparent', half: false, dash: null, ink: th.muted };
+  switch (state) {
+    case 'done':
+      return { ...look, fill: hue, ink: th.onAccent };
+    case 'min':
+      return { ...look, fill: rgba(hue, CELL_TINT.soft), half: true, ink: th.text };
+    case 'skip':
+      return { ...look, fill: th.surface2, dash: th.faint };
+    case 'pending':
+    case 'future':
+      return { ...look, fill: rgba(hue, CELL_TINT.soft), ink: hue };
+    // A past due day with no log. TR-49 and the glossary both ask for a neutral outline here: present, but never red.
+    // The miss is recorded, not scolded.
+    case 'missed':
+      return { ...look, line: th.missedLine };
+    case 'flex':
+    case 'flex-future':
+      return { ...look, fill: rgba(hue, CELL_TINT.flex), ink: hue };
+    default: // 'none': a day this activity is not scheduled on
+      return { ...look, line: rgba(th.line, CELL_TINT.off) };
+  }
+}
+
+/*
+ * Interaction states, defined once (the Nocturne readme's "Interaction states", TR-150). Every control takes its
+ * hovered, pressed, focused and disabled look from here; `usePressState` (states.ts) says which it is in.
+ * - A filled, outlined or ghost control (a button, a chip, a segment) takes a tint of its ink as its ground:
+ *   Nocturne's `.btn-*:hover` and `:active`. So do the tiles and rows that take a tap (the editor's icons, colours and
+ *   weekdays, a Today row, a Stats row). A chosen one keeps its chosen ground and takes the tint mixed into it, so it
+ *   still reads as chosen while pressed; so does a control on an opaque ground of its own (`stateFill`'s `ground`).
+ * - An outlined control drawn round a glyph (the month arrows, a stepper) changes its line: the canvas's hover
+ *   line (accent-600) when hovered, Nocturne's pressed step (`th.pressed`) when pressed.
+ * - A control that is only words or a bare glyph (a Settings row, a text link, the close of Today's hint) turns them
+ *   the accent text, as the canvas hovers Settings' rows and the tab bar (accent-300).
+ * - Keyboard focus is Nocturne's 2 px accent ring, 2 off the control.
+ * - A text field holding focus, which is a field being typed in, draws its accent border and that ring, whether a tap
+ *   or a keyboard gave it focus (`fieldFocus`; `useFieldFocus` in states.ts says when).
+ * - A disabled control drops to 45 % opacity.
+ * Today's check and a Month cell shrink a little while pressed instead (PRESS_SCALE). Reduce Motion turns the shrink off,
+ * so under it they take a secondary control's pressed tint (`stateFill`): the check's circle, mixed into a done check's
+ * hue, and a layer over a day's fill (TR-75).
+ */
+
+/** Where a control is: pressed, under a mouse or trackpad, or holding keyboard focus. */
+export type InteractionState = { pressed?: boolean; hovered?: boolean; focused?: boolean };
+
+/** Nocturne's disabled controls drop to 45 % opacity. */
+export const DISABLED_OPACITY = 0.45;
+
+/** Nocturne's tints by kind of control: the accent on a primary and a ghost, the text on a secondary. */
+export const STATE_TINT = {
+  primary: { hovered: 0.12, pressed: 0.22 },
+  secondary: { hovered: 0.07, pressed: 0.14 },
+  ghost: { hovered: 0.1, pressed: 0.18 },
+} as const;
+export type StateKind = keyof typeof STATE_TINT;
+
+/**
+ * The ground of a `kind` control hovered or pressed, or undefined at rest. Its ink is the accent (the text on a
+ * secondary) unless the control has its own, as a danger one does. Over an opaque `ground` the tint is mixed in, so
+ * the control stays opaque.
+ */
+export function stateFill(th: Theme, kind: StateKind, state: InteractionState, own: { ink?: string; ground?: string } = {}): string | undefined {
+  const amount = state.pressed ? STATE_TINT[kind].pressed : state.hovered ? STATE_TINT[kind].hovered : 0;
+  if (!amount) return undefined;
+  const ink = own.ink ?? (kind === 'secondary' ? th.text : th.accent);
+  return own.ground ? mix(own.ground, ink, amount) : rgba(ink, amount);
+}
+
+/**
+ * The line of an outlined control drawn round a glyph: the theme's line at rest, accent-600 hovered (`accentLine`,
+ * the canvas's hover line) and `th.pressed` pressed.
+ */
+export const stateLine = (th: Theme, state: InteractionState): string => (state.pressed ? th.pressed : state.hovered ? th.accentLine : th.line);
+
+/** The words of a control that is only words: `rest` at rest, the accent text hovered or pressed. */
+export const stateInk = (th: Theme, rest: string, state: InteractionState): string => (state.pressed || state.hovered ? th.accentText : rest);
+
+/** Keyboard focus: the accent ring, 2 wide and 2 off the control, or 2 inside it where the control clips (a segment). */
+export function focusRing(th: Theme, inset = false) {
+  return { outlineWidth: 2, outlineStyle: 'solid', outlineColor: th.accent, outlineOffset: inset ? -2 : 2 } as const;
+}
+
+/**
+ * A text field holding focus, which is a field being typed in: the canvas's accent border and Nocturne's ring 2 off it.
+ * Unlike a control's ring it shows however the field got focus, a tap included, as `:focus-visible` matches a text
+ * field focused by a click (TR-150).
+ */
+export const fieldFocus = (th: Theme) => ({ borderColor: th.accent, ...focusRing(th) });
+
+/**
+ * Keyboard focus on a Month cell: the ring 2 inside it, since the next day is a point and a half away. On a done day
+ * (`solid`) the hue swallowed the accent (1.0 to 1.6:1), so the ring takes the ink drawn on a solid hue (`onAccent`),
+ * at 5.7:1 or more; on every other day it is the accent, at 4.2:1 or more on what it lies on (TR-150).
+ */
+export function cellFocusRing(th: Theme, solid: boolean) {
+  return { ...focusRing(th, true), outlineColor: solid ? th.onAccent : th.accent };
+}
+
+/** How far Today's check and a Month cell shrink while pressed. */
+export const PRESS_SCALE = { check: 0.92, cell: 0.9 } as const;
+
+/**
+ * The shrink of a pressed control, or nothing: at rest, and under Reduce Motion (TR-75), where Today's check and a Month
+ * cell show the press with `stateFill`'s pressed tint instead.
+ */
+export const pressScale = (scale: number, pressed: boolean, reduceMotion: boolean) => (pressed && !reduceMotion ? { transform: [{ scale }] } : null);
+
+/**
+ * The red, green and blue of a `#rrggbb` colour, or of the `rgb(r, g, b)` that mix() writes. Read as hex, an rgb() was
+ * black: a chosen Stats row, its ground a mix(), turned near-black while pressed (TR-150).
+ */
+function channels(colour: string): [number, number, number] {
+  const rgb = colour.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  const n = parseInt(colour.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
  * An opaque blend of `top` over `bottom`, the equivalent of the design's
  * `color-mix(in srgb, hue N%, transparent)` once it has settled on the ground.
- * Use it where a translucent fill would let what sits behind it show through.
+ * Use it where a translucent fill would let what sits behind it show through. Either colour can be one mix() wrote, so
+ * a pressed control's tint mixes into a ground that is itself a blend (a chosen row's).
  */
 export function mix(bottom: string, top: string, amount: number): string {
-  const parse = (hex: string) => {
-    const n = parseInt(hex.replace('#', ''), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const [br, bg, bb] = parse(bottom);
-  const [tr, tg, tb] = parse(top);
+  const [br, bg, bb] = channels(bottom);
+  const [tr, tg, tb] = channels(top);
   const c = (a: number, b: number) => Math.round(a + (b - a) * amount);
   return `rgb(${c(br, tr)}, ${c(bg, tg)}, ${c(bb, tb)})`;
 }
 
 /** rgba() helper for tints of an activity color, e.g. `rgba(activityColors.amber, 0.14)`. */
-export function rgba(hex: string, alpha: number): string {
-  const n = parseInt(hex.replace('#', ''), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
+export function rgba(colour: string, alpha: number): string {
+  const [r, g, b] = channels(colour);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

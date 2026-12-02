@@ -132,6 +132,12 @@ export function formatRelativeDay(key: DateKey, today: DateKey, lang: Lang = cur
   return formatShortDate(key, lang);
 }
 
+/** A logged value as the language writes it: at most one decimal, "2,5" in Spanish and "2.5" in English (TR-44). */
+export function formatNumber(n: number, lang: Lang = current): string {
+  const s = String(Math.round(n * 10) / 10);
+  return lang === 'es' ? s.replace('.', ',') : s;
+}
+
 /** Localized default cycle steps for the Push/Pull/Legs preset. */
 export function localizedCycleSteps(lang: Lang = current): CycleStep[] {
   return [

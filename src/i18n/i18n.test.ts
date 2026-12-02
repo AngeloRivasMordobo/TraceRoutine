@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyPreset, defaultRule } from '../engine/presets';
-import { detectLang, formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, interpolate, langFromLocales, localizedCycleSteps, missingKeys, resolveLang, t, tCount } from './index';
+import { detectLang, formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, interpolate, langFromLocales, localizedCycleSteps, missingKeys, resolveLang, t, tCount } from './index';
 
 describe('i18n dictionaries', () => {
   it('has no missing keys in either language', () => {
@@ -67,6 +67,13 @@ describe('counts', () => {
     expect(tCount('editor.previewFlex', 1, { month: 'October' }, 'en')).toBe('About once in October, you pick the day.');
     expect(tCount('editor.previewFlex', 6, { month: 'octubre' }, 'es')).toBe('Unas 6 veces en octubre, tú eliges los días.');
   });
+  it("words the import's limit messages in the singular for one activity (TR-161)", () => {
+    expect(tCount('settings.importArchives', 1, { limit: 5 }, 'en')).toBe('1 activity will come in archived: 5 can be active at a time.');
+    expect(tCount('settings.importArchives', 1, { limit: 5 }, 'es')).toBe('1 actividad se importará archivada: puede haber 5 activas a la vez.');
+    expect(tCount('settings.importArchived', 1, { limit: 5 }, 'en')).toBe('1 activity came in archived: 5 can be active at a time. Bring it back in Settings → Archived.');
+    expect(tCount('settings.importArchived', 1, { limit: 5 }, 'es')).toBe('1 actividad se importó archivada: puede haber 5 activas a la vez. Recupérala en Ajustes → Archivadas.');
+    expect(tCount('settings.importArchives', 3, { limit: 5 }, 'es')).toBe('3 actividades se importarán archivadas: puede haber 5 activas a la vez.');
+  });
   it('falls back to the plural text where there is no singular one', () => {
     expect(tCount('today.doneOf', 1, { done: 1, total: 1 }, 'en')).toBe('1 of 1 done');
   });
@@ -104,5 +111,16 @@ describe('freqLabel', () => {
     expect(freqLabel({ type: 'perWeek', times: 1 }, 'es')).toBe('1 vez por semana');
     const es = applyPreset(defaultRule(), 'pushPullLegs', { cycleSteps: localizedCycleSteps('es') });
     expect(freqLabel(es, 'es')).toBe('Ciclo: Empuje › Jalón › Pierna › descanso');
+  });
+});
+
+describe('numbers', () => {
+  it('writes a logged value with at most one decimal, with a decimal comma in Spanish (TR-44)', () => {
+    expect(formatNumber(2.5, 'es')).toBe('2,5');
+    expect(formatNumber(2.5, 'en')).toBe('2.5');
+    expect(formatNumber(23.333, 'en')).toBe('23.3');
+    expect(formatNumber(12, 'es')).toBe('12');
+    expect(formatNumber(0, 'en')).toBe('0');
+    expect(t('today.lastValue', { value: `${formatNumber(12.5, 'es')} km` }, 'es')).toBe('La última vez: 12,5 km');
   });
 });

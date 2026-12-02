@@ -1,23 +1,36 @@
-import { Link, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { track } from '@/src/analytics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, weekday, type Activity, type LogLookup } from '@/src/engine';
+import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
-import { Bar, Button, Card, Eyebrow, Kicker, Title } from '@/src/ui/components';
+import { Bar, Button, Card, Eyebrow, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
+import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
+import { pop, useReduceMotion } from '@/src/ui/motion';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { activityColor, font, mix, neutral, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
+import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, stateInk, track as trackEm } from '@/src/ui/tokens';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
 const CHECK = 40;
+/**
+ * Its touch target (TR-130): Android's 48 dp, over iOS's 44 pt. The Pressable is 48 square with a -4 margin,
+ * so it still takes the circle's 40 in the row and the circle does not move. The extra 4 per side sits in
+ * the row's padding and the gap, short of the name's own Pressable.
+ */
+const CHECK_TARGET = 48;
 /** How much a skipped row fades. */
 const SKIPPED = 0.55;
+/** What a tap on the check does, as a screen reader says it in each state (TR-40). */
+const CHECK_LABEL = { done: 'today.undo', min: 'today.minToDone', skip: 'today.undoSkip', none: 'today.markDone' } as const;
+/** How long a row a tapped reminder points out stays ringed (TR-152). */
+const HIGHLIGHT_MS = 2500;
 
 /**
  * Today (TR-39 … TR-47), laid out as the design canvas's "Lista" default: a large
@@ -32,12 +45,32 @@ export default function TodayScreen() {
   const hintDismissed = useAppStore((s) => s.hintDismissed);
   useAppStore((s) => s.lang);
   const L = useLogLookup();
+  // Keyboard focus draws Nocturne's ring on every control here, as tokens.ts defines it (TR-150).
+  const hintUi = usePressState();
 
   const due = useMemo(
     () => dueToday(activities, today, L),
     [activities, today, L],
   );
+  // A reminder tapped on its body opens Today with `focus` (TR-152): its row scrolls into view and is ringed in its
+  // colour for 2.5 s, then the param goes, so the next tap points it out again. Not due today: no row, no ring.
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  // This screen's own route: the router's setParams would change whichever tab is in front by then.
+  const navigation = useNavigation<{ setParams: (params: { focus?: string }) => void }>();
+  const listRef = useRef<FlatList<Activity>>(null);
+  const reduceMotion = useReduceMotion();
+  const focusIndex = focus ? due.findIndex((a) => a.id === focus) : -1;
+  useEffect(() => {
+    if (!focus) return;
+    const timer = setTimeout(() => navigation.setParams({ focus: undefined }), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [focus, navigation]);
+  useEffect(() => {
+    if (focusIndex >= 0) listRef.current?.scrollToIndex({ index: focusIndex, viewPosition: 0.3, animated: !reduceMotion });
+  }, [focus, focusIndex, reduceMotion]);
   const doneCount = due.filter((a) => isHit(L(a.id, today))).length;
+  /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
+  const hasActive = activities.some((a) => !a.archived);
   const upcoming = useMemo(
     () =>
       activities
@@ -55,8 +88,11 @@ export default function TodayScreen() {
           decimal pad, and nothing was saved until a second tap. "handled" lets the sheet's buttons answer
           the first tap; a tap on nothing in particular still closes the keyboard. */}
       <FlatList
+        ref={listRef}
         data={due}
         keyExtractor={(a) => a.id}
+        // The rows are not measured until drawn: far down a long list, jump near the row and let the list settle.
+        onScrollToIndexFailed={({ index, averageItemLength }) => listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: !reduceMotion })}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         ListHeaderComponent={
@@ -76,44 +112,67 @@ export default function TodayScreen() {
                   <Bar pct={due.length ? (doneCount / due.length) * 100 : 0} height={4} solid />
                 </View>
               </>
-            ) : (
+            ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
-                <Eyebrow>{activities.length ? t('today.freeDay') : t('app.name')}</Eyebrow>
-                <Text style={[styles.freeTitle, { color: th.text }]}>{activities.length ? t('today.freeDayBody') : t('today.emptyTitle')}</Text>
+                <Eyebrow>{t('today.freeDay')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.freeDayBody')}</Text>
                 {upcoming[0] && <Text style={{ color: th.muted }}>{t('today.nextIs', { name: upcoming[0].a.name, when: formatRelativeDay(upcoming[0].d, today) })}</Text>}
               </Card>
+            ) : (
+              // No activity yet, or only archived ones: a message on the ground, not a card. Framed, the one line
+              // read as a button that did nothing (TR-154). Creating an activity is the + in the tab bar.
+              <View style={styles.empty}>
+                <Eyebrow>{t('app.name')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.emptyTitle')}</Text>
+              </View>
             )}
           </View>
         }
-        renderItem={({ item }) => <ActivityRow a={item} today={today} />}
+        renderItem={({ item }) => <ActivityRow a={item} today={today} highlighted={item.id === focus} />}
         ListFooterComponent={
           <>
             {due.length > 0 && !hintDismissed && (
               <View style={styles.hint}>
                 <UIIcon name="info" color={th.faint} size={13} />
                 <Text style={[styles.hintText, { color: th.faint }]}>{t('today.hint')}</Text>
-                <Pressable onPress={appStore.dismissHint} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('today.hintClose')}>
-                  <UIIcon name="close" color={th.faint} size={13} />
+                {/* A 13-point glyph: its taps reach 16 around it, over 44, inside the hint's margins (TR-75). Pressed or
+                    hovered it turns the accent text, as a control that is only a glyph or words does (TR-150). */}
+                <Pressable onPress={appStore.dismissHint} hitSlop={16} accessibilityRole="button" accessibilityLabel={t('today.hintClose')} {...hintUi.handlers} style={hintUi.focused && focusRing(th)}>
+                  <UIIcon name="close" color={stateInk(th, th.faint, hintUi)} size={13} />
                 </Pressable>
               </View>
             )}
             <View style={{ marginTop: space[8] }}>
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
-            {upcoming.map(({ a, d }) => (
-              // asChild renders a Slot, which rejects an array style on its child.
-              <Link key={a.id} href={{ pathname: '/editor', params: { id: a.id } }} asChild>
-                <Pressable style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line }])} accessibilityRole="button">
-                  <ActivityIcon name={a.icon} color={activityColor(a.color)} size={16} />
-                  <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
-                  <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>
-                </Pressable>
-              </Link>
-            ))}
+            {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
             </View>
           </>
         }
       />
+      <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/**
+ * A row of "Coming up": a tap opens the activity's editor. Pressed or hovered it takes a secondary control's tint,
+ * which the canvas leaves out; keyboard focus rings it inside, as a row it is (TR-150).
+ */
+function UpcomingRow({ a, d, today }: { a: Activity; d: string; today: string }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    // asChild renders a Slot, which rejects an array style on its child.
+    <Link href={{ pathname: '/editor', params: { id: a.id } }} asChild>
+      <Pressable
+        style={StyleSheet.flatten([styles.upRow, { borderBottomColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th, true)])}
+        accessibilityRole="button"
+        {...ui.handlers}>
+        <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
+        <Text style={[styles.upName, { color: th.text }]}>{a.name}</Text>
+        <Text style={[styles.upWhen, { color: th.muted }]}>{formatRelativeDay(d, today)}</Text>
+      </Pressable>
+    </Link>
   );
 }
 
@@ -131,38 +190,80 @@ function subtitle(a: Activity, today: string, L: LogLookup, logged: boolean): st
   return bits.join(' · ');
 }
 
-function ActivityRow({ a, today }: { a: Activity; today: string }) {
+/**
+ * A skipped row says when the next one is due, never "streak lost" (TR-128, TR-42): "the next one is
+ * Thursday 27". "Times a week" has no set day while its week has room, so the user picks it. Null with
+ * nothing ahead (the activity ends today).
+ */
+function skippedNext(a: Activity, today: string, L: LogLookup): string | null {
+  const next = nextDue(a, today, L);
+  if (next && a.freq.type === 'perWeek' && startOfWeek(next) === startOfWeek(today)) return t('today.skippedNextFlex');
+  return next ? t('today.skippedNext', { when: formatRelativeDay(next, today) }) : null;
+}
+
+/** A skipped row's line: when the next one is due, then how to undo ("the next one is Thursday 27 · tap the circle to undo"). */
+function skippedSubtitle(next: string | null): string {
+  return [next, t('today.skippedUndo')].filter(Boolean).join(' · ');
+}
+
+/**
+ * What a screen reader reads on a row (TR-75): the name and the line under it, each " · " a pause. The state's chip is
+ * left to the check, read just before the row, whose label says it ("Walk: minimum, tap to mark as done"): read on the
+ * row too, the state came twice. So is a skipped row's "tap the circle to undo": the check already says how to undo
+ * ("Walk: skipped, tap to undo"), and it asked a screen-reader user to tap a circle, so the row reads only when the next
+ * one is due (`spoken`). Its label used to be "More options for Walk", which left the line unread.
+ */
+function rowLabel(name: string, spoken: string): string {
+  return [name, ...spoken.split(' · ')].filter(Boolean).join(', ');
+}
+
+function ActivityRow({ a, today, highlighted }: { a: Activity; today: string; highlighted: boolean }) {
   const th = useTheme();
   const router = useRouter();
   const L = useLogLookup();
   const log = useLog(a.id, today);
   const st = log?.state ?? null;
-  const color = activityColor(a.color);
+  const color = activityColor(a.color, th);
   const [sheet, setSheet] = useState<SheetMode>(null);
   const [tx] = useState(() => new Animated.Value(0));
+  const [checkScale] = useState(() => new Animated.Value(1));
+  const reduceMotion = useReduceMotion();
+  // Keyboard focus rings the check and the name inside, since the row clips (TR-150).
+  const checkUi = usePressState();
+  const menuUi = usePressState();
   const hit = st === 'done' || st === 'min';
 
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-        onPanResponderMove: (_, g) => tx.setValue(Math.max(-110, Math.min(0, g.dx))),
-        onPanResponderRelease: (_, g) => {
-          Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start();
-          if (g.dx < -70) setSheet('skip');
-        },
-        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
-      }),
-    [tx, setSheet],
-  );
+  const pan = useMemo(() => {
+    // The row springs back once let go; under Reduce Motion it is put back at once (TR-75).
+    const back = () => (reduceMotion ? tx.setValue(0) : Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start());
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderMove: (_, g) => tx.setValue(Math.max(-110, Math.min(0, g.dx))),
+      onPanResponderRelease: (_, g) => {
+        back();
+        if (g.dx < -70) setSheet('skip');
+      },
+      onPanResponderTerminate: back,
+    });
+  }, [tx, setSheet, reduceMotion]);
 
+  /**
+   * Done or the minimum, from the check, the menu or the value sheet: the canvas's pop and a light tap
+   * (TR-40). Called by the handlers that log, not from an effect, so a Month edit of today stays quiet.
+   * Under Reduce Motion there is only the tap.
+   */
+  const celebrate = () => {
+    haptic.done();
+    if (!reduceMotion) pop(checkScale);
+  };
   const tap = () => {
     if (st === 'done' || st === 'skip') return appStore.setLog(a.id, today, null);
     if (a.record !== 'check' && st !== 'min') return setSheet('value');
     appStore.setLog(a.id, today, 'done', { value: log?.value ?? null });
+    celebrate();
     track('complete', { type: a.freq.type });
   };
-  const minimum = () => { appStore.setLog(a.id, today, 'min', { value: log?.value ?? null }); track('minimum', { type: a.freq.type }); };
+  const minimum = () => { appStore.setLog(a.id, today, 'min', { value: log?.value ?? null }); celebrate(); track('minimum', { type: a.freq.type }); };
 
   // The four check states the canvas draws: filled, bottom half, dashed, outlined.
   const check =
@@ -170,39 +271,58 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
     : st === 'min' ? { backgroundColor: 'transparent', borderColor: color }
     : st === 'skip' ? { backgroundColor: 'transparent', borderColor: th.faint, borderStyle: 'dashed' as const }
     : { backgroundColor: 'transparent', borderColor: color };
+  // A pressed check shrinks (pressScale), which Reduce Motion turns off: under it a press showed nothing. Under Reduce
+  // Motion its circle takes a secondary control's pressed tint instead, mixed into the hue of a done check; without
+  // Reduce Motion nothing changes (TR-150, TR-75).
+  const pressedTint = reduceMotion ? stateFill(th, 'secondary', { pressed: checkUi.pressed }, st === 'done' ? { ground: color } : {}) : undefined;
   const tag = st ? t(`states.${st}`) : '';
+  const next = st === 'skip' ? skippedNext(a, today, L) : null;
+  const line = st === 'skip' ? skippedSubtitle(next) : subtitle(a, today, L, !!st);
+  // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
+  // through; now its ground is the faded colour, still opaque, and only its contents fade. The row a tapped reminder
+  // points out (TR-152) takes the canvas's chosen look in its own colour: the whole colour on the border, 12 % of it on
+  // the ground.
+  const ground = highlighted ? mix(th.bg, color, 0.12) : hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg;
 
   return (
     <View style={[styles.rowWrap, { backgroundColor: th.surface2 }]}>
-      <Text style={[styles.skipHint, { color: th.muted }]}>{t('today.skip').toUpperCase()}</Text>
+      {/* The swipe's label, drawn under the row and seen only as it slides. A screen reader skips it: it names a gesture
+          a screen-reader user does not make, who skips with the check's Skip action or the row's menu (TR-75). */}
+      <Text style={[styles.skipHint, { color: th.muted }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{t('today.skip').toUpperCase()}</Text>
       <Animated.View style={{ transform: [{ translateX: tx }] }} {...pan.panHandlers}>
         <View
           style={[
             styles.row,
-            // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole,
-            // which let "SKIP" show through; now its ground is the faded colour, still opaque, and only
-            // its contents fade.
-            { borderColor: hit ? rgba(color, 0.4) : th.surface2, backgroundColor: hit ? mix(th.bg, color, 0.06) : st === 'skip' ? mix(th.surface2, th.bg, SKIPPED) : th.bg },
+            // Pressed or hovered, the name and the line (the row's menu) tint the whole row, a secondary control's tint
+            // mixed into its ground, so it stays opaque and keeps its look: done, skipped or pointed out (TR-150).
+            { borderColor: highlighted ? color : hit ? rgba(color, 0.4) : th.surface2, backgroundColor: stateFill(th, 'secondary', menuUi, { ground }) ?? ground },
           ]}>
           <Pressable
             testID={`check-${a.id}`}
             accessibilityRole="button"
-            accessibilityLabel={st ? t('today.undo', { name: a.name }) : t('today.markDone', { name: a.name })}
+            accessibilityLabel={t(CHECK_LABEL[st ?? 'none'], { name: a.name })}
             accessibilityActions={[{ name: 'minimum', label: t('today.didMinimum') }, { name: 'skip', label: t('today.skip') }]}
             onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'minimum' ? minimum() : setSheet('skip'))}
             onPress={tap}
             onLongPress={minimum}
             delayLongPress={450}
-            style={({ pressed }) => [styles.check, check, st === 'skip' && styles.skipped, pressed && { transform: [{ scale: 0.92 }] }]}>
-            {/* The minimum fills the bottom half of the circle. */}
-            {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
-            {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : neutral[200]} size={19} />}
+            {...checkUi.handlers}
+            style={({ pressed }) => [styles.checkHit, st === 'skip' && styles.skipped, pressScale(PRESS_SCALE.check, pressed, reduceMotion), checkUi.focused && [styles.checkRing, focusRing(th, true)]]}>
+            {/* The circle itself, so it can pop without moving the touch target. */}
+            <Animated.View style={[styles.check, check, !!pressedTint && { backgroundColor: pressedTint }, { transform: [{ scale: checkScale }] }]}>
+              {/* The minimum fills the bottom half of the circle. */}
+              {st === 'min' && <View style={[styles.checkHalf, { backgroundColor: color }]} />}
+              {hit && <UIIcon name="check" color={st === 'done' ? th.onAccent : th.onHalf} size={19} />}
+            </Animated.View>
           </Pressable>
           <Pressable
+            testID={`row-${a.id}`}
             onPress={() => setSheet('menu')}
             accessibilityRole="button"
-            accessibilityLabel={t('today.menu', { name: a.name })}
-            style={[{ flex: 1 }, st === 'skip' && styles.skipped]}>
+            accessibilityLabel={rowLabel(a.name, st === 'skip' ? next ?? '' : line)}
+            accessibilityHint={t('today.menuHint')}
+            {...menuUi.handlers}
+            style={[{ flex: 1 }, st === 'skip' && styles.skipped, menuUi.focused && focusRing(th, true)]}>
             <View style={styles.nameRow}>
               <ActivityIcon name={a.icon} color={color} size={15} />
               <Text style={[styles.name, { color: st === 'skip' ? th.subtle : th.text }]} numberOfLines={1}>{a.name}</Text>
@@ -212,16 +332,18 @@ function ActivityRow({ a, today }: { a: Activity; today: string }) {
                 </View>
               )}
             </View>
-            <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={2}>
-              {st === 'skip' ? t('today.skippedUndo') : subtitle(a, today, L, !!st)}
+            {/* A skipped row's line ends with how to undo, so it wraps as far as the text size needs: at 130 % on a
+                360-point phone it takes three lines, and a cap of two cut "undo" off (TR-128, TR-75). */}
+            <Text style={[styles.sub, { color: th.subtle }]} numberOfLines={st === 'skip' ? undefined : 2}>
+              {line}
             </Text>
           </Pressable>
         </View>
       </Animated.View>
-      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} />}
+      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} />}
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={a.name}>
-        <Button label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
-        <Button label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
+        <Button testID="row-menu-minimum" label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
+        <Button testID="row-menu-skip" label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
         <Button label={t('today.edit')} variant="ghost" onPress={() => { setSheet(null); router.push({ pathname: '/editor', params: { id: a.id } }); }} />
       </Sheet>
     </View>
@@ -236,11 +358,15 @@ const styles = StyleSheet.create({
   barWrap: { marginTop: space[5], marginBottom: space[6] },
   hint: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: space[6] },
   hintText: { flex: 1, fontFamily: font.family, fontSize: font.size.xs, lineHeight: 17 },
+  empty: { marginTop: space[8] },
   freeTitle: { fontFamily: font.medium, fontSize: font.size.xl, marginVertical: space[3] },
   rowWrap: { borderRadius: 12, marginBottom: space[3], overflow: 'hidden', justifyContent: 'center' },
   skipHint: { position: 'absolute', right: space[6], fontFamily: font.medium, fontSize: font.size.xs, letterSpacing: trackEm('label', font.size.xs) },
   row: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12 },
   skipped: { opacity: SKIPPED },
+  checkHit: { width: CHECK_TARGET, height: CHECK_TARGET, margin: -(CHECK_TARGET - CHECK) / 2, alignItems: 'center', justifyContent: 'center' },
+  /** The focus ring round the 48-point target, 2 points out from the 40-point circle. */
+  checkRing: { borderRadius: CHECK_TARGET / 2 },
   check: { width: CHECK, height: CHECK, borderRadius: CHECK / 2, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   checkHalf: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

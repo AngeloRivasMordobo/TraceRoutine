@@ -1,6 +1,6 @@
 {
   "name": "traceroutine",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "version": "1.0.0",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
@@ -12,6 +12,7 @@
     "expo-device": "^57.0.1",
     "expo-document-picker": "^57.0.1",
     "expo-font": "~57.0.1",
+    "expo-haptics": "~57.0.3",
     "expo-linking": "~57.0.8",
     "expo-localization": "^57.0.1",
     "expo-notifications": "^57.0.15",
@@ -21,6 +22,7 @@
     "expo-sqlite": "^57.0.2",
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.2",
+    "expo-task-manager": "~57.0.23",
     "expo-web-browser": "~57.0.2",
     "phosphor-react-native": "^3.0.6",
     "posthog-react-native": "^4.66.0",
@@ -50,6 +52,16 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
+  },
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-task-manager",
+          "unimodules-app-loader"
+        ]
+      }
+    }
   },
   "private": true,
   "license": "UNLICENSED",

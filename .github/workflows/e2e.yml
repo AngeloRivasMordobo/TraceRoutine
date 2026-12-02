@@ -1,0 +1,139 @@
+name: E2E
+
+# The Maestro flows of .maestro/ (TR-76) on a QA build made here, on GitHub's runner: no EAS build and no EAS credit
+# (TR-19). On every pull request Android runs the three critical flows (create, mark done, edit the past); every night
+# and from Actions › E2E › Run workflow, Android and iOS run all ten. A failure keeps Maestro's report, its
+# screenshots and logs and a video of the screen as the job's artifacts (scripts/e2e.sh). Lint, typecheck and the
+# unit tests stay in ci.yml.
+on:
+  pull_request:
+  schedule:
+    - cron: '17 3 * * *' # every night at 03:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: 1
+  # A QA build (src/qa.ts): the one that takes the flows' link, traceroutine://qa/seed. Expo writes it into the bundle
+  # as the app is built; the build never leaves the runner, and only a failure's output is kept.
+  EXPO_PUBLIC_QA_BUILD: '1'
+  # Starting Maestro's driver on a CI emulator or simulator takes longer than on a laptop.
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
+  # Maestro's installer takes its latest release; set MAESTRO_VERSION here (e.g. '2.0.3') to pin one.
+
+jobs:
+  android:
+    name: Android · ${{ github.event_name == 'pull_request' && 'critical flows' || 'all flows' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Make the Android project
+        run: npx expo prebuild --platform android --no-install
+      - uses: actions/setup-java@v4.7.1
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build the release APK, signed with the debug key, for the emulator's x86_64
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Install Maestro with its installer
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the flows on an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2.34.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/e2e.sh android ${{ github.event_name == 'pull_request' && 'critical' || 'all' }}
+      - name: Keep what the failure left
+        if: failure()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: e2e-android
+          path: e2e-output/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ios:
+    name: iOS · all flows
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4.7.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - name: Make the iOS project
+        run: npx expo prebuild --platform ios --no-install
+      - name: Install the pods
+        working-directory: ios
+        run: pod install
+      - name: Boot an iPhone simulator of the newest iOS
+        id: simulator
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available --json | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)") | [(.major | tonumber), (.minor | tonumber)])
+            | last | .value | map(select(.name | startswith("iPhone"))) | first | .udid')
+          if [ -z "$udid" ] || [ "$udid" = null ]; then xcrun simctl list devices available; exit 1; fi
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build the release app for that simulator and install it
+        run: |
+          workspace=$(ls -d ios/*.xcworkspace | head -n 1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination "id=${{ steps.simulator.outputs.udid }}" -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+          xcrun simctl install "${{ steps.simulator.outputs.udid }}" "build/ios/Build/Products/Release-iphonesimulator/$scheme.app"
+      - name: Install Maestro with its installer
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Run the flows on the simulator
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: bash scripts/e2e.sh ios all
+      - name: Keep what the failure left
+        if: failure()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: e2e-ios
+          path: e2e-output/
+          if-no-files-found: ignore
+          retention-days: 14

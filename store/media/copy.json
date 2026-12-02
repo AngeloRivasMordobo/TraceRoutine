@@ -1,0 +1,46 @@
+{
+  "screens": [
+    {
+      "id": "01-today",
+      "raw": "01-today",
+      "from": "listing",
+      "caption": { "en": "Only what's due today", "es": "Solo lo que te toca hoy" }
+    },
+    {
+      "id": "02-frequency",
+      "raw": "02-frequency",
+      "from": "ticket",
+      "caption": { "en": "Not everything is daily", "es": "No todo es diario" }
+    },
+    {
+      "id": "03-minimum",
+      "raw": "04-minimum",
+      "from": "ticket",
+      "caption": { "en": "Bad days count too", "es": "Los días malos también cuentan" }
+    },
+    {
+      "id": "04-month",
+      "raw": "05-month",
+      "from": "ticket",
+      "caption": { "en": "Your month at a glance", "es": "Tu mes de un vistazo" }
+    },
+    {
+      "id": "05-stats",
+      "raw": "06-stats",
+      "from": "listing",
+      "caption": { "en": "Consistency, not streaks", "es": "Constancia, no rachas" }
+    }
+  ],
+  "video": {
+    "seconds": 20,
+    "firstDayAt": 2,
+    "secondsPerDay": 0.7,
+    "dissolve": 0.3,
+    "fade": 0.4,
+    "subtitles": [
+      { "from": 0.5, "to": 6.4, "en": "Not everything is daily", "es": "No todo es diario" },
+      { "from": 6.9, "to": 13.3, "en": "Bad days count too", "es": "Los días malos también cuentan" },
+      { "from": 13.8, "to": 20, "en": "Your month at a glance", "es": "Tu mes de un vistazo" }
+    ]
+  }
+}

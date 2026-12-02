@@ -1,0 +1,29 @@
+# How every flow starts (TR-76): the app as just installed, with notifications allowed so that saving an activity
+# with a reminder asks nothing, then the QA link, which replaces its data with a fixed start and pins "today" to the
+# link's date (src/navigation/qaSeed.ts). Only a QA build takes the link: see ../README.md.
+#   LINK   the QA link, traceroutine://qa/seed?today=YYYY-MM-DD&lang=es|en[&data=empty|first-launch]
+#   READY  a text the start shows once the link is taken: Today's date, or the onboarding's tagline
+appId: app.traceroutine
+---
+# The link has to wait until the app's code runs: one that comes while the app is still starting reaches nobody on
+# Android, which hands it to the activity before there is anything to take it (the first run on CI opened it 0.4 s
+# after the launch and every flow stopped here). The app as just installed opens on the onboarding.
+# A launch that does not get there is made again, twice at most: on CI's emulator Android sometimes kills the new
+# process as it clears away the last flow's task ("start not valid, killing", 2 flows of 10 on 2026-12-02) and draws
+# the app only a minute later.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          permissions:
+            notifications: allow
+      - extendedWaitUntil:
+          visible:
+            id: onboarding-next
+          timeout: 45000
+- runFlow:
+    file: seed.yaml
+    env:
+      LINK: ${LINK}
+      READY: ${READY}

@@ -1,19 +1,25 @@
-import { Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import 'react-native-reanimated';
 import { initPostHog } from '@/src/analytics/posthog';
-import { initSentry, wrapRoot } from '@/src/analytics/sentry';
+import { initSentry, startSentry, wrapRoot } from '@/src/analytics/sentry';
 import { watchStoreForAnalytics } from '@/src/analytics/watch';
+import { editorScreenId } from '@/src/navigation/links';
+import { applyQaSeeds } from '@/src/navigation/qaSeed';
+import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
-import { appStore, bootstrapStore, useAppStore } from '@/src/store/appStore';
+import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
+import { watchMidnight } from '@/src/store/midnight';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
 
 export { ErrorBoundary } from 'expo-router';
 
+// No DSN yet: nothing leaves the phone before the store has read the usage-stats switch (TR-163).
 initSentry();
 
 function RootLayout() {
@@ -21,7 +27,8 @@ function RootLayout() {
   const ready = useAppStore((s) => s.ready);
   // Nocturne is set in Inter at 400 and 500 — the readme forbids heavier headings.
   // React Native picks a face by family name, so each weight registers under the
-  // name src/ui/tokens.ts asks for.
+  // name src/ui/tokens.ts asks for. Each weight comes from its own entry point: the
+  // package root would ship all 18 font files (TR-78, src/release/bundleSize.test.ts).
   const [fontsLoaded] = useFonts({
     Inter: Inter_400Regular,
     'Inter-Medium': Inter_500Medium,
@@ -30,18 +37,33 @@ function RootLayout() {
   useEffect(() => {
     let stopWatching: (() => void) | undefined;
     let stopAnalytics: (() => void) | undefined;
-    void bootstrapStore(__DEV__, Platform.OS).then(async () => {
-      initPostHog(); // no-op without EXPO_PUBLIC_POSTHOG_KEY; the store already applied the opt-out
+    let stopSeeds: (() => void) | undefined;
+    // Shared with a reminder's background task, which may have loaded the store first (TR-151).
+    void ensureStore(__DEV__, Platform.OS).then(async () => {
+      // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
+      // build none comes (app/+native-intent.tsx).
+      stopSeeds = applyQaSeeds(appStore.seedForQa);
+      // The store has applied the usage-stats switch: each starts only if analytics may run, the build has its key
+      // and the switch is on.
+      startSentry();
+      initPostHog();
       stopAnalytics = watchStoreForAnalytics();
-      await configureNotifications();
-      await rescheduleReminders();
-      stopWatching = watchStoreForReminders();
+      try {
+        await configureNotifications();
+        await rescheduleReminders();
+      } finally {
+        // Even when this first plan fails, every later change plans the reminders again.
+        stopWatching = watchStoreForReminders();
+      }
     });
-    // Foreground: re-evaluate "today" (midnight, travel) and reschedule reminders in local time.
+    // "Today" follows the clock: just after midnight with the app on screen, and at each return to the foreground
+    // (midnight, travel) (TR-160). A new day is a store change, which plans the reminders again.
+    const stopMidnight = watchMidnight(AppState);
+    // Foreground: reschedule reminders in local time.
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') { appStore.refreshToday(); void rescheduleReminders(); }
+      if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopWatching?.(); stopAnalytics?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
@@ -52,9 +74,27 @@ function RootLayout() {
   );
 }
 
+/**
+ * A reminder tapped on its body opens Today, pointing its activity out (TR-152). The request waits in
+ * src/reminders/openRequest.ts until the navigator is up; it is taken then, and Today opens only if the tabs are on
+ * top. With the editor or the first activity open it is dropped, so a draft is never lost.
+ */
+function useTodayFromReminders(onboarded: boolean) {
+  const request = useSyncExternalStore(subscribeOpenRequest, peekOpenRequest, peekOpenRequest);
+  const ready = !!useRootNavigationState()?.key;
+  const [top] = useSegments();
+  const router = useRouter();
+  useEffect(() => {
+    if (!request || !ready || !top) return;
+    takeOpenRequest();
+    if (onboarded && top === '(tabs)') router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
+  }, [request, ready, onboarded, top, router]);
+}
+
 function RootStack() {
   const onboarded = useAppStore((s) => s.onboarded);
   const th = useTheme();
+  useTodayFromReminders(onboarded);
   return (
     <>
       <StatusBar style={th.name === 'dark' ? 'light' : 'dark'} />
@@ -65,7 +105,8 @@ function RootStack() {
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="first-activity" />
-          <Stack.Screen name="editor" options={{ presentation: 'modal' }} />
+          {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
+          <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
         </Stack.Protected>
       </Stack>
     </>

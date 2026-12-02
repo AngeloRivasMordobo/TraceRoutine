@@ -1,0 +1,30 @@
+# TR-76 · flow 4: the minimum, from the sample in Spanish. A long press on a circle logs it, and so does "Hice la
+# mínima" in a row's menu; it counts as done, Month draws it as a minimum, and a tap on it makes it done.
+appId: app.traceroutine
+name: The minimum
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- assertVisible: 0 de 3 hechas
+- longPressOn:
+    id: check-read
+- assertVisible: 'Leer: mínima, toca para marcar como hecha'
+- assertVisible: 1 de 3 hechas
+- tapOn:
+    id: row-treatment
+- tapOn:
+    id: row-menu-minimum
+- assertVisible: 'Tratamiento: mínima, toca para marcar como hecha'
+- assertVisible: 2 de 3 hechas
+- tapOn:
+    id: tab-month
+- assertVisible: 'Tratamiento, 26 ago: mínima'
+- tapOn:
+    id: tab-today
+- tapOn:
+    id: check-read
+- assertVisible: 'Leer: hecha, toca para deshacer'
+- assertVisible: 2 de 3 hechas

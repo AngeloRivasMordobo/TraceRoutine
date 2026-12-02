@@ -2,13 +2,15 @@
   "app": {
     "name": "TraceRoutine",
     "tagline": "Tu rutina, a tu ritmo.",
-    "promise": "Cualquier actividad. Tu frecuencia real. Sin culpa."
+    "promise": "Cualquier actividad. Tu frecuencia real. Sin culpa.",
+    "close": "Cerrar"
   },
   "tabs": {
     "today": "Hoy",
     "month": "Mes",
     "stats": "Estadísticas",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "named": "{name}, pestaña, {n} de {count}"
   },
   "states": {
     "done": "hecha",
@@ -38,9 +40,11 @@
     "emptyTitle": "Toca + para crear tu primera actividad",
     "markDone": "{name}: marcar como hecha",
     "undo": "{name}: hecha, toca para deshacer",
+    "minToDone": "{name}: mínima, toca para marcar como hecha",
+    "undoSkip": "{name}: omitida, toca para deshacer",
     "didMinimum": "Hice la mínima",
     "skip": "Omitir",
-    "menu": "Más opciones de {name}",
+    "menuHint": "Más opciones",
     "edit": "Editar",
     "skipTitle": "Omitir {name} hoy",
     "skipHelp": "No cuenta como hecha. El motivo es opcional.",
@@ -48,14 +52,18 @@
     "reasonSick": "Enfermo",
     "reasonTravel": "Viaje",
     "reasonOther": "Otro",
+    "reasonOtherPlaceholder": "En pocas palabras (opcional)",
     "confirmSkip": "Omitir",
     "valueTitle": "¿Cuánto?",
     "valueHelp": "Opcional. Lo importante es la marca.",
     "minutesUnit": "min",
     "noValue": "Sin valor",
+    "lastValue": "La última vez: {value}",
     "confirm": "Listo",
     "hintClose": "Cerrar pista",
-    "skippedUndo": "toca el círculo para deshacer"
+    "skippedUndo": "toca el círculo para deshacer",
+    "skippedNext": "el siguiente es {when}",
+    "skippedNextFlex": "el siguiente, cuando tú elijas esta semana"
   },
   "freq": {
     "daily": "Todos los días",
@@ -158,11 +166,13 @@
     "stepPlaceholder": "Nombre del paso",
     "addStepConfirm": "Agregar",
     "removeStep": "Quitar {label}",
+    "moveStepEarlier": "Mover antes",
+    "moveStepLater": "Mover después",
+    "stepsHelp": "Toca un paso para quitarlo. Mantén presionado y arrastra para cambiar el orden.",
     "errDate": "Fecha inválida (AAAA‑MM‑DD).",
     "errTime": "Hora inválida (HH:MM).",
     "errUnit": "Escribe la unidad.",
     "anchorHelpNew": "En una actividad nueva ambas opciones se ven igual: la diferencia aparece el primer día que falles.",
-    "saveDisabled": "Ponle un nombre para guardar",
     "moreIcons": "Más íconos",
     "unsaved": "Tienes cambios sin guardar",
     "discard": "Descartar",
@@ -170,20 +180,34 @@
     "chooseIcon": "Ícono {name}",
     "chooseColor": "Color {name}",
     "previewNoteFlex": "tú eliges qué días",
-    "previewNoteRelative": "se recalcula al fallar"
+    "previewNoteRelative": "se recalcula al fallar",
+    "minimalSuggestRun": "Caminar 10 min",
+    "minimalSuggestRead": "1 página",
+    "minimalSuggestMeditate": "3 respiraciones",
+    "minimalSuggestion": "Usar «{text}» como mínima",
+    "offSchedule": "Con estos cambios, {n} días que registraste ya no tocan. Siguen en tu historial.",
+    "offScheduleOne": "Con estos cambios, 1 día que registraste ya no toca. Sigue en tu historial."
   },
   "month": {
     "overall": "Constancia global",
     "overallHelp": "sobre los días que tocaban",
+    "openStats": "Abre Estadísticas",
+    "viewStats": "Ver estadísticas",
     "legend": "Leyenda",
     "tapHelp": "Toca una celda pasada para corregir el pasado, sin drama: hecha → mínima → omitida → vacía.",
     "editCell": "{name} · {date}",
     "empty": "Vacía",
     "value": "Valor",
     "reason": "Motivo",
+    "note": "Nota (opcional)",
+    "notePlaceholder": "Unas palabras sobre este día",
     "prev": "Mes anterior",
     "next": "Mes siguiente",
     "cellLabel": "{name}, {date}: {state}",
+    "tipDue": "Toca el {date}",
+    "tipDueStep": "Toca el {date} · {step}",
+    "tipAvailable": "Disponible el {date}",
+    "tipOff": "El {date} no toca",
     "kicker": "Cuadrícula"
   },
   "stats": {
@@ -212,7 +236,9 @@
     "times": "{n} veces",
     "timesOne": "1 vez",
     "sessions": "{n} sesiones",
-    "sessionsOne": "1 sesión"
+    "sessionsOne": "1 sesión",
+    "average": "promedio {value}",
+    "averageLabel": "promedio {value}"
   },
   "settings": {
     "title": "Ajustes",
@@ -245,7 +271,13 @@
     "importMerge": "Combinar",
     "importDone": "Respaldo importado",
     "importError": "Ese archivo no es un respaldo de TraceRoutine.",
+    "importFailed": "No se pudo importar ese respaldo. Tus datos siguen como estaban.",
     "importNewer": "Ese respaldo es de una versión más nueva de la app.",
+    "importArchives": "{n} actividades se importarán archivadas: puede haber {limit} activas a la vez.",
+    "importArchivesOne": "1 actividad se importará archivada: puede haber {limit} activas a la vez.",
+    "importArchivesEach": "Actividades que se importarán archivadas: {merge} si eliges Combinar, {replace} si eliges Reemplazar todo. Puede haber {limit} activas a la vez.",
+    "importArchived": "{n} actividades se importaron archivadas: puede haber {limit} activas a la vez. Recupéralas en Ajustes → Archivadas.",
+    "importArchivedOne": "1 actividad se importó archivada: puede haber {limit} activas a la vez. Recupérala en Ajustes → Archivadas.",
     "archivedTitle": "Archivadas",
     "archivedEmpty": "Nada archivado",
     "unarchive": "Desarchivar",
@@ -361,7 +393,9 @@
     "monthYear": "{month} {year}",
     "shortDate": "{day} {monthShort}",
     "weekdayDay": "{weekday} {day}",
-    "dayMonth": "{day} de {month}"
+    "dayMonth": "{day} de {month}",
+    "pickerOk": "Aceptar",
+    "pickerCancel": "Cancelar"
   },
   "icons": {
     "barbell": "pesa",
@@ -398,11 +432,14 @@
   "reminders": {
     "dueToday": "Hoy toca {name}",
     "dueTodayStep": "Hoy toca {name} · {step}",
+    "dueTodayOf": "Hoy toca {name} · {n} de {total}",
+    "dueTodayStepOf": "Hoy toca {name} · {step} · {n} de {total}",
+    "dayOf": "{n} de {total}",
     "summaryTitle": "Hoy tocan {n}",
-    "summaryTitleOne": "Hoy toca 1",
     "summaryBody": "{names}",
     "actionDone": "Hecha",
     "actionMin": "Mínima",
+    "logged": "{name}: {state}",
     "channel": "Recordatorios",
     "prePromptTitle": "Un aviso, solo los días que toca",
     "prePromptBody": "Te avisamos una vez por actividad y solo los días que toca. Sin insistir.",
@@ -422,7 +459,17 @@
     "treatment": "Tratamiento cada 2 días",
     "read": "Leer 3 veces por semana",
     "practice": "Practicar lunes, miércoles y viernes",
+    "names": {
+      "train": "Entrenar",
+      "treatment": "Tratamiento",
+      "read": "Leer",
+      "practice": "Practicar"
+    },
     "other": "Otra cosa",
     "skip": "Ahora no"
+  },
+  "notFound": {
+    "body": "Esta pantalla no existe.",
+    "goToday": "Ir a Hoy"
   }
 }

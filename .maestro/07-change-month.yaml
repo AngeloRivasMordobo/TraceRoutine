@@ -1,0 +1,26 @@
+# TR-76 · flow 7: change month in Month, from the sample in Spanish on 26 August: July, which has nothing due yet,
+# then back to August and on to September, where Tratamiento ends on the 7th.
+appId: app.traceroutine
+name: Change month
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: tab-month
+- assertVisible: agosto 2026
+- tapOn:
+    id: month-prev
+- assertVisible: julio 2026
+- assertVisible: 'Constancia global: Sin datos todavía'
+- assertVisible: 'Tratamiento, 15 jul: no toca'
+- tapOn:
+    id: month-next
+- assertVisible: agosto 2026
+- tapOn:
+    id: month-next
+- assertVisible: septiembre 2026
+- assertVisible: 'Tratamiento, 7 sep: toca'
+- assertVisible: 'Tratamiento, 9 sep: no toca'

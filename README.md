@@ -47,20 +47,20 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 
 ## Wave 3 status
 
-- [x] TR-55 … TR-57 Stats: month consistency overall and per activity (tap to focus one), best month, best/worst weekday over due days only (14-day threshold), 12-week trend with a text summary
-- [x] TR-58 … TR-62 Reminders: pure planner (one notification per due day, morning summary folding, today skipped when logged, projection for relative rules, past times dropped) + native service (permission pre-prompt, Android channel, Done/Minimum actions that log without opening the app, idempotent rescheduling on every store change and on foreground). Pending: BOOT_COMPLETED / background task, device verification
+- [x] TR-55 … TR-57 Stats: month consistency overall and per activity (tap to focus one; an archived activity keeps its row in the months it was active but counts in no total, so the month's number is Month's; a row logged in minutes or an amount adds the month's average, TR-44), best month, best/worst weekday over due days only (14 scheduled days, and a weekday due 3 times), 12-week trend with a text summary; no number before a week of logs, counted in calendar days from the first log (TR-115, TR-117)
+- [x] TR-58 … TR-62 Reminders: pure planner (one notification per due day, morning summary folding, today skipped when logged, projection for relative rules, past times dropped) + native service (permission pre-prompt, Android channel, Done/Minimum actions that log without opening the app, also with it closed: an Android background task through expo-task-manager, and on iOS the tap that launched the app (TR-151), idempotent rescheduling on every store change and on foreground). Pending: BOOT_COMPLETED, device verification
 - [x] TR-63 … TR-69 Settings: language, theme (dark/light/auto), reminder permission state, morning summary and time, export CSV (UTF-8 BOM), JSON backup and import (replace/merge with preview), archived list with unarchive, delete all with double confirmation (typed DELETE), free limit of 5 with counter and guard in the editor, Pro section with interest capture, analytics opt-out, feedback email, version
 - [x] TR-70, TR-71 Onboarding in two steps illustrated with real cells, language switch, skip; guided first activity with 4 profile suggestions that prefill the editor (lands on Month)
-- [x] TR-73 empty states; TR-74 `docs/glossary.md`; TR-76 three Maestro flows as a starting point
+- [x] TR-73 empty states; TR-74 `docs/glossary.md`; TR-76 ten Maestro flows of the critical paths, each from a QA seed link, run on CI on a QA build (`.maestro/`, `.github/workflows/e2e.yml`)
 - [x] TR-77 analytics and crash reporting: PostHog sink (named events only, whitelisted properties, anonymous user properties) and Sentry (crashes only, no PII, no tracing), both behind the same opt-out; configured through `.env` (see `.env.example`), source maps through `metro.config.js` + `app.config.js`. Without keys the app sends nothing.
 - [ ] TR-75 accessibility audit on device; TR-78 performance measurements; native date/time pickers
 
 ## Wave 2 status
 
 - [x] TR-31 … TR-38 Activity editor: fields, minimum, presets, 5 frequency types, calendar vs. since-last-time cards with live examples, month preview from the engine, dates with duration shortcuts, reminder, inline validation, edit/archive/delete
-- [x] TR-39 … TR-47 Today: pending-first order, tap = done, long-press = minimum, swipe left = skip with reason, value sheet for minutes/amounts, gesture hint, contextual subtitles, Free day + Coming up, accessible menu and actions
+- [x] TR-39 … TR-47 Today: tap = done, long-press = minimum, swipe left = skip with reason, value sheet for minutes/amounts, gesture hint, contextual subtitles, Free day + Coming up, accessible menu and actions
 - [x] TR-48 … TR-54 Month grid: days down / activities across, sticky header with icon + % + name, 9 cell states (style A), today row, month navigation, edit the past by tapping, long-press full edit, cycle letters (P/U/L) and projection, overall consistency, header opens the editor
-- [x] TR-72 Logo (direction "Trace"): app icon, Android adaptive + monochrome, splash, favicon, SVG sources in `/brand`
+- [x] TR-72 Logo (direction "Trace"): app icon, Android adaptive + monochrome, splash, favicon and Google Play's 512 icon, exported from `brand/trace-icon.svg` by `node scripts/export-icons.mjs`
 - [x] Persistence: SQLite on device (memory on web), write-through store, dev-only sample seed
 - [ ] Device review on iOS and Android; native date/time pickers (text inputs for now); Inter font loading
 
@@ -73,4 +73,7 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 - [x] TR-18 ES/EN dictionaries, hot switch, own date formatting
 - [x] TR-19 CI workflow (lint, typecheck, tests) + EAS preview job (needs `EXPO_TOKEN`)
 - [x] TR-20 … TR-30 Frequency engine with a 49-case suite (56 with i18n)
-- [ ] TR-83 … TR-86, TR-90: team decisions, landing, interviews, name check — human tasks
+- [x] TR-90 design decisions recorded as built, and TR-85's interviews closed as superseded (`docs/backlog.md`)
+- [x] TR-83 roles, a Kanban board without sprints, sizes and the definition of done (`docs/how-we-work.md`)
+- [x] TR-84 product page at the root of the GitHub Pages site (`docs/index.html`), without a waitlist or analytics
+- [ ] TR-86: name check — a human task

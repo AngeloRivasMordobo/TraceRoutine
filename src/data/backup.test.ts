@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity, Log } from '../engine/types';
+import { sampleActivities, sampleLogs } from '../store/sample';
+import { newDraft } from '../ui/editor/editorModel';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from './backup';
 
 const a: Activity = { id: 'read', name: 'Leer, "novela"', icon: 'book', color: 'accent', record: 'amount', unit: 'páginas', start: '2026-08-01', end: null, freq: { type: 'perWeek', times: 3 } };
@@ -25,8 +27,62 @@ describe('backup formats', () => {
     expect(parseBackup('{"hello":1}')).toEqual({ ok: false, error: 'not_a_backup' });
     expect(parseBackup(JSON.stringify({ version: 99, activities: [], logs: [] }))).toEqual({ ok: false, error: 'newer_version' });
   });
+  it('keeps the day an activity was archived, so a restored history still ends there (TR-115)', () => {
+    const parsed = parseBackup(toBackup([{ ...a, archived: true, archivedOn: '2026-08-20' }], logs, {}));
+    expect(parsed.ok && parsed.backup.activities[0]).toMatchObject({ archived: true, archivedOn: '2026-08-20' });
+  });
   it('drops logs that point to unknown activities or have bad dates', () => {
     const p = parseBackup(JSON.stringify({ version: 1, activities: [a], logs: [...logs, { activityId: 'ghost', date: '2026-08-01', state: 'done' }, { activityId: 'read', date: 'nope', state: 'done' }] }));
     expect(p.ok && p.backup.logs.length).toBe(2);
+  });
+});
+
+describe('what a backup may hold (TR-66)', () => {
+  // An activity as SQLite reads it back: every field there, the empty ones null.
+  const gym: Activity = {
+    id: 'gym', name: 'Gym', icon: 'barbell', color: 'coral', record: 'minutes', unit: null, minimal: '10 min', start: '2026-08-01', end: '2026-12-31',
+    reminder: '06:30', archived: true, archivedOn: '2026-10-02', freq: { type: 'cycle', anchor: 'relative', steps: [{ label: 'Push', rest: false }, { label: 'Rest', rest: true }] },
+  };
+  const file = (activities: unknown[], logs: unknown[] = []) => JSON.stringify({ version: 1, exportedAt: '', activities, logs, settings: {} });
+
+  it('takes every backup the app writes: the sample activities, one new from the editor, one as SQLite reads it back', () => {
+    const today = '2026-11-21';
+    for (const lang of ['en', 'es'] as const) {
+      const activities = sampleActivities(today, lang);
+      const logs = sampleLogs(activities, today);
+      const parsed = parseBackup(toBackup(activities, logs, {}));
+      expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length], lang).toEqual([activities.length, logs.length]);
+    }
+    const parsed = parseBackup(toBackup([{ ...newDraft('walk', today), name: 'Walk' }, gym], [{ activityId: 'gym', date: '2026-08-02', state: 'done', value: 30, note: 'easy', reason: null }], {}));
+    expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length]).toEqual([2, 1]);
+  });
+  it("takes build 1.0.0's: no archive day", () => {
+    const { archivedOn: _archivedOn, ...old } = gym;
+    expect(parseBackup(file([old])).ok).toBe(true);
+  });
+  it('takes a reminder time a hand-edited file carries ("7:30 pm"), which readTime reads', () => {
+    expect(parseBackup(file([{ ...gym, reminder: '7:30 pm' }])).ok).toBe(true);
+  });
+  it('takes no file with an activity the app could not keep, rather than leave that one and its history out', () => {
+    const broken: Record<string, unknown>[] = [
+      { icon: undefined }, { color: 3 }, { record: 'steps' }, { start: 'soon' }, { start: '2026-02-30' }, { end: 'tomorrow' },
+      { archivedOn: 5 }, { archived: 'yes' }, { unit: 7 }, { minimal: {} }, { reminder: 830 }, { freq: undefined }, { freq: 'daily' },
+      { freq: { type: 'monthly' } }, { freq: { type: 'everyN', n: '2' } }, { freq: { type: 'perWeek', times: null, anchor: 'weekly' } },
+      { freq: { type: 'weekdays', days: ['mon'] } }, { freq: { type: 'cycle', steps: [{ label: 3 }] } }, { freq: { type: 'cycle', steps: [{ label: 'Push', rest: 'no' }] } },
+    ];
+    for (const change of broken) expect(parseBackup(file([gym, { ...gym, id: 'other', ...change }])), JSON.stringify(change)).toEqual({ ok: false, error: 'not_a_backup' });
+    for (const thing of [null, 'gym', ['gym']]) expect(parseBackup(file([thing])), JSON.stringify(thing)).toEqual({ ok: false, error: 'not_a_backup' });
+  });
+  it('leaves out a log whose value, note or reason is not of its type, as it leaves out one on no real day', () => {
+    const p = parseBackup(file([gym], [
+      { activityId: 'gym', date: '2026-08-02', state: 'done', value: 30, note: 'easy', reason: null },
+      { activityId: 'gym', date: '2026-08-03', state: 'done', value: '30' },
+      { activityId: 'gym', date: '2026-08-04', state: 'skip', reason: 4 },
+      { activityId: 'gym', date: '2026-08-05', state: 'min', note: ['x'] },
+      { activityId: 'gym', date: '2026-08-06', state: 'maybe' },
+      { activityId: 'gym', date: '2026-02-30', state: 'done' },
+      'gym',
+    ]));
+    expect(p.ok && p.backup.logs.map((l) => l.date)).toEqual(['2026-08-02']);
   });
 });

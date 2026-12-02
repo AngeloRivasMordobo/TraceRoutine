@@ -1,0 +1,201 @@
+# TR-80 · the stills of the store video: Month filling up day by day. Written by `node scripts/store-media.mjs flow`
+# from the month the video fills (`videoMonth` there); change that script, not this file. The app is pinned to
+# Tuesday 20 October 2026. Month is opened once on the finished month, then the month is imported again with its
+# logs left out and each day's cells are tapped in turn: one tap marks a day done, a second one the minimum, a third
+# one skipped. A screenshot is kept after each day. (Why the finished month first: store/media/README.md, "Defects
+# of the build".)
+#   APP_LANG  en or es
+#   READY     Today's date in that language: "October 20" / "20 de octubre"
+#   IMPORT, REPLACE, DONE  see common/import.yaml
+# Run it through the script, which passes these and copies the screenshots: node scripts/store-media.mjs stills
+appId: app.traceroutine
+name: Month fills up day by day
+---
+- runFlow:
+    file: ../../../.maestro/common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-10-20&lang=${APP_LANG}&data=empty
+      READY: ${READY}
+- runFlow:
+    file: common/import.yaml
+    env:
+      FILE: traceroutine-month-${APP_LANG}.json
+      IMPORT: ${IMPORT}
+      REPLACE: ${REPLACE}
+      DONE: ${DONE}
+- tapOn:
+    id: tab-month
+- extendedWaitUntil:
+    visible:
+      id: cell-meditate-2026-10-01
+    timeout: 15000
+- runFlow:
+    file: common/import.yaml
+    env:
+      FILE: traceroutine-month-start-${APP_LANG}.json
+      IMPORT: ${IMPORT}
+      REPLACE: ${REPLACE}
+      DONE: ${DONE}
+- tapOn:
+    id: tab-month
+- extendedWaitUntil:
+    visible:
+      id: cell-meditate-2026-10-01
+    timeout: 15000
+- takeScreenshot: day-00
+# 2026-10-01
+- tapOn:
+    id: cell-meditate-2026-10-01
+- takeScreenshot: day-01
+# 2026-10-02
+- tapOn:
+    id: cell-gym-2026-10-02
+- tapOn:
+    id: cell-plants-2026-10-02
+- tapOn:
+    id: cell-meditate-2026-10-02
+- takeScreenshot: day-02
+# 2026-10-03
+- tapOn:
+    id: cell-gym-2026-10-03
+- tapOn:
+    id: cell-read-2026-10-03
+- tapOn:
+    id: cell-read-2026-10-03
+- tapOn:
+    id: cell-meditate-2026-10-03
+- takeScreenshot: day-03
+# 2026-10-04
+- tapOn:
+    id: cell-gym-2026-10-04
+- takeScreenshot: day-04
+# 2026-10-05
+- tapOn:
+    id: cell-read-2026-10-05
+- tapOn:
+    id: cell-guitar-2026-10-05
+- tapOn:
+    id: cell-meditate-2026-10-05
+- takeScreenshot: day-05
+# 2026-10-06
+- tapOn:
+    id: cell-gym-2026-10-06
+- tapOn:
+    id: cell-meditate-2026-10-06
+- takeScreenshot: day-06
+# 2026-10-07
+- tapOn:
+    id: cell-gym-2026-10-07
+- tapOn:
+    id: cell-read-2026-10-07
+- tapOn:
+    id: cell-guitar-2026-10-07
+- tapOn:
+    id: cell-guitar-2026-10-07
+- tapOn:
+    id: cell-plants-2026-10-07
+- tapOn:
+    id: cell-meditate-2026-10-07
+- takeScreenshot: day-07
+# 2026-10-08
+- tapOn:
+    id: cell-gym-2026-10-08
+- tapOn:
+    id: cell-meditate-2026-10-08
+- tapOn:
+    id: cell-meditate-2026-10-08
+- takeScreenshot: day-08
+# 2026-10-09
+- tapOn:
+    id: cell-guitar-2026-10-09
+- tapOn:
+    id: cell-meditate-2026-10-09
+- takeScreenshot: day-09
+# 2026-10-10
+- tapOn:
+    id: cell-gym-2026-10-10
+- tapOn:
+    id: cell-meditate-2026-10-10
+- takeScreenshot: day-10
+# 2026-10-11
+- tapOn:
+    id: cell-gym-2026-10-11
+- takeScreenshot: day-11
+# 2026-10-12
+- tapOn:
+    id: cell-gym-2026-10-12
+- tapOn:
+    id: cell-read-2026-10-12
+- tapOn:
+    id: cell-guitar-2026-10-12
+- tapOn:
+    id: cell-guitar-2026-10-12
+- tapOn:
+    id: cell-guitar-2026-10-12
+- tapOn:
+    id: cell-meditate-2026-10-12
+- takeScreenshot: day-12
+# 2026-10-13
+- tapOn:
+    id: cell-plants-2026-10-13
+- tapOn:
+    id: cell-meditate-2026-10-13
+- takeScreenshot: day-13
+# 2026-10-14
+- tapOn:
+    id: cell-gym-2026-10-14
+- tapOn:
+    id: cell-read-2026-10-14
+- tapOn:
+    id: cell-guitar-2026-10-14
+- tapOn:
+    id: cell-meditate-2026-10-14
+- takeScreenshot: day-14
+# 2026-10-15
+- tapOn:
+    id: cell-gym-2026-10-15
+- tapOn:
+    id: cell-meditate-2026-10-15
+- takeScreenshot: day-15
+# 2026-10-16
+- tapOn:
+    id: cell-gym-2026-10-16
+- tapOn:
+    id: cell-gym-2026-10-16
+- tapOn:
+    id: cell-meditate-2026-10-16
+- takeScreenshot: day-16
+# 2026-10-17
+- tapOn:
+    id: cell-read-2026-10-17
+- tapOn:
+    id: cell-meditate-2026-10-17
+- tapOn:
+    id: cell-meditate-2026-10-17
+- takeScreenshot: day-17
+# 2026-10-18
+- tapOn:
+    id: cell-gym-2026-10-18
+- tapOn:
+    id: cell-plants-2026-10-18
+- tapOn:
+    id: cell-meditate-2026-10-18
+- takeScreenshot: day-18
+# 2026-10-19
+- tapOn:
+    id: cell-gym-2026-10-19
+- tapOn:
+    id: cell-read-2026-10-19
+- tapOn:
+    id: cell-guitar-2026-10-19
+- tapOn:
+    id: cell-meditate-2026-10-19
+- takeScreenshot: day-19
+# 2026-10-20
+- tapOn:
+    id: cell-gym-2026-10-20
+- tapOn:
+    id: cell-gym-2026-10-20
+- tapOn:
+    id: cell-meditate-2026-10-20
+- takeScreenshot: day-20

@@ -1,19 +1,18 @@
+import { Link, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
-import { parseKey, type DateKey } from '@/src/engine';
-import { formatMonthYear, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
-import { bestMonth, monthStats, weekdayPattern, weeklyTrend } from '@/src/stats/statsModel';
+import { parseKey, type Activity, type DateKey } from '@/src/engine';
+import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
+import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
-import { Card, Kicker, Ring, Tag, Title } from '@/src/ui/components';
-import { ActivityIcon, UIIcon } from '@/src/ui/icons';
-import { shiftMonth } from '@/src/ui/month/gridModel';
+import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
+import { ActivityIcon } from '@/src/ui/icons';
+import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
+import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
-import { accentRamp, activityColor, font, radius, rgba, space, track as trackEm } from '@/src/ui/tokens';
-
-const TREND_W = 312;
-const TREND_H = 72;
+import { activityColor, focusRing, font, mix, radius, rgba, space, stateFill, track as trackEm } from '@/src/ui/tokens';
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -21,28 +20,45 @@ export default function StatsScreen() {
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
   const lang = useAppStore((s) => s.lang);
+  const logs = useAppStore((s) => s.logs);
   const L = useLogLookup();
-  const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
-  const [selected, setSelected] = useState<string | null>(null);
+  // Month opens Stats on the month it shows (TR-118), or on one activity of it. The tab stays mounted once opened,
+  // so a later request arrives as new params, `at` telling it apart from the one before; the screen takes it up as
+  // it renders, the way React adjusts state to new props.
+  const asked = useLocalSearchParams<{ y?: string; m?: string; activity?: string; at?: string }>();
+  const request = [asked.at, asked.y, asked.m, asked.activity].join('|');
+  const [{ y, m }, setYm] = useState(() => monthParam(asked.y, asked.m) ?? { y: parseKey(today).y, m: parseKey(today).m });
+  const [selected, setSelected] = useState<string | null>(() => asked.activity ?? null);
+  const [takenUp, setTakenUp] = useState(request);
+  if (takenUp !== request) {
+    setTakenUp(request);
+    const month = monthParam(asked.y, asked.m);
+    if (month) setYm(month);
+    setSelected(asked.activity ?? null);
+  }
 
-  const month = useMemo(() => monthStats(activities, y, m, today, L), [activities, y, m, today, L]);
-  const scope = selected ? activities.filter((a) => a.id === selected) : activities.filter((a) => !a.archived);
+  const logList = useMemo(() => Object.values(logs), [logs]);
+  // An archived activity's history ends where it stopped, so the days after it are not misses (TR-115). It keeps its
+  // own row, but no total counts it: the month's number is Month's (TR-53).
+  const counted = useMemo(() => withHistoryEnd(activities, logList), [activities, logList]);
+  const month = useMemo(() => monthStats(counted, y, m, today, L, logList), [counted, y, m, today, L, logList]);
+  // Kept between renders, like the lookup, so the three below are worked out again only when something changed.
+  const scope = useMemo(() => statsScope(counted, selected), [counted, selected]);
   const best = useMemo(() => bestMonth(scope, today, L), [scope, today, L]);
   const pattern = useMemo(() => weekdayPattern(scope, today, L), [scope, today, L]);
   const trend = useMemo(() => weeklyTrend(scope, today, L), [scope, today, L]);
   const days = weekdayNames(lang);
   const months = monthNames(lang);
-  const hasData = month.rows.some((r) => r.consistency.expected > 0) || trend.enough;
+  // No number before a week of logs, as the empty state promises (TR-117): one done day read as 100 %. The week runs
+  // in calendar days from the first log, so an activity done on Monday, Wednesday and Friday waits a week, not three.
+  const early = useMemo(() => tooEarly(activities, logList, today, L), [activities, logList, today, L]);
+  const pct = early ? null : month.overall.pct;
+  const hasData = !early && (month.rows.some((r) => r.consistency.expected > 0) || trend.enough);
+  // Archived activities alone are no activity to log, as on Today and Month.
+  const hasActive = activities.some((a) => !a.archived);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
-    <Pressable
-      onPress={() => setYm(shiftMonth(y, m, delta))}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.step, { borderColor: pressed ? th.accent : th.line }]}>
-      <UIIcon name={icon} color={th.icon} size={13} />
-    </Pressable>
+    <Button variant="icon" icon={icon} size={26} iconSize={13} label={label} onPress={() => setYm(shiftMonth(y, m, delta))} />
   );
 
   return (
@@ -58,46 +74,37 @@ export default function StatsScreen() {
 
         {/* The design's consistency donut, with the month it covers beside it. */}
         <View style={[styles.ringCard, { borderColor: th.line }]}>
-          <Ring pct={month.overall.pct}>
-            <Text style={[styles.ringPct, { color: th.text }]} accessibilityLabel={`${month.overall.pct ?? 0}%`}>
-              {month.overall.pct === null ? '–' : `${month.overall.pct}%`}
+          <Ring pct={pct}>
+            {/* Without a number a screen reader hears "No data yet", not the "0%" it used to. */}
+            <Text style={[styles.ringPct, { color: th.text }]} accessibilityLabel={pct === null ? t('stats.noData') : `${pct}%`}>
+              {pct === null ? '–' : `${pct}%`}
             </Text>
           </Ring>
           <View style={{ flex: 1, gap: space[2] }}>
             <Text style={[styles.monthTitle, { color: th.text }]}>{t('stats.month', { month: months[m - 1] })}</Text>
             <Text style={[styles.help, { color: th.muted }]}>{t('stats.monthHelp')}</Text>
-            {best && <Tag label={t('stats.bestMonthValue', { month: months[best.m - 1] })} tone="accent" />}
+            {best && !early && <Tag label={t('stats.bestMonthValue', { month: months[best.m - 1] })} tone="accent" />}
           </View>
         </View>
 
         {!hasData ? (
-          <Card style={{ marginTop: space[8] }}><Text style={{ color: th.muted }}>{t('stats.tooEarly')}</Text></Card>
+          <Card style={{ marginTop: space[8] }}>
+            {hasActive ? (
+              <Text style={{ color: th.muted }}>{t('stats.tooEarly')}</Text>
+            ) : (
+              // Nothing to count yet: an invitation to create the first activity, as Month has (TR-55).
+              <View style={styles.empty}>
+                <Text style={[styles.emptyText, { color: th.text }]}>{t('today.emptyTitle')}</Text>
+                <Link href="/editor" asChild><Button label={t('editor.newTitle')} /></Link>
+              </View>
+            )}
+          </Card>
         ) : (
           <>
             <View style={styles.bars}>
-              {month.rows.map(({ activity: a, consistency: c, done }) => {
-                const color = activityColor(a.color);
+              {month.rows.map(({ activity: a, consistency: c, done, average }) => {
                 const on = selected === a.id;
-                return (
-                  <Pressable
-                    key={a.id}
-                    onPress={() => setSelected(on ? null : a.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    style={[styles.barRow, on && { backgroundColor: rgba(color, 0.08), borderColor: rgba(color, 0.4) }]}>
-                    <View style={styles.barTop}>
-                      <ActivityIcon name={a.icon} color={color} size={13} />
-                      <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>
-                        {a.name}{a.archived ? ` · ${t('stats.archived')}` : ''}
-                      </Text>
-                      <Text style={[styles.barDetail, { color: th.subtle }]}>{tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done)}</Text>
-                      <Text style={[styles.barPct, { color }]}>{c.pct === null ? '–' : `${c.pct}%`}</Text>
-                    </View>
-                    <View style={[styles.track, { backgroundColor: th.surface2 }]}>
-                      <View style={[styles.fill, { backgroundColor: color, width: `${c.pct ?? 0}%` }]} />
-                    </View>
-                  </Pressable>
-                );
+                return <BarRow key={a.id} activity={a} pct={c.pct} done={done} average={average} on={on} onPress={() => setSelected(on ? null : a.id)} />;
               })}
             </View>
 
@@ -122,7 +129,7 @@ export default function StatsScreen() {
               {trend.enough ? (
                 <>
                   <View accessible accessibilityLabel={trendSummary(trend, lang)}>
-                    <TrendLine points={trend.points.map((p) => p.pct)} />
+                    <TrendLine points={trend.points} />
                   </View>
                   <View style={styles.axis}>
                     <Text style={[styles.axisText, { color: th.faint }]}>{t('stats.trendAgo')}</Text>
@@ -137,23 +144,65 @@ export default function StatsScreen() {
         )}
         <View style={{ height: space[12] }} />
       </ScrollView>
+      <ToastHost />
     </SafeAreaView>
   );
 }
 
-/** The design draws the 12-week trend as a line over a soft area of the same accent. */
-function TrendLine({ points }: { points: (number | null)[] }) {
-  const vals = points.map((p) => p ?? 0);
-  if (vals.length < 2) return null;
-  // Inset so the round cap is never clipped; the band keeps the honest 0-100 domain.
-  const x = (i: number) => 6 + i * (300 / (vals.length - 1));
-  const y = (v: number) => 66 - (Math.max(0, Math.min(100, v)) / 100) * 58;
-  const xy = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  const area = [`6,70`, ...xy, `306,70`].join(' ');
+/**
+ * An activity's row of the month: its name, how many times and its number over a meter in its colour. A Minutes or An
+ * amount activity adds the month's average after how many times ("· avg 12 pages", TR-44), written as the value sheet
+ * writes a value. A tap shows the patterns and the trend of that activity alone. Pressed or hovered it takes a
+ * secondary control's tint, which the canvas leaves out, mixed into the chosen row's own ground; keyboard focus rings it
+ * inside, as the rows touch (TR-150).
+ */
+function BarRow({ activity: a, pct, done, average, on, onPress }: { activity: Activity; pct: number | null; done: number; average: number | null; on: boolean; onPress: () => void }) {
+  const th = useTheme();
+  const color = activityColor(a.color, th);
+  const ui = usePressState();
+  // The chosen row's ground: its hue at 8 % over the screen's ground, opaque so a press can mix its tint into it.
+  const ground = on ? mix(th.bg, color, 0.08) : undefined;
+  const name = `${a.name}${a.archived ? ` · ${t('stats.archived')}` : ''}`;
+  const times = tCount(a.freq.type === 'perWeek' ? 'stats.sessions' : 'stats.times', done);
+  const unit = a.record === 'minutes' ? t('today.minutesUnit') : a.unit;
+  const value = average === null ? null : `${formatNumber(average)}${unit ? ` ${unit}` : ''}`;
   return (
-    <Svg width="100%" height={TREND_H} viewBox={`0 0 ${TREND_W} ${TREND_H}`} preserveAspectRatio="none">
-      <Polyline points={area} fill={rgba(accentRamp[500], 0.12)} stroke="none" />
-      <Polyline points={xy.join(' ')} fill="none" stroke={accentRamp[400]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      // What the row shows, as Month names its rows, with the average in full words ("average 12 pages").
+      accessibilityLabel={[name, times, value && t('stats.averageLabel', { value }), pct === null ? null : `${pct}%`].filter(Boolean).join(', ')}
+      accessibilityState={{ selected: on }}
+      {...ui.handlers}
+      style={[styles.barRow, on && { borderColor: rgba(color, 0.4) }, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground }, ui.focused && focusRing(th, true)]}>
+      <View style={styles.barTop}>
+        <ActivityIcon name={a.icon} color={color} size={13} />
+        <Text style={[styles.barName, { color: th.text }]} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={[styles.barDetail, { color: th.subtle }]}>{value === null ? times : `${times} · ${t('stats.average', { value })}`}</Text>
+        <Text style={[styles.barPct, { color }]}>{pct === null ? '–' : `${pct}%`}</Text>
+      </View>
+      <View style={[styles.track, { backgroundColor: th.surface2 }]}>
+        <View style={[styles.fill, { backgroundColor: color, width: `${pct ?? 0}%` }]} />
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * The design draws the 12-week trend as a line over a soft area of the same accent. The line takes the kicker's colour:
+ * accent-400 on the dark ground, as the canvas draws both, and accent-700 on the light one, where accent-400 read at
+ * 1.7:1 (TR-57). The area is the meter's colour at 12 %: the canvas's accent-500 on the dark ground (TR-147).
+ */
+function TrendLine({ points }: { points: WeekPoint[] }) {
+  const th = useTheme();
+  const shape = trendPolylines(points);
+  if (!shape) return null;
+  return (
+    <Svg width="100%" height={TREND_BOX.height} viewBox={`0 0 ${TREND_BOX.width} ${TREND_BOX.height}`} preserveAspectRatio="none">
+      <Polyline points={shape.area} fill={rgba(th.meter, 0.12)} stroke="none" />
+      <Polyline points={shape.line} fill="none" stroke={th.kicker} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
     </Svg>
   );
 }
@@ -171,13 +220,15 @@ const styles = StyleSheet.create({
   monthNav: { flexDirection: 'row', alignItems: 'center', gap: space[3], marginTop: space[4] },
   monthNavLabel: { fontFamily: font.family, fontSize: font.size.meta },
   monthTitle: { fontFamily: font.medium, fontSize: font.size.sm },
-  step: { width: 26, height: 26, borderRadius: radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   help: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
+  empty: { alignItems: 'center', gap: space[5] },
+  emptyText: { fontFamily: font.medium, fontSize: font.size.md, textAlign: 'center' },
   bars: { marginTop: space[6], gap: 0 },
   barRow: { borderWidth: 1, borderColor: 'transparent', borderRadius: radius.md, padding: space[2] },
   barTop: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: space[1] },
-  barName: { flex: 1, fontFamily: font.medium, fontSize: font.size.label },
-  barDetail: { fontFamily: font.family, fontSize: font.size.meta },
+  // The name keeps 35 % of the row: a longer detail (an average, a larger text size) wraps rather than hide it.
+  barName: { flex: 1, minWidth: '35%', fontFamily: font.medium, fontSize: font.size.label },
+  barDetail: { flexShrink: 1, textAlign: 'right', fontFamily: font.family, fontSize: font.size.meta },
   barPct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.xs, width: 40, textAlign: 'right' },
   track: { height: 5, borderRadius: 3, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },

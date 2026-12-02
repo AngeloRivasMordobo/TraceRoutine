@@ -2,13 +2,15 @@
   "app": {
     "name": "TraceRoutine",
     "tagline": "Your routine, at your pace.",
-    "promise": "Any activity. Your real frequency. No guilt."
+    "promise": "Any activity. Your real frequency. No guilt.",
+    "close": "Close"
   },
   "tabs": {
     "today": "Today",
     "month": "Month",
     "stats": "Stats",
-    "settings": "Settings"
+    "settings": "Settings",
+    "named": "{name}, tab, {n} of {count}"
   },
   "states": {
     "done": "done",
@@ -38,9 +40,11 @@
     "emptyTitle": "Tap + to create your first activity",
     "markDone": "{name}: mark as done",
     "undo": "{name}: done, tap to undo",
+    "minToDone": "{name}: minimum, tap to mark as done",
+    "undoSkip": "{name}: skipped, tap to undo",
     "didMinimum": "I did the minimum",
     "skip": "Skip",
-    "menu": "More options for {name}",
+    "menuHint": "More options",
     "edit": "Edit",
     "skipTitle": "Skip {name} today",
     "skipHelp": "Doesn't count as done. The reason is optional.",
@@ -48,14 +52,18 @@
     "reasonSick": "Sick",
     "reasonTravel": "Traveling",
     "reasonOther": "Other",
+    "reasonOtherPlaceholder": "In a few words (optional)",
     "confirmSkip": "Skip",
     "valueTitle": "How much?",
     "valueHelp": "Optional. The check is what matters.",
     "minutesUnit": "min",
     "noValue": "No value",
+    "lastValue": "Last time: {value}",
     "confirm": "Done",
     "hintClose": "Close hint",
-    "skippedUndo": "tap the circle to undo"
+    "skippedUndo": "tap the circle to undo",
+    "skippedNext": "the next one is {when}",
+    "skippedNextFlex": "the next one is whenever you choose this week"
   },
   "freq": {
     "daily": "Every day",
@@ -138,7 +146,7 @@
     "endsHelp": "Leave Ends empty if it's open-ended. Useful for X-day treatments.",
     "reminder": "Reminder",
     "reminderHelp": "At most one per activity, grouped into a morning summary.",
-    "created": "Activity created — it's already in your grid",
+    "created": "Activity created — it's on your grid now",
     "saved": "Changes saved",
     "errName": "Give the activity a name.",
     "errDays": "Pick at least one weekday.",
@@ -158,11 +166,13 @@
     "stepPlaceholder": "Step name",
     "addStepConfirm": "Add",
     "removeStep": "Remove {label}",
+    "moveStepEarlier": "Move earlier",
+    "moveStepLater": "Move later",
+    "stepsHelp": "Tap a step to remove it. Hold and drag to change the order.",
     "errDate": "Invalid date (YYYY‑MM‑DD).",
     "errTime": "Invalid time (HH:MM).",
     "errUnit": "Type the unit.",
     "anchorHelpNew": "On a new activity both options look the same: the difference shows up the first day you miss.",
-    "saveDisabled": "Add a name to save",
     "moreIcons": "More icons",
     "unsaved": "You have unsaved changes",
     "discard": "Discard",
@@ -170,20 +180,34 @@
     "chooseIcon": "Icon {name}",
     "chooseColor": "Color {name}",
     "previewNoteFlex": "you pick the days",
-    "previewNoteRelative": "recalculates when you miss"
+    "previewNoteRelative": "recalculates when you miss",
+    "minimalSuggestRun": "Walk 10 min",
+    "minimalSuggestRead": "1 page",
+    "minimalSuggestMeditate": "3 breaths",
+    "minimalSuggestion": "Use “{text}” as the minimum",
+    "offSchedule": "With these changes, {n} days you logged are now off days. They stay in your history.",
+    "offScheduleOne": "With these changes, 1 day you logged is now an off day. It stays in your history."
   },
   "month": {
     "overall": "Overall consistency",
     "overallHelp": "over the days that were due",
+    "openStats": "Opens Stats",
+    "viewStats": "View stats",
     "legend": "Legend",
     "tapHelp": "Tap a past cell to edit the past, no drama: done → minimum → skipped → empty.",
     "editCell": "{name} · {date}",
     "empty": "Empty",
     "value": "Value",
     "reason": "Reason",
+    "note": "Note (optional)",
+    "notePlaceholder": "A few words about this day",
     "prev": "Previous month",
     "next": "Next month",
     "cellLabel": "{name}, {date}: {state}",
+    "tipDue": "Due {date}",
+    "tipDueStep": "Due {date} · {step}",
+    "tipAvailable": "Available {date}",
+    "tipOff": "Off day on {date}",
     "kicker": "Grid"
   },
   "stats": {
@@ -212,7 +236,9 @@
     "times": "{n} times",
     "timesOne": "1 time",
     "sessions": "{n} sessions",
-    "sessionsOne": "1 session"
+    "sessionsOne": "1 session",
+    "average": "avg {value}",
+    "averageLabel": "average {value}"
   },
   "settings": {
     "title": "Settings",
@@ -245,7 +271,13 @@
     "importMerge": "Merge",
     "importDone": "Backup imported",
     "importError": "That file isn't a TraceRoutine backup.",
+    "importFailed": "That backup couldn't be imported. Your data is as it was.",
     "importNewer": "That backup comes from a newer version of the app.",
+    "importArchives": "{n} activities will come in archived: {limit} can be active at a time.",
+    "importArchivesOne": "1 activity will come in archived: {limit} can be active at a time.",
+    "importArchivesEach": "Activities that will come in archived: {merge} if you choose Merge, {replace} if you choose Replace everything. {limit} can be active at a time.",
+    "importArchived": "{n} activities came in archived: {limit} can be active at a time. Bring them back in Settings → Archived.",
+    "importArchivedOne": "1 activity came in archived: {limit} can be active at a time. Bring it back in Settings → Archived.",
     "archivedTitle": "Archived",
     "archivedEmpty": "Nothing archived",
     "unarchive": "Unarchive",
@@ -361,7 +393,9 @@
     "monthYear": "{month} {year}",
     "shortDate": "{monthShort} {day}",
     "weekdayDay": "{weekday} {day}",
-    "dayMonth": "{month} {day}"
+    "dayMonth": "{month} {day}",
+    "pickerOk": "OK",
+    "pickerCancel": "Cancel"
   },
   "icons": {
     "barbell": "barbell",
@@ -398,11 +432,14 @@
   "reminders": {
     "dueToday": "{name} is due today",
     "dueTodayStep": "{name} is due today · {step}",
+    "dueTodayOf": "{name} is due today · {n} of {total}",
+    "dueTodayStepOf": "{name} is due today · {step} · {n} of {total}",
+    "dayOf": "{n} of {total}",
     "summaryTitle": "{n} due today",
-    "summaryTitleOne": "1 due today",
     "summaryBody": "{names}",
     "actionDone": "Done",
     "actionMin": "Minimum",
+    "logged": "{name}: {state}",
     "channel": "Reminders",
     "prePromptTitle": "One heads-up, only on due days",
     "prePromptBody": "We notify you once per activity and only on the days it's due. No nagging.",
@@ -422,7 +459,17 @@
     "treatment": "Treatment every 2 days",
     "read": "Read 3 times a week",
     "practice": "Practice Monday, Wednesday and Friday",
+    "names": {
+      "train": "Train",
+      "treatment": "Treatment",
+      "read": "Read",
+      "practice": "Practice"
+    },
     "other": "Something else",
     "skip": "Not now"
+  },
+  "notFound": {
+    "body": "This screen does not exist.",
+    "goToday": "Go to Today"
   }
 }

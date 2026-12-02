@@ -5,10 +5,13 @@
  */
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
+import { t } from '../i18n';
 import { inputStyle } from './controls';
+import { readTime } from '../reminders/planner';
 import { dateToTime, timeToDate } from './editor/editorModel';
+import { usePressState } from './states';
 import { useTheme } from './theme';
-import { font } from './tokens';
+import { fieldFocus, font } from './tokens';
 
 export interface TimeFieldProps {
   value: string;
@@ -19,6 +22,9 @@ export interface TimeFieldProps {
 
 export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: TimeFieldProps) {
   const th = useTheme();
+  const ui = usePressState();
+  // A time not written "HH:MM", as a hand-edited backup may bring, shows as the time it says ("7:30" as 07:30), and as it is when it says none.
+  const shown = readTime(value) ?? value;
   if (Platform.OS === 'ios') {
     return (
       <DateTimePicker
@@ -32,15 +38,26 @@ export function TimeField({ value, onChange, accessibilityLabel, width = 96 }: T
       />
     );
   }
+  // The dialog's buttons come in the app's language: the system's own are in the phone's (TR-135).
   const open = () =>
-    DateTimePickerAndroid.open({ value: timeToDate(value), mode: 'time', timeZoneName: 'UTC', onValueChange: (_, date) => onChange(dateToTime(date)) });
+    DateTimePickerAndroid.open({
+      value: timeToDate(value),
+      mode: 'time',
+      timeZoneName: 'UTC',
+      positiveButton: { label: t('dates.pickerOk') },
+      negativeButton: { label: t('dates.pickerCancel') },
+      onValueChange: (_, date) => onChange(dateToTime(date)),
+    });
   return (
     <Pressable
       onPress={open}
       accessibilityRole="button"
-      accessibilityLabel={`${accessibilityLabel}, ${value}`}
-      style={({ pressed }) => [inputStyle(th), styles.field, { width }, pressed && { borderColor: th.accent }]}>
-      <Text style={[styles.text, { color: th.text }]}>{value}</Text>
+      accessibilityLabel={`${accessibilityLabel}, ${shown}`}
+      {...ui.handlers}
+      // Pressed, the accent border of a field in use; holding keyboard focus, a focused field's border and ring. A
+      // button that only looks like a field, so its ring stays the keyboard's (TR-150).
+      style={[inputStyle(th), styles.field, { width }, ui.pressed && { borderColor: th.accent }, ui.focused && fieldFocus(th)]}>
+      <Text style={[styles.text, { color: th.text }]}>{shown}</Text>
     </Pressable>
   );
 }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceRoutine · Tu frecuencia real / Your real frequency</title>
+<meta name="description" content="Cualquier actividad. Tu frecuencia real. Sin culpa. · Any activity. Your real frequency. No guilt.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root{color-scheme:dark light;--bg:#161826;--surface:#232532;--line:#3f424d;--text:#e9e9ed;--muted:#9397ab;--link:#d2cefd;--accent:#9184d9;--kicker:#b5abfc}
+  @media (prefers-color-scheme: light){:root{--bg:#e4e7f5;--surface:#f3f5fe;--line:#b2b6ca;--text:#292b31;--muted:#3f424d;--link:#5d5294;--accent:#5d5294;--kicker:#5d5294}}
+  *{box-sizing:border-box}
+  body{max-width:960px;margin:0 auto;padding:40px 16px 48px;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:400;line-height:1.6;color:var(--text);background:var(--bg)}
+  h1{font-size:2rem;font-weight:500;line-height:1.2;letter-spacing:-.01em;margin:0}
+  p{max-width:640px}
+  .promise{font-size:1.3rem;line-height:1.4;color:var(--kicker);margin:.4rem 0 1.4rem}
+  a{color:var(--link);text-underline-offset:2px}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+  .mark{display:block;overflow:visible;margin-bottom:18px}
+  .stores{display:flex;flex-wrap:wrap;gap:12px}
+  .store{display:inline-block;padding:10px 18px;border:1px solid var(--accent);border-radius:8px;color:var(--link);font-weight:500;text-decoration:none}
+  .store:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+  .store:active{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+  .shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:2rem 0}
+  figure{margin:0}
+  figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+  figcaption{margin-top:8px;color:var(--muted);font-size:.9rem;text-align:center}
+  @media (max-width:600px){.shots{grid-template-columns:minmax(0,280px);justify-content:center}}
+  hr{border:none;border-top:1px solid var(--line);margin:3rem 0}
+  .muted{color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<!-- The brand mark: the drawing of brand/trace-icon.svg without its ground, a cell 18 px tall (src/about/site.test.ts compares them). -->
+<svg class="mark" viewBox="184 448 620 128" width="87.1875" height="18" aria-hidden="true">
+  <defs>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="36"/></filter>
+  </defs>
+  <g>
+    <rect x="184" y="448" width="128" height="128" rx="33" fill="#968ae0"/>
+    <rect x="348" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.75"/>
+    <rect x="512" y="448" width="128" height="128" rx="33" fill="#968ae0" fill-opacity="0.32"/>
+    <rect x="648" y="420" width="184" height="184" rx="60" fill="#968ae0" fill-opacity="0.55" filter="url(#glow)"/>
+    <rect x="682" y="454" width="116" height="116" rx="27" fill="none" stroke="#796cbf" stroke-width="12"/>
+  </g>
+</svg>
+<section lang="es" aria-labelledby="es-title">
+<h1 id="es-title">TraceRoutine</h1>
+<p class="promise">Cualquier actividad. Tu frecuencia real. Sin culpa.</p>
+<p class="muted"><a href="#en">English version below</a></p>
+<p>No todo es diario. Entrenar día por medio, ir a fisio los lunes, miércoles y viernes, leer 3 veces por semana o seguir un ciclo de empuje, jalón y pierna con su día de descanso: TraceRoutine sigue cada rutina con su frecuencia real y solo te pide cuentas los días que tocan.</p>
+<p>Los días malos también cuentan: cada actividad puede tener una versión mínima, y cumplirla no rompe tu constancia. Medimos la constancia sobre los días que tocaban, no rachas.</p>
+<p>Sin cuenta: tus datos viven en tu dispositivo.</p>
+<p class="stores"><a class="store" href="https://apps.apple.com/us/app/traceroutine/id6825586710">Disponible en el App Store</a> <a class="store" href="https://play.google.com/store/apps/details?id=app.traceroutine">Disponible en Google Play</a></p>
+<div class="shots">
+<figure><img src="img/01-today-es.jpg" width="414" height="900" loading="lazy" alt="La pantalla Hoy: 2 de 4 hechas, cada actividad con su frecuencia, y lo que toca mañana"><figcaption>Solo lo que te toca hoy</figcaption></figure>
+<figure><img src="img/05-month-es.jpg" width="414" height="900" loading="lazy" alt="La cuadrícula de octubre: una fila por actividad y una columna por día, con la constancia del mes"><figcaption>Tu mes en una cuadrícula</figcaption></figure>
+<figure><img src="img/02-frequency-es.jpg" width="414" height="900" loading="lazy" alt="El editor de una actividad: 3 veces por semana, con la vista previa del mes"><figcaption>Tu frecuencia real, no solo diaria</figcaption></figure>
+</div>
+<p class="muted"><a href="support.html">Soporte</a> · <a href="privacy.html">Política de privacidad</a> · <a href="licenses.html">Licencias de código abierto</a></p>
+<p class="muted">© 2026 MORDOBO TECHNOLOGIES LLC</p>
+</section>
+
+<hr id="en">
+
+<section lang="en" aria-labelledby="en-title">
+<h1 id="en-title">TraceRoutine</h1>
+<p class="promise">Any activity. Your real frequency. No guilt.</p>
+<p>Not everything is daily. Training every other day, physio on Mondays, Wednesdays and Fridays, reading 3 times a week, or a push, pull, legs cycle with its rest day: TraceRoutine tracks each routine at its real frequency and only checks in on the days that count.</p>
+<p>Bad days count too: every activity can have a minimum version, and doing it never breaks your consistency. We measure consistency over the days that were due, not streaks.</p>
+<p>No account: your data lives on your device.</p>
+<p class="stores"><a class="store" href="https://apps.apple.com/us/app/traceroutine/id6825586710">Available on the App Store</a> <a class="store" href="https://play.google.com/store/apps/details?id=app.traceroutine">Available on Google Play</a></p>
+<div class="shots">
+<figure><img src="img/01-today-en.jpg" width="414" height="900" loading="lazy" alt="The Today screen: 2 of 4 done, each activity with its frequency, and what is due tomorrow"><figcaption>Only what's due today</figcaption></figure>
+<figure><img src="img/05-month-en.jpg" width="414" height="900" loading="lazy" alt="October's grid: one row per activity and one column per day, with the month's consistency"><figcaption>Your month in one grid</figcaption></figure>
+<figure><img src="img/02-frequency-en.jpg" width="414" height="900" loading="lazy" alt="An activity's editor: 3 times a week, with the month preview"><figcaption>Your real frequency, not just daily</figcaption></figure>
+</div>
+<p class="muted"><a href="support.html#en">Support</a> · <a href="privacy.html#en">Privacy policy</a> · <a href="licenses.html#en">Open-source licenses</a></p>
+<p class="muted">© 2026 MORDOBO TECHNOLOGIES LLC</p>
+</section>
+</main>
+</body>
+</html>

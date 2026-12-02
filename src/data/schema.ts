@@ -54,6 +54,11 @@ export const MIGRATIONS: Migration[] = [
       `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
     ],
   },
+  {
+    // The day an activity was archived (TR-115), so its history ends there. Activities archived before stay NULL.
+    version: 2,
+    statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT'],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

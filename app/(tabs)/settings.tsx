@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { feedbackMailto, privacyPolicyUrl, SUPPORT_EMAIL } from '@/src/about/links';
@@ -9,18 +9,20 @@ import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
 import { pickTextFile, shareText } from '@/src/data/files';
-import { formatShortDate, freqLabel, LANGS, t, type Lang } from '@/src/i18n';
+import { formatShortDate, freqLabel, LANGS, t, tCount, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
-import { Button, Kicker, Title } from '@/src/ui/components';
-import { Input, Sheet } from '@/src/ui/controls';
+import { Button, Kicker, TextLink, Title, ToastHost } from '@/src/ui/components';
+import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { Logo } from '@/src/ui/Logo';
 import { TimeField } from '@/src/ui/TimeField';
+import { usePressState } from '@/src/ui/states';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
-import { accentRamp, activityColor, elevation, font, neutral, radius, space, TOUCH, track as trackEm } from '@/src/ui/tokens';
+import { showToast } from '@/src/ui/toast';
+import { accentRamp, activityColor, focusRing, font, radius, space, stateFill, stateInk, TOUCH, track as trackEm } from '@/src/ui/tokens';
 
 
 /** Settings (TR-63 … TR-69). Every change applies instantly. */
@@ -41,11 +43,9 @@ export default function SettingsScreen() {
   const [perm, setPerm] = useState<PermissionState>('undetermined');
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [typed, setTyped] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
   const version = Constants.expoConfig?.version ?? '0.1';
 
   useEffect(() => { void getPermissionState().then(setPerm); }, []);
-  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   const enableReminders = () => { void askReminderPermission().then(setPerm); };
 
@@ -67,8 +67,22 @@ export default function SettingsScreen() {
     const parsed = parseBackup(text);
     if (!parsed.ok) return Alert.alert(parsed.error === 'newer_version' ? t('settings.importNewer') : t('settings.importError'));
     const s = backupSummary(parsed.backup);
-    const preview = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
-    const apply = async (mode: 'replace' | 'merge') => { await appStore.importSnapshot(parsed.backup, mode); track('import', { mode, logs: s.logs }); flash(t('settings.importDone')); };
+    const summary = t('settings.importPreview', { activities: s.activities, logs: s.logs, from: s.from ? formatShortDate(s.from) : '–', to: s.to ? formatShortDate(s.to) : '–' });
+    // Activities the limit of 5 active ones has no place for come in archived (TR-161): the preview says how many.
+    const note = archivedNote(appStore.archivedByImport(parsed.backup, 'merge'), appStore.archivedByImport(parsed.backup, 'replace'));
+    const preview = note ? `${summary}\n\n${note}` : summary;
+    const apply = async (mode: 'replace' | 'merge') => {
+      const cameArchived = await appStore.importSnapshot(parsed.backup, mode).catch(() => null);
+      // The import is written all at once or not at all (TR-66): nothing changed, on the phone or on screen.
+      if (cameArchived === null) return Alert.alert(t('settings.importFailed'));
+      track('import', { mode, logs: s.logs });
+      if (cameArchived) {
+        // Some came in archived: the limit was reached, as when Create is refused at it, and the event says it was an
+        // import (TR-163). An alert, which stays until it is read, says how many and where to bring them back.
+        track('free_limit_reached', { active: appStore.activeCount(), source: 'import' });
+        Alert.alert(t('settings.importDone'), tCount('settings.importArchived', cameArchived, { limit: FREE_ACTIVE_LIMIT }));
+      } else showToast(t('settings.importDone'));
+    };
     Alert.alert(t('settings.backupImport'), preview, [
       { text: t('editor.cancel'), style: 'cancel' },
       { text: t('settings.importMerge'), onPress: () => void apply('merge') },
@@ -81,7 +95,7 @@ export default function SettingsScreen() {
     track('free_limit_reached', { active: activeCount });
     alertActiveLimit((to) => router.push(to));
   };
-  const deleteAll = async () => { await appStore.clearAll(); setDeleteStep(0); setTyped(''); flash(t('settings.deleted')); };
+  const deleteAll = async () => { await appStore.clearAll(); setDeleteStep(0); setTyped(''); showToast(t('settings.deleted')); };
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top']}>
@@ -96,6 +110,7 @@ export default function SettingsScreen() {
               options={LANGS.map((l) => ({ value: l, label: l.toUpperCase() }))}
               value={lang}
               onChange={(l) => { appStore.setLang(l); track('language', { lang: l }); }}
+              testID="settings-lang"
             />
           </Row>
           <Row icon="theme" label={t('settings.theme')}>
@@ -103,6 +118,7 @@ export default function SettingsScreen() {
               options={[{ value: 'dark', label: t('settings.dark') }, { value: 'light', label: t('settings.light') }, { value: 'auto', label: t('settings.auto') }]}
               value={themeMode}
               onChange={(v) => { appStore.setThemeMode(v); track('theme', { theme: v }); }}
+              testID="settings-theme"
             />
           </Row>
           <Row icon="bell" label={t(`reminders.permission${perm.charAt(0).toUpperCase()}${perm.slice(1)}`)}>
@@ -111,21 +127,21 @@ export default function SettingsScreen() {
               : <Button label={t('reminders.enable')} onPress={enableReminders} />}
           </Row>
           <Row icon="bell" label={t('settings.morningSummary')} help={t('settings.morningSummaryHelp')}>
-            <Switch value={morningSummary} onValueChange={appStore.setMorningSummary} trackColor={{ true: accentRamp[600], false: th.line }} thumbColor={th.name === 'dark' ? neutral[100] : th.text} />
+            <Toggle value={morningSummary} onValueChange={appStore.setMorningSummary} accessibilityLabel={t('settings.morningSummary')} />
           </Row>
           {morningSummary && (
             <Row icon="bell" label={t('settings.morningTime')}>
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
           )}
-          <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} />
+          <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
           {/* iOS v1 sends nothing ("Data Not Collected"), so a sharing switch would describe something the
               build does not do. Android keeps the row that is live on Google Play. */}
           {analyticsAllowed(Platform.OS) && (
             <Row icon="info" label={t('settings.analytics')} help={t('settings.analyticsHelp')}>
-              <Switch value={!analyticsOptOut} onValueChange={(on) => appStore.setAnalyticsOptOut(!on)} trackColor={{ true: accentRamp[600], false: th.line }} thumbColor={th.name === 'dark' ? neutral[100] : th.text} />
+              <Toggle value={!analyticsOptOut} onValueChange={(on) => appStore.setAnalyticsOptOut(!on)} accessibilityLabel={t('settings.analytics')} />
             </Row>
           )}
           <ActionRow icon="privacy" label={t('settings.privacy')} onPress={() => void Linking.openURL(privacyPolicyUrl(lang))} />
@@ -138,7 +154,7 @@ export default function SettingsScreen() {
                 .catch(() => Alert.alert(t('settings.feedback'), SUPPORT_EMAIL));
             }}
           />
-          <ActionRow icon="trash" label={t('settings.deleteAll')} danger onPress={() => setDeleteStep(1)} />
+          <ActionRow icon="trash" label={t('settings.deleteAll')} danger onPress={() => setDeleteStep(1)} testID="settings-delete-all" />
         </View>
 
         {archived.length > 0 && (
@@ -146,25 +162,25 @@ export default function SettingsScreen() {
             <Text style={[styles.groupLabel, { color: th.muted }]}>{t('settings.archivedTitle')}</Text>
             {archived.map((a) => (
               <View key={a.id} style={[styles.archivedRow, { borderBottomColor: th.surface2 }]}>
-                <ActivityIcon name={a.icon} color={activityColor(a.color)} size={16} />
+                <ActivityIcon name={a.icon} color={activityColor(a.color, th)} size={16} />
                 <Text style={[styles.archivedName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
-                <Pressable onPress={() => unarchive(a.id)} accessibilityRole="button" hitSlop={8}>
-                  <Text style={{ color: th.accent, fontFamily: font.family, fontSize: font.size.sm }}>{t('settings.unarchive')}</Text>
-                </Pressable>
+                <TextLink label={t('settings.unarchive')} color={th.accent} onPress={() => unarchive(a.id)} hitSlop={UNARCHIVE_SLOP} style={styles.unarchive} />
               </View>
             ))}
           </>
         )}
 
         {/* The Pro card: accent hairline over a fading tint, with the brand mark. Not on iOS v1, which sells
-            nothing yet (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready". */}
+            nothing yet (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready".
+            The tint is the theme's (TR-133): the canvas's accent-900 on the dark ground, a light one on the light
+            ground, so the title and the body keep the theme's inks, the body in neutral-500 as the canvas has it. */}
         {showsPro(Platform.OS) && (
           <View style={[styles.pro, { borderColor: accentRamp[800] }]}>
             <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
               <Defs>
                 <LinearGradient id="proGround" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={accentRamp[900]} stopOpacity={0.55} />
-                  <Stop offset="1" stopColor={accentRamp[900]} stopOpacity={0} />
+                  <Stop offset="0" stopColor={th.proTint} stopOpacity={0.55} />
+                  <Stop offset="1" stopColor={th.proTint} stopOpacity={0} />
                 </LinearGradient>
               </Defs>
               <Rect x="0" y="0" width="100%" height="100%" fill="url(#proGround)" />
@@ -173,7 +189,7 @@ export default function SettingsScreen() {
               <Logo size={8} gap={2.5} variant="compact" />
               <Text style={[styles.proName, { color: th.text }]}>{`${t('app.name')} Pro`}</Text>
             </View>
-            <Text style={[styles.proBody, { color: th.subtle }]}>{t('settings.proBody')}</Text>
+            <Text style={[styles.proBody, { color: th.muted }]}>{t('settings.proBody')}</Text>
             <Text style={[styles.proNote, { color: th.accentText }]}>
               {t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: Math.max(0, FREE_ACTIVE_LIMIT - activeCount) })}
             </Text>
@@ -196,62 +212,102 @@ export default function SettingsScreen() {
       <Sheet visible={deleteStep === 1} onClose={() => setDeleteStep(0)} title={t('settings.deleteTitle')}>
         <Text style={{ color: th.muted }}>{t('settings.deleteBody')}</Text>
         <Button label={t('settings.deleteBackupFirst')} variant="secondary" onPress={() => { setDeleteStep(0); void exportBackup(); }} style={{ marginTop: space[4] }} />
-        <Button label={t('settings.deleteContinue')} variant="ghost" onPress={() => setDeleteStep(2)} />
+        <Button testID="delete-continue" label={t('settings.deleteContinue')} variant="ghost" onPress={() => setDeleteStep(2)} />
       </Sheet>
       <Sheet visible={deleteStep === 2} onClose={() => { setDeleteStep(0); setTyped(''); }} title={t('settings.deleteType')}>
-        <Input value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder={t('settings.deleteWord')}  />
-        <Pressable disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} accessibilityRole="button" style={[styles.deleteBtn, { borderColor: th.danger, opacity: typed.trim().toUpperCase() === t('settings.deleteWord') ? 1 : 0.4 }]}>
-          <Text style={{ fontFamily: font.medium, color: th.danger }}>{t('settings.deleteAll')}</Text>
-        </Pressable>
+        <Input testID="delete-word" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder={t('settings.deleteWord')}  />
+        {/* Until the word is typed the button is disabled, and dimmed as every disabled control is (TR-150). */}
+        <Button testID="delete-confirm" label={t('settings.deleteAll')} tone="danger" disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} style={{ marginTop: space[4] }} />
       </Sheet>
-      {toast && (
-        <View style={[styles.toast, { backgroundColor: th.surface2 }, elevation('md', th)]}>
-          <Text style={[styles.toastText, { color: th.text }]} numberOfLines={1} ellipsizeMode="tail">{toast}</Text>
-        </View>
-      )}
+      <ToastHost />
     </SafeAreaView>
   );
 }
 
-/** The design's pill toggle: one rounded outline, the active option tinted from the accent ramp. */
-function PillSeg<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+/**
+ * What the import's preview says about the limit of 5 active activities (TR-161): how many of the backup's would come
+ * in archived with each choice, one number when both agree (as on a phone with nothing active), or nothing when none
+ * would. A Merge usually archives more, since what is active on the phone stays; on a phone already over the limit
+ * (a backup imported by build 1.0.0) a Replace can.
+ */
+function archivedNote(merge: number, replace: number): string | null {
+  if (!merge && !replace) return null;
+  if (merge === replace) return tCount('settings.importArchives', merge, { limit: FREE_ACTIVE_LIMIT });
+  return t('settings.importArchivesEach', { merge, replace, limit: FREE_ACTIVE_LIMIT });
+}
+
+/**
+ * The design's pill toggle: one rounded outline, the active option tinted from the accent ramp. The pill clips its
+ * options to its rounded outline, and a view that clips drops a touch outside its own bounds before it asks its
+ * options, so it takes their slop too: without it they took taps over their 30 points only (TR-75). Each option's test
+ * id is `testID` and its value ("settings-theme-light"), for the end-to-end flows (TR-76).
+ */
+function PillSeg<T extends string>({ options, value, onChange, testID }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; testID: string }) {
   const th = useTheme();
   return (
-    <View style={[styles.pill, { borderColor: th.line }]} accessibilityRole="radiogroup">
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            key={o.value}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            onPress={() => onChange(o.value)}
-            // accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps the
-            // label (onAccentTint, accent-800 there) readable instead of painting it on its own colour.
-            style={[styles.pillOpt, on && { backgroundColor: th.accentTint }]}>
-            <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={[styles.pill, { borderColor: th.line }]} hitSlop={PILL_SLOP} accessibilityRole="radiogroup">
+      {options.map((o) => (
+        <PillOption key={o.value} testID={`${testID}-${o.value}`} label={o.label} on={o.value === value} onPress={() => onChange(o.value)} />
+      ))}
     </View>
   );
 }
 
-/** A settings row that performs an action, with the design's trailing caret. */
-function ActionRow({ icon, label, onPress, danger }: { icon: UIIconKey; label: string; onPress: () => void; danger?: boolean }) {
+/**
+ * Unarchive takes its row's whole height (styles.unarchive), so its taps reach only sideways: a slop above or below
+ * would run over the next row's Unarchive and bring back the wrong activity (TR-75).
+ */
+const UNARCHIVE_SLOP = { left: 8, right: 8 };
+
+/** The pill's options are 30 tall; their taps (and the pill's, see PillSeg) reach 7 above and below, over 44, inside the row (TR-75). */
+const PILL_SLOP = { top: 7, bottom: 7 };
+
+/**
+ * One option of the pill toggle. accentTint is accent-800 in the dark theme, as before; the light theme's own tint keeps
+ * the label (onAccentTint, accent-800 there) readable instead of painting it on its own colour. Hovered and pressed each
+ * takes the secondary tints, the chosen one's mixed into its accent tint, and the focus ring inside the pill, which clips
+ * (TR-150).
+ */
+function PillOption({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
   const th = useTheme();
-  const tint = danger ? th.danger : th.text;
+  const ui = usePressState();
+  const ground = on ? th.accentTint : undefined;
   return (
     <Pressable
+      testID={testID}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      hitSlop={PILL_SLOP}
+      {...ui.handlers}
+      style={[styles.pillOpt, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground }, ui.focused && focusRing(th, true)]}>
+      <Text style={[styles.pillLabel, { color: on ? th.onAccentTint : th.subtle }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * A settings row that performs an action, with the design's trailing caret. Hovered or pressed, its words turn the
+ * accent text, as the canvas hovers these rows (TR-150). The danger row keeps its colour and takes a ghost button's
+ * tint of it instead, as the other danger controls do.
+ */
+function ActionRow({ icon, label, onPress, danger, testID }: { icon: UIIconKey; label: string; onPress: () => void; danger?: boolean; testID?: string }) {
+  const th = useTheme();
+  const ui = usePressState();
+  return (
+    <Pressable
+      testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderBottomColor: th.surface2, opacity: pressed ? 0.6 : 1 }]}>
+      {...ui.handlers}
+      style={[styles.row, { borderBottomColor: th.surface2 }, danger && { backgroundColor: stateFill(th, 'ghost', ui, { ink: th.danger }) }, ui.focused && focusRing(th)]}>
       <UIIcon name={icon} color={danger ? th.danger : th.icon} size={16} />
-      <Text style={[styles.rowLabel, { color: tint, flex: 1 }]}>{label}</Text>
+      <Text style={[styles.rowLabel, { color: danger ? th.danger : stateInk(th, th.text, ui), flex: 1 }]}>{label}</Text>
       {!danger && <UIIcon name="forward" color={th.faint} size={13} />}
     </Pressable>
   );
 }
+
 
 function Row({ icon, label, help, children }: { icon: UIIconKey; label: string; help?: string; children: React.ReactNode }) {
   const th = useTheme();
@@ -283,9 +339,8 @@ const styles = StyleSheet.create({
   proBody: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
   proNote: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[3] },
   archivedRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], borderBottomWidth: 1 },
+  // Unarchive takes the row's whole height, 44, over the row's padding, so its taps never reach the next row (TR-75).
+  unarchive: { minHeight: TOUCH, justifyContent: 'center', marginVertical: -space[3] },
   archivedName: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
-  deleteBtn: { minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: radius.md, marginTop: space[4] },
   foot: { marginTop: space[10], fontSize: font.size.meta, fontFamily: font.family, textAlign: 'center' },
-  toastText: { fontFamily: font.family, fontSize: font.size.label, lineHeight: 17 },
-  toast: { position: 'absolute', alignSelf: 'center', bottom: space[8], maxWidth: 340, paddingHorizontal: space[5], paddingVertical: space[3], borderRadius: radius.pill },
 });

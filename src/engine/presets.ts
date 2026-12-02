@@ -62,7 +62,7 @@ export function applyPreset(
   }
 }
 
-/** Structural signature: ignores cycle labels so ES/EN presets both match. */
+/** Structural signature: the type and its parameters. A cycle's says only where its rests fall, not its labels or their order. */
 export function signature(rule: FrequencyRule): string {
   switch (rule.type) {
     case 'daily':
@@ -78,8 +78,19 @@ export function signature(rule: FrequencyRule): string {
   }
 }
 
-/** Which preset the rule currently matches, if any. */
-export function activePreset(rule: FrequencyRule): PresetId | null {
+/**
+ * Which preset the rule currently matches, if any. A cycle is the P/U/L cycle only while its steps are one of
+ * `cycleSteps` (the English ones unless given; the editor passes those of every language), label by label and in
+ * their order (TR-33, TR-137): Legs · Push · Pull · Rest after a drag, or Arms · Back · Core · Rest, is no preset, so
+ * a tap on a chip that looked lit never puts back an order someone set. `rest` is compared as a flag: SQLite gives
+ * `rest: false` back for a step that is not a rest.
+ */
+export function activePreset(rule: FrequencyRule, opts: { cycleSteps?: CycleStep[][] } = {}): PresetId | null {
+  if (rule.type === 'cycle') {
+    const steps = rule.steps ?? [];
+    const same = (set: CycleStep[]) => set.length === steps.length && set.every((s, i) => s.label === steps[i].label && !!s.rest === !!steps[i].rest);
+    return (opts.cycleSteps ?? [DEFAULT_CYCLE_STEPS]).some(same) ? 'pushPullLegs' : null;
+  }
   const sig = signature(rule);
   for (const id of PRESET_IDS) {
     if (signature(applyPreset(rule, id)) === sig) return id;

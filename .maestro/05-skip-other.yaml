@@ -1,0 +1,40 @@
+# TR-76 · flow 5: skip with a reason, from the sample in Spanish: "Omitir" in a row's menu, "Otro" and its words.
+# The skip counts as no hit, and the words are the day's note: Month's day sheet shows them, with the reason.
+appId: app.traceroutine
+name: Skip with a reason
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: row-plants
+- tapOn:
+    id: row-menu-skip
+- assertVisible: Omitir Regar plantas hoy
+- tapOn:
+    id: log-reason-other
+- tapOn:
+    id: log-other-words
+- inputText: Lluvia
+- tapOn:
+    id: log-confirm
+- assertVisible: 'Regar plantas: omitida, toca para deshacer'
+- assertVisible: 0 de 3 hechas
+- tapOn:
+    id: tab-month
+- assertVisible: 'Regar plantas, 26 ago: omitida'
+- longPressOn:
+    id: cell-plants-2026-08-26
+- assertVisible: Regar plantas · 26 ago
+- assertVisible:
+    id: log-state-skip
+    selected: true
+- assertVisible:
+    id: log-reason-other
+    selected: true
+- assertVisible: Lluvia
+- tapOn:
+    id: log-confirm
+- assertVisible: 'Regar plantas, 26 ago: omitida'
