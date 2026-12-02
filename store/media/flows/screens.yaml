@@ -1,0 +1,86 @@
+# TR-80 · the five screens of the captioned set, taken the way store/app-store/screenshots/README.md takes its own:
+# the sample data on Tuesday 20 October 2026, Water plants and Meditate done on Today (01), the minimum on the gym by
+# a long press (04), Month (05), Stats (06) and the editor of Read at its Frequency (02). The screenshots carry the
+# names of that set. The dark ones are that set's own files; this flow is run for the light theme.
+#   APP_LANG  en or es
+#   THEME     light or dark
+#   READY     Today's date in that language: "October 20" / "20 de octubre"
+#   IMPORT, REPLACE, DONE  see common/import.yaml
+#   LAST      the value sheet's chip: "Last time: 10 min" / "La última vez: 10 min"
+#   READ      what Month's row of Read is called: "Read, .*" / "Leer, .*"
+#   FREQUENCY the editor's heading: "Frequency" / "Frecuencia"
+# Run it through the script, which passes these and copies the screenshots: node scripts/store-media.mjs screens
+appId: app.traceroutine
+name: The five screens
+---
+- runFlow:
+    file: ../../../.maestro/common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-10-20&lang=${APP_LANG}&data=empty
+      READY: ${READY}
+- runFlow:
+    file: common/import.yaml
+    env:
+      FILE: traceroutine-sample-${APP_LANG}.json
+      IMPORT: ${IMPORT}
+      REPLACE: ${REPLACE}
+      DONE: ${DONE}
+# Settings is still open, scrolled down to the backup's rows; the theme is above them.
+- scrollUntilVisible:
+    element:
+      id: settings-theme-${THEME}
+    direction: UP
+- tapOn:
+    id: settings-theme-${THEME}
+- assertVisible:
+    id: settings-theme-${THEME}
+    selected: true
+- tapOn:
+    id: tab-today
+- tapOn:
+    id: check-plants
+- tapOn:
+    id: check-meditate
+- tapOn: ${LAST}
+- tapOn:
+    id: log-confirm
+- waitForAnimationToEnd
+- takeScreenshot: 01-today
+- longPressOn:
+    id: check-gym
+- waitForAnimationToEnd
+- takeScreenshot: 04-minimum
+- tapOn:
+    id: tab-month
+- extendedWaitUntil:
+    visible:
+      id: cell-gym-2026-10-20
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 05-month
+- tapOn:
+    id: tab-stats
+- waitForAnimationToEnd
+- takeScreenshot: 06-stats
+- tapOn:
+    id: tab-month
+- tapOn: ${READ}
+- extendedWaitUntil:
+    visible:
+      id: editor-name
+    timeout: 15000
+# Up to the Frequency, so that its presets, the rule and the month's preview are all on screen.
+- scrollUntilVisible:
+    element: ${FREQUENCY}
+    direction: DOWN
+- swipe:
+    start: 50%, 82%
+    end: 50%, 22%
+    duration: 2400
+# Three seconds for the scroll bar to fade: nothing has this id, and the step is allowed to fail.
+- extendedWaitUntil:
+    visible:
+      id: nothing-has-this-id
+    timeout: 3000
+    optional: true
+- takeScreenshot: 02-frequency

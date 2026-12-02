@@ -567,3 +567,5 @@ Already declared in the binary: `app.json` → `ios.config.usesNonExemptEncrypti
 | 8 | Settings | Language, theme, reminders, export and backup rows and the "Tus datos viven en tu dispositivo" / "Your data lives on your device" footer |
 
 No screenshot may show prices, a paid plan or anything marked as coming later. An optional app preview video (the 20-second grid video of TR-80) can go with the screenshots.
+
+**Drafts, not entered (TR-80)**: [`../media/`](../media/) holds that video as an App Preview (`app-store/preview/`, 886 × 1920, in English and in Spanish) and five of these screens (1, 2, 4, 5 and 6) with a caption drawn above each, in the dark and in the light theme, at 1320 × 2868 and 1206 × 2622. None of it is in App Store Connect. [`../media/README.md`](../media/README.md) says how each file was made and what to look at before any of it goes up.

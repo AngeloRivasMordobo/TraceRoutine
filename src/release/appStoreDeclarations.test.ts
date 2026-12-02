@@ -1893,7 +1893,7 @@ describe('App Store declarations: what build 1.0.0 (1) does not do', () => {
 // ---------------------------------------------------------------------------------------------------------
 
 /** Every file in this public repo that talks about the store accounts. */
-const PUBLIC_FILES = [RECORD, JSON_FILE, LISTING, PLAY_RECORD, PLAY_LISTING, 'store/app-store/screenshots/README.md', 'docs/RELEASE-IOS.md', 'docs/privacy.html', 'docs/support.html', 'docs/index.html', 'README.md', 'CLAUDE.md', 'AGENTS.md'];
+const PUBLIC_FILES = [RECORD, JSON_FILE, LISTING, PLAY_RECORD, PLAY_LISTING, 'store/app-store/screenshots/README.md', 'store/media/README.md', 'docs/RELEASE-IOS.md', 'docs/privacy.html', 'docs/support.html', 'docs/index.html', 'README.md', 'CLAUDE.md', 'AGENTS.md'];
 /** MORDOBO TECHNOLOGIES LLC's Team ID: public (it signs every binary) and quoted in LISTING.md and RELEASE-IOS.md. */
 const PUBLIC_APPLE_IDS = ['CTC5PRH3D3'];
 

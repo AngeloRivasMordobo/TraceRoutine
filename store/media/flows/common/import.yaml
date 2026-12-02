@@ -1,0 +1,42 @@
+# Brings a backup in from the simulator's Files (TR-80): Settings → "Import backup" → the file, in "On My iPhone" →
+# "Replace everything". It waits until the toast that says so has gone, so no screenshot after it carries the toast.
+#   FILE     the backup's file name in Files ("On My iPhone")
+#   IMPORT   Settings' row, in the app's language: "Import backup" / "Importar respaldo"
+#   REPLACE  the alert's button: "Replace everything" / "Reemplazar todo"
+#   DONE     the toast: "Backup imported" / "Respaldo importado"
+appId: app.traceroutine
+---
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element: ${IMPORT}
+- tapOn: ${IMPORT}
+# The system's file picker opens on the folder it was last in. When that is not "On My iPhone", go there.
+- extendedWaitUntil:
+    visible: Browse
+    timeout: 15000
+- runFlow:
+    when:
+      notVisible:
+        id: ${FILE}, json
+    commands:
+      - tapOn: Browse
+      - tapOn:
+          text: On My iPhone
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: ${FILE}, json
+    timeout: 15000
+- tapOn:
+    id: ${FILE}, json
+- extendedWaitUntil:
+    visible: ${REPLACE}
+    timeout: 15000
+- tapOn: ${REPLACE}
+- extendedWaitUntil:
+    visible: ${DONE}
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: ${DONE}
+    timeout: 15000
