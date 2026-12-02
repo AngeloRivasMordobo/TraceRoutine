@@ -45,6 +45,7 @@ import { PersonSimpleRunIcon } from 'phosphor-react-native/src/icons/PersonSimpl
 import { PhoneIcon } from 'phosphor-react-native/src/icons/Phone';
 import { PillIcon } from 'phosphor-react-native/src/icons/Pill';
 import { PlantIcon } from 'phosphor-react-native/src/icons/Plant';
+import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { RepeatIcon } from 'phosphor-react-native/src/icons/Repeat';
 import { ShareNetworkIcon } from 'phosphor-react-native/src/icons/ShareNetwork';
@@ -112,8 +113,9 @@ export const UI = {
   close: XIcon,
   chat: ChatCircleIcon,
   privacy: ShieldCheckIcon,
-  // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings.
+  // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings, and the start of a run.
   routine: ListNumbersIcon,
+  play: PlayIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

@@ -13,7 +13,7 @@ import { toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
-import { withoutStep, withStep, withStepMinutes, withStepMoved, type Routine } from '../routines/routineModel';
+import { goOn, pauseTimer, runSteps, startRun, startTimer, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run } from '../routines/routineModel';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -27,6 +27,7 @@ import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ReorderRows } from '../ui/ReorderRows';
 import { RoutineForm } from '../ui/routines/RoutineForm';
+import { RunView } from '../ui/routines/RunView';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -3016,10 +3017,12 @@ describe('Routines (TR-94)', () => {
   const DAY = '2026-12-02';
   let Routines: ComponentType;
   let RoutineScreen: ComponentType;
+  let RunScreen: ComponentType;
   const add = (id: string, name: string, extra: Partial<Activity> = {}) =>
     appStore.upsertActivity({ ...newDraft(id, '2026-11-01'), name, reminder: null, freq: { type: 'daily' }, ...extra });
   const morning: Routine = { id: 'morning', name: 'Morning', activityIds: ['water', 'stretch', 'read'], stepMinutes: { stretch: 5, read: 20 } };
   const routines = () => appStore.getState().routines;
+  const logOf = (id: string) => Object.values(appStore.getState().logs).find((l) => l.activityId === id && l.date === DAY);
   /** Nothing logged, no routine, the five activities as they start. */
   const reset = () => {
     for (const r of routines()) appStore.deleteRoutine(r.id);
@@ -3034,26 +3037,116 @@ describe('Routines (TR-94)', () => {
   /** The style of the last control drawn labelled `label`. */
   const styleOf = (label: string) => [...pressables].reverse().find((p) => p.label === label)?.style;
   const labels = () => pressables.map((p) => p.label);
+  /** Words of praise, of guilt or of a streak, which no screen of a routine says. */
+  const DRAMA = /!|great|well done|congrat|awesome|streak|fail|missed|shame|bien hecho|felicidades|genial|racha|fallaste|culpa/i;
+  const events: { event: string; props?: Record<string, unknown> }[] = [];
+
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${DAY}T07:00:00`));
     appStore.refreshToday();
+    setAnalyticsSink({ track: (event, props) => { events.push({ event, props }); } });
     Routines = (await import('../../app/routines')).default;
     RoutineScreen = (await import('../../app/routine')).default;
+    RunScreen = (await import('../../app/run')).default;
   });
   afterAll(() => {
     for (const r of routines()) appStore.deleteRoutine(r.id);
     for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
     for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    setAnalyticsSink({ track: () => {} });
     vi.useRealTimers();
     appStore.refreshToday();
   });
   beforeEach(reset);
   afterEach(() => {
     hideToast();
+    events.length = 0;
     pointer.pressed = false;
     pointer.hovered = false;
     focus.all = false;
+  });
+
+  describe("Today's entry", () => {
+    const START = { en: 'Start Morning · 3 steps · 25 min', es: 'Empezar Morning · 3 pasos · 25 min' };
+    const HEARD = { en: 'Start Morning, 3 steps, 25 min', es: 'Empezar Morning, 3 pasos, 25 min' };
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`offers a routine with steps due today above the list, and a tap opens its run (${os}, ${lang})`, () => {
+          appStore.upsertRoutine(morning);
+          const { text } = render(Today, os, lang);
+          expect(text).toContain(START[lang]);
+          // Above the list: after the count of the day, before the first row.
+          expect(text.indexOf(START[lang])).toBeGreaterThan(text.indexOf(t('today.doneOf', { done: 0, total: 4 }, lang)));
+          expect(text.indexOf(START[lang])).toBeLessThan(text.indexOf('Water'));
+          expect(labels()).toContain(HEARD[lang]);
+          press(HEARD[lang]);
+          expect(route.pushed).toEqual([{ pathname: '/run', params: { id: 'morning' } }]);
+        });
+      }
+    }
+    it('is not there with no routine: Today is drawn as it was, to the letter', () => {
+      for (const id of ['water', 'stretch', 'read']) appStore.setLog(id, DAY, 'done');
+      for (const os of ['ios', 'android'] as const) {
+        for (const lang of LANGS) {
+          const before = render(Today, os, lang);
+          expect(before.text).not.toContain(t('routines.start', { name: 'Morning' }, lang));
+          // A routine with nothing left today, and one with nothing due today, draw nothing either.
+          appStore.upsertRoutine(morning);
+          appStore.upsertRoutine({ id: 'tuesdays', name: 'Tuesdays', activityIds: ['piano'] });
+          expect(render(Today, os, lang).html, `${os}, ${lang}`).toBe(before.html);
+          for (const r of routines()) appStore.deleteRoutine(r.id);
+        }
+      }
+    });
+    it('counts what is left of it: a step logged already, however, is not counted again', () => {
+      appStore.upsertRoutine(morning);
+      appStore.setLog('stretch', DAY, 'min');
+      expect(render(Today, 'ios', 'en').text).toContain('Start Morning · 2 steps · 20 min');
+      appStore.setLog('read', DAY, 'skip');
+      // One step, and no timer among what is left: no minutes.
+      expect(render(Today, 'ios', 'en').text).toContain('Start Morning · 1 step ');
+      expect(render(Today, 'android', 'es').text).toContain('Empezar Morning · 1 paso ');
+      expect(labels()).toContain('Empezar Morning, 1 paso');
+      appStore.setLog('water', DAY, 'done');
+      expect(render(Today, 'ios', 'en').text).not.toContain('Start Morning');
+    });
+    it('passes over an archived activity while it is archived, and an activity that is not due today', () => {
+      appStore.upsertRoutine({ ...morning, activityIds: ['water', 'stretch', 'read', 'piano', 'gym'] });
+      expect(render(Today, 'ios', 'en').text).toContain('Start Morning · 4 steps · 25 min'); // Gym is due, Piano is not
+      appStore.setArchived('read', true);
+      expect(render(Today, 'ios', 'en').text).toContain('Start Morning · 3 steps · 5 min');
+      appStore.setArchived('read', false);
+      expect(render(Today, 'ios', 'en').text).toContain('Start Morning · 4 steps · 25 min');
+    });
+    it('offers each routine, in the order of the list', () => {
+      appStore.upsertRoutine(morning);
+      appStore.upsertRoutine({ id: 'lift', name: 'Lift', activityIds: ['gym', 'water'] });
+      render(Today, 'ios', 'en');
+      expect(labels().filter((l) => l.startsWith('Start '))).toEqual(['Start Morning, 3 steps, 25 min', 'Start Lift, 2 steps']);
+      appStore.moveRoutine(1, 0);
+      render(Today, 'ios', 'en');
+      expect(labels().filter((l) => l.startsWith('Start '))).toEqual(['Start Lift, 2 steps', 'Start Morning, 3 steps, 25 min']);
+    });
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`is an action in the accent's line, with a primary button's tints pressed and hovered and the ring for keyboard focus (${mode})`, () => {
+        appStore.upsertRoutine(morning);
+        render(Today, 'ios', 'en', mode);
+        expect(styleOf(HEARD.en)).toMatchObject({ borderColor: th.accentLine, borderWidth: 1, backgroundColor: undefined, minHeight: 44 });
+        expect(styleOf(HEARD.en)).not.toHaveProperty('outlineColor');
+        pointer.pressed = true;
+        render(Today, 'ios', 'en', mode);
+        expect(styleOf(HEARD.en)?.backgroundColor).toBe(rgba(th.accent, 0.22));
+        pointer.pressed = false;
+        pointer.hovered = true;
+        render(Today, 'ios', 'en', mode);
+        expect(styleOf(HEARD.en)?.backgroundColor).toBe(rgba(th.accent, 0.12));
+        focus.all = true;
+        render(Today, 'ios', 'en', mode);
+        expect(styleOf(HEARD.en)).toMatchObject({ outlineWidth: 2, outlineColor: th.accent, outlineOffset: 2 });
+      });
+    }
   });
 
   describe('in Settings', () => {
@@ -3387,6 +3480,249 @@ describe('Routines (TR-94)', () => {
       expect(calls.moved).toEqual([[2, 1], [0, 1]]);
       expect(() => accessibilityAction('One', 'moveEarlier')).toThrow(); // the first has nowhere earlier to go
       expect(() => accessibilityAction('Three', 'moveLater')).toThrow();
+    });
+  });
+
+  describe('a run, as it is drawn', () => {
+    const T0 = Date.UTC(2026, 11, 2, 7, 0, 0);
+    const MIN = 60_000;
+    const calls = { done: 0, skipped: 0, previous: 0, toggled: 0, left: 0 };
+    const view = { routine: morning, run: null as Run | null, now: T0 };
+    /** The steps Morning offers today, as the store has them now. */
+    const steps = (routine: Routine = view.routine) => {
+      const s = appStore.getState();
+      return runSteps(routine, s.activities, DAY, logLookup(s.logs));
+    };
+    function RunHarness() {
+      const offered = steps();
+      return createElement(RunView, {
+        routine: view.routine,
+        steps: offered,
+        run: view.run ?? startRun(offered),
+        now: view.now,
+        day: DAY,
+        onDone: () => { calls.done += 1; },
+        onSkip: () => { calls.skipped += 1; },
+        onPrevious: () => { calls.previous += 1; },
+        onToggleTimer: () => { calls.toggled += 1; },
+        onLeave: () => { calls.left += 1; },
+      });
+    }
+    /** A run of Morning at its step `at`, the timers as given. */
+    const at = (index: number, timers: Run['timers'] = {}): Run => ({ ...startRun(steps()), at: index, timers });
+    afterEach(() => {
+      Object.assign(calls, { done: 0, skipped: 0, previous: 0, toggled: 0, left: 0 });
+      Object.assign(view, { routine: morning, run: null, now: T0 });
+    });
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`shows the step, where the run is, Done and "Skip this step", and no Previous on the first (${os}, ${lang})`, () => {
+          const { text } = render(RunHarness, os, lang);
+          expect(text).toContain(`Morning ${t('routines.stepOf', { n: 1, total: 3 }, lang)}`);
+          expect(text).toContain('Water');
+          expect(labels()).toEqual([t('routines.leave', undefined, lang), t('routines.done', undefined, lang), t('routines.skipStep', undefined, lang)]);
+          press(t('routines.done', undefined, lang));
+          press(t('routines.skipStep', undefined, lang));
+          press(t('routines.leave', undefined, lang));
+          expect(calls).toEqual({ done: 1, skipped: 1, previous: 0, toggled: 0, left: 1 });
+          expect(text).not.toMatch(DRAMA);
+          expect(text).not.toMatch(PURCHASE_WORDS);
+        });
+        it(`gives a step with minutes its timer: to start, counting, paused, and at its end (${os}, ${lang})`, () => {
+          view.run = at(1);
+          let { text, html } = render(RunHarness, os, lang);
+          expect(text).toContain(`Stretch 5:00 ${t('routines.startTimer', undefined, lang)}`);
+          expect(html).toContain(`aria-label="${t('routines.timeLeft', { time: '5:00' }, lang)}"`);
+          expect(labels()).toContain(t('routines.previous', undefined, lang));
+          press(t('routines.startTimer', undefined, lang));
+          press(t('routines.previous', undefined, lang));
+          expect(calls).toMatchObject({ toggled: 1, previous: 1 });
+          // Started 65 seconds ago.
+          view.run = at(1, { stretch: startTimer(NO_TIMER, T0 - 65_000, 5) });
+          ({ text } = render(RunHarness, os, lang));
+          expect(text).toContain(`Stretch 3:55 ${t('routines.pauseTimer', undefined, lang)}`);
+          // Paused after 90 seconds, some time ago: the pause does not count.
+          view.run = at(1, { stretch: pauseTimer(startTimer(NO_TIMER, T0 - 60 * MIN, 5), T0 - 60 * MIN + 90_000, 5) });
+          ({ text } = render(RunHarness, os, lang));
+          expect(text).toContain(`Stretch 3:30 ${t('routines.resumeTimer', undefined, lang)}`);
+          // Started six minutes ago: it stopped at its five.
+          view.run = at(1, { stretch: startTimer(NO_TIMER, T0 - 6 * MIN, 5) });
+          ({ text, html } = render(RunHarness, os, lang));
+          expect(text).toContain(`Stretch 0:00 ${t('routines.timeUp', undefined, lang)}`);
+          expect(html.replace(/&#x27;/g, "'")).toContain(`aria-label="${t('routines.timeUp', undefined, lang)}"`);
+          expect(labels()).not.toContain(t('routines.pauseTimer', undefined, lang));
+          expect(labels()).toContain(t('routines.done', undefined, lang)); // Done is still there
+        });
+        it(`shows a step already logged today as what it was logged as, with nothing to do but go on (${os}, ${lang})`, () => {
+          appStore.setLog('water', DAY, 'done');
+          appStore.setLog('stretch', DAY, 'min', { value: 12 });
+          appStore.setLog('read', DAY, 'skip', { reason: 'noTime' });
+          const logged = [t('states.done', undefined, lang), `${t('states.min', undefined, lang)} · 12 min`, t('states.skip', undefined, lang)];
+          for (const [i, name] of ['Water', 'Stretch', 'Read'].entries()) {
+            view.run = at(i);
+            const { text } = render(RunHarness, os, lang);
+            expect(text, name).toContain(`${name} ${t('routines.already', { state: logged[i] }, lang)}`);
+            expect(labels()).toContain(t('routines.next', undefined, lang));
+            expect(labels()).not.toContain(t('routines.done', undefined, lang));
+            expect(labels()).not.toContain(t('routines.skipStep', undefined, lang));
+            expect(labels()).not.toContain(t('routines.startTimer', undefined, lang));
+          }
+          press(t('routines.next', undefined, lang));
+          expect(calls).toMatchObject({ done: 0, skipped: 1 });
+        });
+        it(`lists at its end what was done, in the words of the states, with no praise and no guilt (${os}, ${lang})`, () => {
+          appStore.setLog('water', DAY, 'done');
+          appStore.setLog('stretch', DAY, 'done', { value: 5 });
+          view.run = at(3);
+          const { text } = render(RunHarness, os, lang);
+          expect(text).toContain(t('routines.end', undefined, lang).toUpperCase());
+          expect(text).toContain(t('today.doneOf', { done: 2, total: 3 }, lang));
+          expect(text).toContain(`Water ${t('states.done', undefined, lang)}`);
+          expect(text).toContain(`Stretch ${t('states.done', undefined, lang)} · 5 min`);
+          expect(text).toContain(`Read ${t('states.pending', undefined, lang)}`);
+          expect(text).toContain(t('routines.pendingStays', undefined, lang));
+          expect(text).not.toMatch(DRAMA);
+          expect(labels()).toEqual([t('routines.leave', undefined, lang), t('routines.backToToday', undefined, lang), t('routines.previous', undefined, lang)]);
+          press(t('routines.backToToday', undefined, lang));
+          press(t('routines.previous', undefined, lang));
+          expect(calls).toMatchObject({ left: 1, previous: 1 });
+          // With every step logged, nothing is said to be pending.
+          appStore.setLog('read', DAY, 'done', { value: 2.5 });
+          const all = render(RunHarness, os, lang).text;
+          expect(all).toContain(t('today.doneOf', { done: 3, total: 3 }, lang));
+          expect(all).toContain(`Read ${t('states.done', undefined, lang)} · ${lang === 'es' ? '2,5' : '2.5'} pages`);
+          expect(all).not.toContain(t('routines.pendingStays', undefined, lang));
+        });
+      }
+    }
+    it('counts its timer from clock times: an hour away from the app is an hour off the timer', () => {
+      view.routine = { ...morning, stepMinutes: { stretch: 90 } };
+      view.run = at(1, { stretch: startTimer(NO_TIMER, T0, 90) });
+      expect(render(RunHarness, 'ios', 'en').text).toContain('Stretch 1:30:00 Pause');
+      view.now = T0 + 61 * MIN; // nothing ticked in between
+      expect(render(RunHarness, 'ios', 'en').text).toContain('Stretch 29:00 Pause');
+      view.now = T0 + 5 * 60 * MIN;
+      expect(render(RunHarness, 'ios', 'en').text).toContain("Stretch 0:00 Time's up");
+    });
+    it('keeps the time a step ran when the run comes back to it', () => {
+      let run = toggleTimer(at(1), T0, 5);
+      run = goOn(run, T0 + 2 * MIN, 5); // left for Read after two minutes: the timer is paused there
+      view.run = { ...run, at: 1 };
+      view.now = T0 + 30 * MIN;
+      expect(render(RunHarness, 'android', 'es').text).toContain('Stretch 3:00 Continuar');
+    });
+    it("names the step of a cycle in Today's words", () => {
+      add('lift', 'Lift', { start: DAY, freq: { type: 'cycle', steps: [{ label: 'Push' }, { label: 'Pull' }, { label: 'Rest', rest: true }] } });
+      view.routine = { id: 'c', name: 'Gym day', activityIds: ['lift'] };
+      expect(render(RunHarness, 'ios', 'en').text).toContain('Lift Today: Push · cycle of 3');
+      expect(render(RunHarness, 'ios', 'es').text).toContain('Lift Hoy: Push · ciclo de 3');
+    });
+    it('says so when nothing of the routine is due today', () => {
+      view.routine = { id: 't', name: 'Tuesdays', activityIds: ['piano'] };
+      for (const lang of LANGS) {
+        const { text } = render(RunHarness, 'ios', lang);
+        expect(text).toContain(t('routines.nothingDue', undefined, lang));
+        expect(labels()).toEqual([t('routines.leave', undefined, lang), t('routines.backToToday', undefined, lang)]);
+      }
+    });
+    it('draws its bar as far as the run has gone, and the timer in the ink of the theme, the accent at its end', () => {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        view.run = at(1);
+        expect(render(RunHarness, 'ios', 'en', mode).html).toContain(`data-color="${th.text}">5:00</span>`);
+        view.run = at(1, { stretch: startTimer(NO_TIMER, T0 - 6 * MIN, 5) });
+        expect(render(RunHarness, 'ios', 'en', mode).html).toContain(`data-color="${th.accentText}">0:00</span>`);
+      }
+    });
+  });
+
+  describe('a run', () => {
+    beforeEach(() => {
+      appStore.upsertRoutine({ ...morning, activityIds: ['piano', 'water', 'stretch', 'read'] });
+      route.params = { id: 'morning' };
+    });
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`offers only the steps due today, and Done logs the step through the store and goes on (${os}, ${lang})`, async () => {
+          const { text } = render(RunScreen, os, lang);
+          expect(text).toContain(`Morning ${t('routines.stepOf', { n: 1, total: 3 }, lang)}`); // Piano is not due on a Wednesday
+          expect(text).toContain('Water');
+          press(t('routines.done', undefined, lang));
+          await settle();
+          expect(logOf('water')).toMatchObject({ state: 'done', value: null });
+          expect(haptics.played).toEqual([FEEL.done[os]]);
+          expect(events).toEqual([{ event: 'complete', props: { type: 'daily', source: 'routine' } }]);
+          const said = `${t('routines.stepOf', { n: 2, total: 3 }, lang)}: Stretch`;
+          expect(announced).toEqual([os === 'ios' ? { message: said, queue: true } : { message: said }]);
+          // Opened again, it starts at the first step still to do.
+          expect(render(RunScreen, os, lang).text).toContain(`Morning ${t('routines.stepOf', { n: 2, total: 3 }, lang)}`);
+        });
+        it(`"Skip this step" logs nothing and goes on, and Previous goes back (${os}, ${lang})`, async () => {
+          appStore.setLog('water', DAY, 'done');
+          render(RunScreen, os, lang); // at Stretch
+          const before = appStore.getState().logs;
+          press(t('routines.skipStep', undefined, lang));
+          press(t('routines.previous', undefined, lang));
+          await settle();
+          expect(appStore.getState().logs).toBe(before);
+          expect(events).toEqual([]);
+          expect(haptics.played).toEqual([]);
+          expect(announced.map((a) => a.message)).toEqual([`${t('routines.stepOf', { n: 3, total: 3 }, lang)}: Read`, `${t('routines.stepOf', { n: 1, total: 3 }, lang)}: Water`]);
+        });
+      }
+    }
+    it('logs no value for minutes with no timer run, for an amount or for a check', async () => {
+      for (const [id, name] of [['water', 'Water'], ['stretch', 'Stretch'], ['read', 'Read']]) {
+        expect(render(RunScreen, 'ios', 'en').text).toContain(name);
+        press('Done');
+        await settle();
+        expect(logOf(id), id).toMatchObject({ state: 'done', value: null });
+      }
+      expect(events.map((e) => e.props)).toEqual([{ type: 'daily', source: 'routine' }, { type: 'daily', source: 'routine' }, { type: 'daily', source: 'routine' }]);
+      // After the last step a screen reader is told the run is at its end, which says what was done.
+      expect(announced.at(-1)?.message).toBe(t('routines.end', undefined, 'en'));
+      const { text } = render(RunScreen, 'ios', 'en');
+      expect(text).toContain('3 of 3 done');
+      expect(text).toContain('Water done Stretch done Read done');
+    });
+    it('keeps what was logged when it is left halfway', async () => {
+      render(RunScreen, 'android', 'en');
+      press('Done');
+      await settle();
+      render(RunScreen, 'android', 'en');
+      press(t('routines.leave', undefined, 'en'));
+      expect(route.backs).toBe(1);
+      expect(logOf('water')).toMatchObject({ state: 'done' });
+      expect(logOf('stretch')).toBeUndefined();
+      // Today still offers what is left of it.
+      expect(render(Today, 'android', 'en').text).toContain('Start Morning · 2 steps · 25 min');
+    });
+    it('leaves for Today when nothing is under it (a link)', () => {
+      route.canGoBack = false;
+      render(RunScreen, 'ios', 'en');
+      press(t('routines.leave', undefined, 'en'));
+      expect(route.replaced).toEqual(['/(tabs)']);
+    });
+    it('leaves a step already logged as it is: its state, its value and its note', async () => {
+      appStore.setLog('stretch', DAY, 'min', { value: 3, note: 'stiff' });
+      appStore.setLog('read', DAY, 'skip', { reason: 'noTime' });
+      render(RunScreen, 'ios', 'en'); // Water is the only step still to do
+      press('Done');
+      await settle();
+      expect(logOf('water')).toMatchObject({ state: 'done' });
+      expect(logOf('stretch')).toMatchObject({ state: 'min', value: 3, note: 'stiff' });
+      expect(logOf('read')).toMatchObject({ state: 'skip', reason: 'noTime' });
+      // The run goes on to Stretch, which shows what it was logged as and offers only to go on.
+      expect(announced.at(-1)?.message).toBe('Step 2 of 3: Stretch');
+    });
+    it('says the screen does not exist for a routine that is not there, with the way to Today', () => {
+      route.params = { id: 'deleted' };
+      for (const lang of LANGS) {
+        const { text } = render(RunScreen, 'ios', lang);
+        expect(text).toContain(t('notFound.body', undefined, lang));
+        press(t('notFound.goToday', undefined, lang));
+      }
+      expect(route.backs).toBe(2);
     });
   });
 });
