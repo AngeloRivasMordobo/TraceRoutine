@@ -9,6 +9,7 @@
 
 import { Platform } from 'react-native';
 import type { CellState } from '../engine';
+import type { CellStyle } from './appearance';
 
 export const neutral = {
   100: '#f3f5fe',
@@ -139,6 +140,11 @@ export interface Theme {
   lineStrong: string;
   section: string;
   sectionGlow: string;
+  /**
+   * How a day of Month is drawn (TR-98): the canvas's style A, filled, unless Settings → Appearance chose B, outlined,
+   * or C, dots. It rides on the theme so that every cell follows the choice wherever it is drawn: `cellLook` reads it.
+   */
+  cellStyle: CellStyle;
 }
 
 export const dark: Theme = {
@@ -178,6 +184,7 @@ export const dark: Theme = {
   lineStrong: neutral[500],
   section: '#262a60',
   sectionGlow: '#353b80',
+  cellStyle: 'filled',
 };
 
 export const light: Theme = {
@@ -223,7 +230,16 @@ export const light: Theme = {
   lineStrong: neutral[500],
   section: accentRamp[100],
   sectionGlow: accentRamp[200],
+  cellStyle: 'filled',
 };
+
+/**
+ * A theme drawn with the appearance choices of Settings (TR-98, src/ui/appearance.ts). With the defaults it is the
+ * theme itself, the very same object, so nothing is drawn differently until someone chooses.
+ */
+export function withAppearance(th: Theme, { cellStyle }: { cellStyle: CellStyle }): Theme {
+  return cellStyle === th.cellStyle ? th : { ...th, cellStyle };
+}
 
 /** 0.7× density: base unit 2.8 px (2.8, 5.6, 8.4, 11.2, 16.8, 22.4). */
 export const space = { 1: 2.8, 2: 5.6, 3: 8.4, 4: 11.2, 5: 14, 6: 16.8, 8: 22.4, 10: 28, 12: 33.6 } as const;
@@ -307,24 +323,59 @@ export const TEXT_SCALE = { cell: 1, preview: 1.3 } as const;
  * - a missed day's outline is `missedLine`, at 3:1 or more on the ground;
  * - an off day's hairline is the theme's line at 55 %: the canvas's neutral-800 on the dark ground, and neutral-400 on
  *   the light one, where neutral-800 at 55 % read stronger than a missed day.
+ *
+ * Settings → Appearance offers the canvas's other two styles (TR-98), drawn by the same `cellLook` and the same `Cell`:
+ * - C, dots (canvas 1d, "puntos"): style A in circles. Nothing else changes, so TR-123's rule holds as it does in A.
+ * - B, outlined (canvas 1c, "delineado"): every day is an outline, and a done day fills in. Done is the hue's line at
+ *   1.5 over the hue at 38 %; the minimum the same line dashed, with no fill; a day to do, or available, the hue's line
+ *   at 1 point and 45 %; a skipped day the neutral outline of the canvas's card, at 1.5, with the dash style A gives it;
+ *   a missed day and an off day keep the lines they have in A, the canvas drawing no missed day. The canvas's 45 % reads
+ *   at 2.2 to 2.7:1 on the dark ground: more than an off day's hairline, less than the 3:1 TR-123 asks of a line that is
+ *   seen. The canvas is kept there, so in this style three pairs of a row are told apart by less than the rule asks
+ *   (`tokens.test.ts` lists them): a day to do against an off day, an available day against an off day, and a day to do
+ *   against a missed one, both empty outlines, which differ by their colour and by the side of today they are on. The
+ *   light theme, which the canvas does not draw, takes the hue at 75 %, at 3:1 or more, since 45 % read at 1.9:1 there,
+ *   1.5:1 from an off day.
  */
 
-/** The canvas's strengths: the tint of a day to do and of the minimum's top half, of an available day, of an off day's line. */
-const CELL_TINT = { soft: 0.14, flex: 0.08, off: 0.55 } as const;
+/** The canvas's strengths: the tint of a day to do and of the minimum's top half, of an available day, of an off day's line, of the outlined style's done day. */
+const CELL_TINT = { soft: 0.14, flex: 0.08, off: 0.55, outlinedDone: 0.38 } as const;
+/** The outlined style's line round a day to do: the canvas's 45 % of the hue on the dark ground, 75 % on the light one. */
+const OUTLINED_DUE = { dark: 0.45, light: 0.75 } as const;
+/** The line of a done, minimum or skipped day in the outlined style: the canvas's 1.5. Every other line is 1 point. */
+const OUTLINED_WEIGHT = 1.5;
 
-/** What a day draws: its fill and its 1-point line ('transparent' for none), the minimum's half, the skipped day's dash, a letter's ink. */
+/**
+ * What a day draws: its fill and its line ('transparent' for none), the line's width and whether it is dashed, the
+ * minimum's half, the skipped day's dash, a letter's ink, and whether it is a circle.
+ */
 export interface CellLook {
   fill: string;
   line: string;
+  /** The line's width in points: 1, or the outlined style's 1.5 round a done, minimum or skipped day. */
+  lineWidth: number;
+  /** A dashed line: the outlined style's minimum. */
+  dashed: boolean;
   half: boolean;
   /** The colour of the dash across a skipped day, or null. */
   dash: string | null;
   ink: string;
+  /** A circle rather than a rounded square: the dots style. */
+  round: boolean;
 }
 
-/** The look of a day in `state`, for an activity of the hue `hue`, in the theme `th`. */
-export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
-  const look: CellLook = { fill: 'transparent', line: 'transparent', half: false, dash: null, ink: th.muted };
+/** The look of a day in `state`, for an activity of the hue `hue`, in the theme `th`, in the theme's cell style or in `style`. */
+export function cellLook(state: CellState, hue: string, th: Theme, style: CellStyle = th.cellStyle): CellLook {
+  if (style === 'outlined') return outlinedLook(state, hue, th);
+  return { ...filledLook(state, hue, th), round: style === 'dots' };
+}
+
+/** A day with nothing drawn yet, in the shape every style starts from. */
+const blank = (th: Theme): CellLook => ({ fill: 'transparent', line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, ink: th.muted, round: false });
+
+/** Style A, filled, which style C draws in circles. */
+function filledLook(state: CellState, hue: string, th: Theme): CellLook {
+  const look = blank(th);
   switch (state) {
     case 'done':
       return { ...look, fill: hue, ink: th.onAccent };
@@ -343,6 +394,30 @@ export function cellLook(state: CellState, hue: string, th: Theme): CellLook {
     case 'flex-future':
       return { ...look, fill: rgba(hue, CELL_TINT.flex), ink: hue };
     default: // 'none': a day this activity is not scheduled on
+      return { ...look, line: rgba(th.line, CELL_TINT.off) };
+  }
+}
+
+/** Style B, outlined: outlines that fill in as the days are done. */
+function outlinedLook(state: CellState, hue: string, th: Theme): CellLook {
+  const look = blank(th);
+  switch (state) {
+    case 'done':
+      return { ...look, fill: rgba(hue, CELL_TINT.outlinedDone), line: hue, lineWidth: OUTLINED_WEIGHT, ink: th.text };
+    case 'min':
+      return { ...look, line: hue, lineWidth: OUTLINED_WEIGHT, dashed: true, ink: th.text };
+    // The neutral outline of the canvas's card (its neutral-800), with the dash a skipped day carries in every style.
+    case 'skip':
+      return { ...look, line: th.line, lineWidth: OUTLINED_WEIGHT, dash: th.faint };
+    // The canvas draws a day to do and an available day alike here: neither is filled in yet.
+    case 'pending':
+    case 'future':
+    case 'flex':
+    case 'flex-future':
+      return { ...look, line: rgba(hue, OUTLINED_DUE[th.name]), ink: hue };
+    case 'missed':
+      return { ...look, line: th.missedLine };
+    default:
       return { ...look, line: rgba(th.line, CELL_TINT.off) };
   }
 }
@@ -417,10 +492,12 @@ export const fieldFocus = (th: Theme) => ({ borderColor: th.accent, ...focusRing
 /**
  * Keyboard focus on a Month cell: the ring 2 inside it, since the next day is a point and a half away. On a done day
  * (`solid`) the hue swallowed the accent (1.0 to 1.6:1), so the ring takes the ink drawn on a solid hue (`onAccent`),
- * at 5.7:1 or more; on every other day it is the accent, at 4.2:1 or more on what it lies on (TR-150).
+ * at 5.7:1 or more; on every other day it is the accent, at 4.2:1 or more on what it lies on (TR-150). The outlined
+ * style's done day is the hue at 38 %, where the accent read at 2.4:1 and `onAccent` at 2:1: there the ring takes the
+ * text colour, at 6:1 or more (TR-98).
  */
-export function cellFocusRing(th: Theme, solid: boolean) {
-  return { ...focusRing(th, true), outlineColor: solid ? th.onAccent : th.accent };
+export function cellFocusRing(th: Theme, solid: boolean, style: CellStyle = th.cellStyle) {
+  return { ...focusRing(th, true), outlineColor: !solid ? th.accent : style === 'outlined' ? th.text : th.onAccent };
 }
 
 /** How far Today's check and a Month cell shrink while pressed. */

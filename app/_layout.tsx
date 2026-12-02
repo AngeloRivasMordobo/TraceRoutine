@@ -24,6 +24,8 @@ initSentry();
 
 function RootLayout() {
   const themeMode = useAppStore((s) => s.themeMode);
+  // The appearance choices of Settings ride on the theme, so every screen follows them as it follows the theme (TR-98).
+  const cellStyle = useAppStore((s) => s.cellStyle);
   const ready = useAppStore((s) => s.ready);
   // Nocturne is set in Inter at 400 and 500 — the readme forbids heavier headings.
   // React Native picks a face by family name, so each weight registers under the
@@ -68,7 +70,7 @@ function RootLayout() {
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
   return (
-    <ThemeProvider mode={themeMode}>
+    <ThemeProvider mode={themeMode} cellStyle={cellStyle}>
       <RootStack />
     </ThemeProvider>
   );

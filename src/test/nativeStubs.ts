@@ -60,14 +60,22 @@ function flatStyle(style: unknown): Record<string, unknown> {
 }
 
 /**
+ * Whether the hosts also write out a view's shape: its border's width, its style when it is not solid, and its
+ * corners' radius (a Month day in each cell style, TR-98). Off unless a case turns it on, so the markup every other
+ * case reads stays as it is; `resetStubs` leaves it alone.
+ */
+export const shapes = { on: false };
+
+/**
  * The colours a test may check (a label against its background, a faded view, a focus ring's outline, a border such as
  * a Month day's outline or a focused field's), the bottom padding (a sheet that has to end above the Android
  * navigation bar), the z-index (a view that has to take taps before a later sibling) and the least height (a spacer
- * that keeps a slop off the control above it), as data attributes.
+ * that keeps a slop off the control above it), as data attributes; and, while `shapes.on`, the view's shape.
  */
 const colours = (style: unknown) => {
   const s = flatStyle(style);
-  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor), 'data-min-height': attr(s.minHeight), 'data-border-color': attr(s.borderColor) };
+  const shape = shapes.on ? { 'data-border-width': attr(s.borderWidth), 'data-border-style': attr(s.borderStyle), 'data-border-radius': attr(s.borderRadius) } : {};
+  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor), 'data-min-height': attr(s.minHeight), 'data-border-color': attr(s.borderColor), ...shape };
 };
 
 /** The text inside a node, as a screen reader would read a button without a label. */

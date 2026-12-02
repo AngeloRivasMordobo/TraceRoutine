@@ -5,6 +5,8 @@
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createElement, Fragment, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +18,7 @@ import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, shapes, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
@@ -24,9 +26,10 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
+import { CELL_STYLES, type CellStyle } from '../ui/appearance';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
+import { accentRamp, activityColors, cellLook, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -203,14 +206,18 @@ let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
-const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
+const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; children?: ReactNode }>;
 
-/** What the screen shows on `os`, in `lang` (and in the theme `mode`, dark by default as in the app). */
+/**
+ * What the screen shows on `os`, in `lang` (and in the theme `mode`, dark by default as in the app). The theme carries
+ * the store's appearance choices, as app/_layout.tsx hands them to it (TR-98): the defaults unless a case chose others.
+ */
 function render(screen: ComponentType, os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark'): { html: string; text: string } {
   resetStubs();
   platform.OS = os;
   appStore.setLang(lang);
-  const html = renderToStaticMarkup(createElement(Themed, { mode }, createElement(screen)));
+  const { cellStyle } = appStore.getState();
+  const html = renderToStaticMarkup(createElement(Themed, { mode, cellStyle }, createElement(screen)));
   return { html, text: visibleText(html) };
 }
 
@@ -3003,5 +3010,150 @@ describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () 
     expect(text).toContain('Read 0 times –');
     expect(text).not.toContain('avg');
     expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
+  });
+});
+
+describe("Month in the cell style Settings → Appearance chose (TR-98)", () => {
+  // The canvas's three styles, drawn by the one Cell from the one cellLook (src/ui/tokens.ts): A filled, the default,
+  // B outlined, C dots. The choice rides on the theme, so the rows, the legend and the dimmed grid all follow it, and
+  // nothing but the drawing changes: the same days, the same words, the same controls.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00')); // a Thursday
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    // Every other day from the 17th, sky: done on the 17th, the minimum on the 19th, skipped on the 21st, nothing on
+    // the 23rd (missed) nor the 25th, due today the 27th and again on the 29th; and twice a week, amber.
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-17'), name: 'Walk', color: 'sky', reminder: null, freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-17'), name: 'Swim', color: 'amber', reminder: null, freq: { type: 'perWeek', times: 2 } });
+    appStore.setLog('walk', '2026-08-17', 'done');
+    appStore.setLog('walk', '2026-08-19', 'min');
+    appStore.setLog('walk', '2026-08-21', 'skip');
+    shapes.on = true;
+  });
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setCellStyle('filled');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  /** The days of Walk's row and of Swim's whose state the cases read, with the state each shows. */
+  const DAYS: [string, string, CellState][] = [
+    ['Walk', '2026-08-17', 'done'], ['Walk', '2026-08-19', 'min'], ['Walk', '2026-08-21', 'skip'], ['Walk', '2026-08-23', 'missed'], ['Walk', '2026-08-27', 'pending'],
+    ['Walk', '2026-08-29', 'future'], ['Walk', '2026-08-28', 'none'], ['Swim', '2026-08-27', 'flex'], ['Swim', '2026-08-29', 'flex-future'],
+  ];
+  /** A view's attributes, as the stubs write them out. */
+  const attrs = (tag: string) => Object.fromEntries([...tag.matchAll(/ ([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  /** The box of the day `label` names: the view the cell's button holds. */
+  const box = (html: string, label: string) => attrs(html.match(new RegExp(`<button aria-label="${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*><div([^>]*)>`))?.[1] ?? ' data-missing="1"');
+  const dayLabel = (name: string, date: string, state: CellState, lang: Lang) => t('month.cellLabel', { name, date: formatShortDate(date, lang), state: t(`states.${state}`, undefined, lang) }, lang);
+  /** What a box has to show for the look `cellLook` gives: its colours, its line and its corners, at Month's 9.5 points. */
+  const drawnAs = (look: ReturnType<typeof cellLook>, size = 9.5) => ({
+    'data-bg': look.fill,
+    'data-border-color': look.line,
+    'data-border-width': String(look.lineWidth),
+    'data-border-radius': String(look.round ? size / 2 : 3),
+    ...(look.dashed ? { 'data-border-style': 'dashed' } : {}),
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws each day in the chosen style, and the same days, words and controls in all three (${os}, ${lang})`, () => {
+        const seen: Record<string, { labels: string[]; text: string }> = {};
+        for (const style of CELL_STYLES) {
+          appStore.setCellStyle(style);
+          const { html, text } = render(Month, os, lang);
+          seen[style] = { labels: pressables.map((p) => p.label), text };
+          for (const [name, date, state] of DAYS) {
+            const hue = name === 'Walk' ? dark.hues.sky : dark.hues.amber;
+            const drawn = box(html, dayLabel(name, date, state, lang));
+            expect(drawn, `${style} ${name} ${date} ${state}`).toMatchObject(drawnAs(cellLook(state, hue, dark, style)));
+            if (!cellLook(state, hue, dark, style).dashed) expect(drawn, `${style} ${state}`).not.toHaveProperty('data-border-style');
+            // Today keeps its ring in every style.
+            expect(drawn['data-outline-color'], `${style} ${date}`).toBe(date === '2026-08-27' ? dark.kicker : undefined);
+          }
+        }
+        expect(seen.outlined).toEqual(seen.filled);
+        expect(seen.dots).toEqual(seen.filled);
+        expect(seen.filled.labels).toContain(dayLabel('Walk', '2026-08-19', 'min', lang));
+      });
+    }
+  }
+  it('draws the default as build 1.0.1 did: squares with a 1-point line, a solid hue, a tint, a grey with its dash', () => {
+    const { html } = render(Month, 'ios', 'en');
+    const day = (date: string, state: CellState) => box(html, dayLabel('Walk', date, state, 'en'));
+    const square = { 'data-border-width': '1', 'data-border-radius': '3' };
+    expect(day('2026-08-17', 'done')).toEqual({ 'data-bg': activityColors.sky, 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-19', 'min')).toEqual({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-21', 'skip')).toEqual({ 'data-bg': neutral[900], 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-23', 'missed')).toEqual({ 'data-bg': 'transparent', 'data-border-color': neutral[600], ...square });
+    expect(day('2026-08-29', 'future')).toEqual({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-28', 'none')).toEqual({ 'data-bg': 'transparent', 'data-border-color': rgba(neutral[800], 0.55), ...square });
+    expect(box(html, dayLabel('Swim', '2026-08-29', 'flex-future', 'en'))).toEqual({ 'data-bg': rgba(activityColors.amber, 0.08), 'data-border-color': 'transparent', ...square });
+  });
+  it("draws the outlined style as the canvas's card 1c, in both themes: a done day filled in at 38 %, the minimum dashed, a skipped day outlined with its dash", () => {
+    appStore.setCellStyle('outlined');
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const { html } = render(Month, 'android', 'en', mode);
+      const day = (date: string, state: CellState) => box(html, dayLabel('Walk', date, state, 'en'));
+      const sky = th.hues.sky;
+      expect(day('2026-08-17', 'done'), mode).toEqual({ 'data-bg': rgba(sky, 0.38), 'data-border-color': sky, 'data-border-width': '1.5', 'data-border-radius': '3' });
+      expect(day('2026-08-19', 'min'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': sky, 'data-border-width': '1.5', 'data-border-style': 'dashed', 'data-border-radius': '3' });
+      expect(day('2026-08-21', 'skip'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': th.line, 'data-border-width': '1.5', 'data-border-radius': '3' });
+      expect(day('2026-08-29', 'future'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': rgba(sky, mode === 'dark' ? 0.45 : 0.75), 'data-border-width': '1', 'data-border-radius': '3' });
+      // The minimum is its dashes here: no half is drawn in it. A skipped day keeps the dash across it.
+      expect(html, mode).not.toContain(`<div data-bg="${sky}"`);
+      expect(html.split(`<div data-bg="${th.faint}" data-border-radius="0.5"></div>`).length - 1, mode).toBe(2); // Walk's 21st and the legend's swatch
+    }
+  });
+  it('draws the dots style in circles, the legend and the minimum\'s half with them', () => {
+    appStore.setCellStyle('dots');
+    const { html } = render(Month, 'ios', 'es');
+    const circles = html.split('data-border-radius="4.75"').length - 1;
+    expect(circles).toBe(31 * 2); // every day of both rows, at Month's 9.5 points
+    expect(html.split('data-border-radius="5"').length - 1).toBe(6); // the legend's six swatches, at 10
+    expect(html).not.toContain('data-border-radius="3"');
+    expect(box(html, dayLabel('Walk', '2026-08-19', 'min', 'es'))).toMatchObject({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-radius': '4.75' });
+  });
+  for (const style of CELL_STYLES) {
+    it(`draws the legend's six swatches in the ${style} style, in the meter's colour`, () => {
+      appStore.setCellStyle(style);
+      const { html } = render(Month, 'android', 'en');
+      for (const state of ['done', 'min', 'skip', 'pending', 'missed', 'none'] as const) {
+        const swatch = attrs(html.match(new RegExp(`<div([^>]*)>(?:<div[^>]*></div>)*</div><span[^>]*>${t(`states.${state}`, undefined, 'en')}</span>`))?.[1] ?? ' data-missing="1"');
+        expect(swatch, state).toMatchObject(drawnAs(cellLook(state, dark.meter, dark, style), 10));
+      }
+    });
+  }
+  it('draws the dimmed grid of a Month with no activity in the chosen style too (TR-73)', () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    appStore.setCellStyle('outlined');
+    const outlined = render(Month, 'ios', 'en').html;
+    expect(outlined.split(`data-bg="${rgba(activityColors.sky, 0.38)}" data-border-color="${activityColors.sky}" data-border-width="1.5"`).length - 1).toBe(31);
+    appStore.setCellStyle('dots');
+    expect(render(Month, 'ios', 'en').html.split(`data-bg="${activityColors.teal}" data-border-color="transparent" data-border-width="1" data-border-radius="4.75"`).length - 1).toBe(31);
+  });
+  it('rings a focused done day of the outlined style in the text colour, where the accent could not be seen', () => {
+    appStore.setCellStyle('outlined');
+    focus.all = true;
+    try {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        const day = (state: CellState) => render(() => createElement(Cell, { state, color: th.hues.sky, size: 9.5, accessibilityLabel: state, onPress: () => {} }), 'android', 'en', mode).html;
+        expect(day('done'), mode).toContain(`data-outline-color="${th.text}"`);
+        for (const state of ['min', 'skip', 'pending', 'missed', 'none'] as const) expect(day(state), `${mode} ${state}`).toContain(`data-outline-color="${th.accent}"`);
+      }
+    } finally {
+      focus.all = false;
+    }
+  });
+  it("hands the store's choice to the theme in the root layout, so every screen follows it (app/_layout.tsx)", () => {
+    const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).toMatch(/const cellStyle = useAppStore\(\(s\) => s\.cellStyle\);/);
+    expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\bcellStyle=\{cellStyle\}/);
   });
 });
