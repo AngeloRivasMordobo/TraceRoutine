@@ -2717,7 +2717,7 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     const { html } = render(Settings, 'ios', 'en');
     expect(find('EN')?.hitSlop).toEqual({ top: 7, bottom: 7 }); // 30 tall, side by side
     // Each pill clips its options, and a view that clips drops a touch outside itself first: it takes their slop too.
-    expect(html.match(/data-hit-slop="top:7 bottom:7"/g)).toHaveLength(2); // Language and Theme
+    expect(html.match(/data-hit-slop="top:7 bottom:7"/g)).toHaveLength(5); // Language, Theme and Appearance's three (TR-98)
     render(TabBar, 'ios', 'en');
     expect(find(t('editor.newTitle', undefined, 'en'))?.hitSlop).toBe(2); // a 40 circle
   });
@@ -3479,5 +3479,130 @@ describe('Today as blocks, when Settings → Appearance says so (TR-98)', () => 
     expect([t('today.doneWord', undefined, 'es'), t('today.minShort', undefined, 'es'), t('today.tileMinimum', { name: 'Té' }, 'es'), t('today.tileSkip', { name: 'Té' }, 'es')]).toEqual(['hechas', 'Mín', 'Té: registrar la mínima', 'Té: omitir hoy']);
     expect(t('today.hintBlocks', { min: 'Min', skip: 'Skip' }, 'en')).toBe('Tap the circle to complete · “Min” for the minimum · “Skip” to skip today');
     expect(t('today.hintBlocks', { min: 'Mín', skip: 'Omitir' }, 'es')).toBe('Toca el círculo para completar · «Mín» para la mínima · «Omitir» para omitir hoy');
+  });
+});
+
+describe("Settings' Appearance group (TR-98)", () => {
+  // The canvas's three variations as settings: the cell style, Today's layout and the colours. Each starts as the app
+  // has always drawn and applies at once. The group sits under the rows Settings had, so none of them moves.
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setCellStyle('filled');
+    appStore.setTodayLayout('list');
+    appStore.setAccentMode('activity');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const CHOICES = [
+    { row: 'settings.cellStyle', id: 'settings-cells', options: [['filled', 'settings.cellFilled'], ['outlined', 'settings.cellOutlined'], ['dots', 'settings.cellDots']], read: () => appStore.getState().cellStyle },
+    { row: 'settings.todayLayout', id: 'settings-today', options: [['list', 'settings.todayList'], ['blocks', 'settings.todayBlocks']], read: () => appStore.getState().todayLayout },
+    { row: 'settings.accentMode', id: 'settings-colors', options: [['activity', 'settings.accentActivity'], ['mono', 'settings.accentMono']], read: () => appStore.getState().accentMode },
+  ] as const;
+  /** Whether the option labelled `label` is drawn chosen. */
+  const chosen = (html: string, label: string) => new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${label}</span></button>`).test(html);
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      const say = (key: string) => t(key, undefined, lang);
+      it(`offers the three choices under the rows Settings had, each on what the app draws today (${os}, ${lang})`, () => {
+        appStore.upsertActivity({ ...newDraft('old', appStore.getState().today), name: 'Old', archived: true, archivedOn: appStore.getState().today });
+        const { html, text } = render(Settings, os, lang);
+        for (const { row, id, options } of CHOICES) {
+          const labels = options.map(([, key]) => say(key));
+          expect(text).toContain(`${say(row)} ${labels.join(' ')}`);
+          expect(chosen(html, labels[0]), labels[0]).toBe(true); // the first of each is the default
+          for (const other of labels.slice(1)) expect(chosen(html, other), other).toBe(false);
+          expect(pressables.filter((p) => p.testID?.startsWith(`${id}-`)).map((p) => [p.testID, p.label])).toEqual(options.map(([value, key]) => [`${id}-${value}`, say(key)]));
+        }
+        // Under "Delete all data", over Archived and the footer; every control the screen had comes before the group's.
+        const at = (words: string) => text.indexOf(words);
+        expect(at(say('settings.deleteAll'))).toBeLessThan(at(say('settings.appearance')));
+        expect(at(say('settings.appearance'))).toBeLessThan(at(say('settings.cellStyle')));
+        expect(at(say('settings.accentMono'))).toBeLessThan(at(say('settings.archivedTitle')));
+        expect(at(say('settings.archivedTitle'))).toBeLessThan(at(say('settings.localData')));
+        const ids = pressables.map((p) => p.testID);
+        expect(ids.indexOf('settings-delete-all')).toBeLessThan(ids.indexOf('settings-cells-filled'));
+        expect(ids.slice(ids.indexOf('settings-cells-filled')).filter(Boolean)).toHaveLength(7); // the group's seven options, the last test ids of the screen
+        // It is no Pro feature: its words say nothing about paying (on Android the Pro card, further down, still does).
+        for (const { row, options } of CHOICES) for (const key of [row, ...options.map(([, k]) => k), 'settings.appearance']) expect(say(key), key).not.toMatch(PURCHASE_WORDS);
+        if (os === 'ios') expect(text).not.toMatch(PURCHASE_WORDS);
+      });
+      it(`applies each choice at once and keeps it, changing nothing else (${os}, ${lang})`, async () => {
+        appStore.upsertActivity({ ...newDraft('walk', appStore.getState().today), name: 'Walk' });
+        await appStore.setLog('walk', appStore.getState().today, 'done');
+        const before = appStore.getState();
+        for (const { options, read } of CHOICES) {
+          for (const [value, key] of [...options.slice(1), options[0]]) {
+            render(Settings, os, lang);
+            press(say(key));
+            expect(read()).toBe(value);
+            expect(chosen(render(Settings, os, lang).html, say(key)), key).toBe(true);
+          }
+        }
+        await settle();
+        // Back on the defaults: the store is what it was, to the last field, and no screen was opened or closed.
+        const { activities, logs, ...settings } = appStore.getState();
+        expect(activities).toBe(before.activities);
+        expect(logs).toBe(before.logs);
+        expect(settings).toEqual({ ...before, activities: undefined, logs: undefined });
+        expect([route.navigated, route.pushed, route.replaced, route.dismissedTo, route.backs]).toEqual([[], [], [], [], 0]);
+      });
+    }
+  }
+  it("draws the canvas's sample of days over the choices, in the cell style and the colours chosen, where a screen reader skips it", () => {
+    shapes.on = true;
+    /** The sample: the nine cells inside the view a screen reader skips. */
+    const sample = (mode: ThemeMode = 'dark') => {
+      const { html } = render(Settings, 'android', 'en', mode);
+      const strip = html.match(/<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true"[^>]*>(.*?)<\/div><div data-min-height/)?.[1] ?? '';
+      return [...strip.matchAll(/<div((?: data-[\w-]+="[^"]*")+)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/ ([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]))).filter((cell) => 'data-border-width' in cell && cell['data-border-radius'] !== '0.5');
+    };
+    const sky = activityColors.sky;
+    const filled = sample();
+    expect(filled).toHaveLength(9);
+    // Done, done, the minimum, done, skipped, done, a day to do, an off day, and today with its ring: the canvas's card.
+    expect(filled.map((c) => c['data-bg'])).toEqual([sky, sky, rgba(sky, 0.14), sky, neutral[900], sky, rgba(sky, 0.14), 'transparent', rgba(sky, 0.14)]);
+    expect(filled.map((c) => c['data-border-radius'])).toEqual(Array(9).fill('5'));
+    expect(filled.map((c) => c['data-outline-color'])).toEqual([...Array(8).fill(undefined), dark.kicker]);
+    appStore.setCellStyle('dots');
+    expect(sample().map((c) => c['data-border-radius'])).toEqual(Array(9).fill('8'));
+    appStore.setCellStyle('outlined');
+    expect(sample().map((c) => [c['data-bg'], c['data-border-width'], c['data-border-style']])).toEqual([
+      [rgba(sky, 0.38), '1.5', undefined], [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1.5', 'dashed'], [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1.5', undefined],
+      [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1', undefined], ['transparent', '1', undefined], ['transparent', '1', undefined],
+    ]);
+    appStore.setCellStyle('filled');
+    appStore.setAccentMode('mono');
+    expect(sample().map((c) => c['data-bg']).slice(0, 2)).toEqual([activityColors.accent, activityColors.accent]);
+    expect(sample('light')[0]['data-bg']).toBe(light.hues.accent);
+    // It takes no tap.
+    expect(pressables.filter((p) => !p.label)).toEqual([]);
+  });
+  it('names the rows and their options in the product voice, in both languages, with no jargon', () => {
+    const words = (lang: Lang) => ['appearance', 'cellStyle', 'cellFilled', 'cellOutlined', 'cellDots', 'todayLayout', 'todayList', 'todayBlocks', 'accentMode', 'accentActivity', 'accentMono'].map((key) => t(`settings.${key}`, undefined, lang));
+    expect(words('en')).toEqual(['Appearance', 'Cells', 'Filled', 'Outlined', 'Dots', 'Today', 'List', 'Blocks', 'Colors', 'Per activity', 'One color']);
+    expect(words('es')).toEqual(['Apariencia', 'Celdas', 'Relleno', 'Delineado', 'Puntos', 'Hoy', 'Lista', 'Bloques', 'Colores', 'Por actividad', 'Uno solo']);
+    for (const lang of LANGS) for (const word of words(lang)) expect(word, word).not.toMatch(/accent|mono|variant|layout|acento|variante|anchored|anclad/i);
+  });
+  it("changes what Month and Today draw from Settings' own controls", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+    try {
+      appStore.upsertActivity({ ...newDraft('tea', '2026-08-20'), name: 'Tea', color: 'amber', reminder: null, freq: { type: 'daily' } });
+      appStore.setLog('tea', '2026-08-26', 'done');
+      shapes.on = true;
+      const done = () => render(Month, 'ios', 'en').html.match(/<button aria-label="Tea, Aug 26: done"[^>]*><div([^>]*)>/)?.[1] ?? '';
+      expect(done()).toBe(` data-bg="${activityColors.amber}" data-border-color="transparent" data-border-width="1" data-border-radius="3"`);
+      render(Settings, 'ios', 'en');
+      press('Dots');
+      press('One color');
+      press('Blocks');
+      expect(done()).toBe(` data-bg="${activityColors.accent}" data-border-color="transparent" data-border-width="1" data-border-radius="4.75"`);
+      expect(render(Today, 'ios', 'en').text).toContain('0 of 1 done 0 /1 done');
+      expect(pressables.some((p) => p.testID === 'tile-min-tea')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      appStore.refreshToday();
+    }
   });
 });

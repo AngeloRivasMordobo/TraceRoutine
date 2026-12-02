@@ -111,6 +111,8 @@ export const UI = {
   close: XIcon,
   chat: ChatCircleIcon,
   privacy: ShieldCheckIcon,
+  /** Settings → Appearance → Colors: the brush the editor's first icon already ships. */
+  paint: PaintBrushIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;
