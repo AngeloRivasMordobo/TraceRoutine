@@ -23,7 +23,8 @@ export function ShareMonthSheet({ y, m, access, start, onClose }: { y: number; m
   const activities = useAppStore((s) => s.activities);
   const lang = useAppStore((s) => s.lang);
   const L = useLogLookup();
-  // Month's own grid for the month shown, so the image holds what the screen does.
+  // Month's own grid for the month shown, so the image holds what the screen does. The theme carries the cell style
+  // and the colours of Settings → Appearance (TR-98), so its days are drawn as the screen's are.
   const grid = useMemo(() => buildMonthGrid(activities, y, m, today, L), [activities, y, m, today, L]);
   const title = formatMonthYear(y, m, lang);
   const build = useCallback(

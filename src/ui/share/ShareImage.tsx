@@ -33,7 +33,7 @@ export function ShareImage({ model, width, height, ref }: { model: ImageModel; w
               <Rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} rx={s.r} fill={s.fill} />
             );
           case 'path':
-            return <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.strokeWidth} opacity={s.opacity} />;
+            return <Path key={i} d={s.d} fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.strokeWidth} strokeDasharray={s.dash ? [...s.dash] : undefined} opacity={s.opacity} />;
           case 'text':
             return (
               <SvgText key={i} x={s.x} y={s.y} fontSize={s.size} fontFamily={FAMILY[s.font]} fontWeight={s.font === 'mono' ? '500' : undefined} fill={s.fill} textAnchor={s.anchor}>

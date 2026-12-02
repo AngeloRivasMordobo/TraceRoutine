@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { addDays, type Activity, type CellState, type LogLookup, type LogState } from '../../engine';
+import { CELL_STYLES } from '../appearance';
 import { buildMonthGrid } from '../month/gridModel';
-import { accentRamp, cellLook, dark, light, type Theme } from '../tokens';
-import { cellPaths, fitText, markShapes, markWidth, roundRect, textWidth, type Shape } from './draw';
+import { accentRamp, cellLook, dark, light, withAppearance, type Theme } from '../tokens';
+import { bottomHalf, cellPaths, DASH, fitText, markShapes, markWidth, roundRect, textWidth, type Shape } from './draw';
 import { exportLayout, FOOT, FRAME, IMAGE_SIZE, previewFit, SHARE_FORMATS, shareMonthImage, type ShareFormat, type ShareMark, type ShareMonthInput } from './monthImage';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
@@ -283,6 +284,112 @@ describe('how the image is laid out to be exported (TR-92)', () => {
     expect(fit.translateX).toBeCloseTo(-(360 - 168.75) / 2, 8);
     expect(fit.translateY).toBeCloseTo(-(640 - 300) / 2, 8);
     expect(previewFit({ width: 540, height: 540 }, { width: 340, height: 300 }).scale).toBeCloseTo(300 / 540, 8);
+  });
+});
+
+describe('a shared month in the cell style Settings → Appearance chose (TR-92, TR-98)', () => {
+  // The style rides on the theme (`th.cellStyle`), as it does for Month's own cells: the sheet hands the image the
+  // theme it draws with, so the image's days are filled, outlined or dots as the grid on screen is. A day of 30
+  // pixels at 3 pixels a point stands for any: Cell.tsx's corners are 9 there, and a circle's 15.
+  const STATES: CellState[] = ['done', 'min', 'skip', 'pending', 'missed', 'future', 'flex', 'flex-future', 'none'];
+  const day = (state: CellState, hue: string, isToday = false) => [{ x: 10, y: 20, size: 30, state, hue, isToday }];
+  const styled = (style: (typeof CELL_STYLES)[number], base: Theme = dark) => withAppearance(base, { cellStyle: style });
+
+  it('draws the dots style in circles: each day, the lower half of the minimum and the ring round today', () => {
+    const th = styled('dots');
+    const hue = th.hues.sky;
+    expect(cellPaths(day('done', hue), 3, th, cellLook)).toEqual([{ kind: 'path', d: roundRect(10, 20, 30, 30, 15), fill: hue }]);
+    // The same day in the filled style keeps Cell's corners: the style is the only difference.
+    expect(cellPaths(day('done', hue), 3, dark, cellLook)).toEqual([{ kind: 'path', d: roundRect(10, 20, 30, 30, 9), fill: hue }]);
+    expect(roundRect(10, 20, 30, 30, 15)).toBe('M25 20h0a15 15 0 0 1 15 15v0a15 15 0 0 1 -15 15h0a15 15 0 0 1 -15 -15v0a15 15 0 0 1 15 -15z');
+    // The minimum: the soft tint as a circle, and over it the lower half of the circle its 1-point line leaves.
+    expect(paths(cellPaths(day('min', hue), 3, th, cellLook)).map((s) => [s.fill, s.d])).toEqual([
+      [cellLook('min', hue, th).fill, roundRect(10, 20, 30, 30, 15)],
+      [hue, bottomHalf(13, 23, 24, 24, 12)],
+    ]);
+    // A missed day's line and an off day's are circles inside the box, and today's ring a circle round it.
+    expect(paths(cellPaths(day('missed', hue), 3, th, cellLook))).toEqual([{ kind: 'path', d: roundRect(11.5, 21.5, 27, 27, 13.5), stroke: th.missedLine, strokeWidth: 3 }]);
+    expect(paths(cellPaths(day('pending', hue, true), 3, th, cellLook)).at(-1)).toEqual({ kind: 'path', d: roundRect(7.75, 17.75, 34.5, 34.5, 17.25), stroke: th.kicker, strokeWidth: 4.5 });
+  });
+
+  it('draws the outlined style in outlines: a done day a firm line over a wash of its hue, the minimum a dashed line, a skipped day a neutral line with its dash', () => {
+    const th = styled('outlined');
+    const hue = th.hues.sky;
+    // The line is 1.5 points wide, inside the box: its middle runs 0.75 of a point in.
+    const line = roundRect(12.25, 22.25, 25.5, 25.5, 6.75);
+    const done = cellLook('done', hue, th);
+    expect(done.fill).not.toBe(hue); // a wash, never the solid fill of the filled style
+    expect(cellPaths(day('done', hue), 3, th, cellLook)).toEqual([
+      { kind: 'path', d: roundRect(10, 20, 30, 30, 9), fill: done.fill },
+      { kind: 'path', d: line, stroke: hue, strokeWidth: 4.5 },
+    ]);
+    // The minimum is no half fill here but a dashed line: dashes and gaps of three line widths, as a dashed border is.
+    expect(DASH).toBe(3);
+    expect(cellPaths(day('min', hue), 3, th, cellLook)).toEqual([{ kind: 'path', d: line, stroke: hue, strokeWidth: 4.5, dash: [13.5, 13.5] }]);
+    expect(cellPaths(day('skip', hue), 3, th, cellLook)).toEqual([
+      { kind: 'path', d: roundRect(17.5, 33.5, 15, 3, 1.5), fill: th.faint },
+      { kind: 'path', d: line, stroke: th.line, strokeWidth: 4.5 },
+    ]);
+    // The filled style dashes nothing, in either theme.
+    for (const base of [dark, light]) for (const state of STATES) for (const s of paths(cellPaths(day(state, hue), 3, base, cellLook))) expect(s.dash, state).toBeUndefined();
+  });
+
+  it("draws every state as Month's own cell does in each style and theme: its fill, its line at its width, dashed where the cell's is", () => {
+    for (const base of [dark, light]) for (const style of CELL_STYLES) {
+      const th = styled(style, base);
+      for (const state of STATES) {
+        const hue = th.hues.teal;
+        const look = cellLook(state, hue, th);
+        const where = `${state}, ${style}, ${base.name}`;
+        expect(look, where).toEqual(cellLook(state, hue, base, style)); // the theme's style, with nothing passed
+        const drawn = paths(cellPaths(day(state, hue), 3, th, cellLook));
+        const r = look.round ? 15 : 9;
+        const w = look.lineWidth * 3;
+        expect(drawn.filter((s) => s.fill).map((s) => [s.fill, s.d]), where).toEqual([
+          ...(look.fill === 'transparent' ? [] : [[look.fill, roundRect(10, 20, 30, 30, r)]]),
+          ...(look.half ? [[hue, bottomHalf(10 + w, 20 + w, 30 - 2 * w, 30 - 2 * w, r - w)]] : []),
+          ...(look.dash ? [[look.dash, roundRect(17.5, 33.5, 15, 3, 1.5)]] : []),
+        ]);
+        expect(drawn.filter((s) => s.stroke).map((s) => [s.stroke, s.strokeWidth, s.dash, s.d]), where).toEqual(
+          look.line === 'transparent' ? [] : [[look.line, w, look.dashed ? [3 * w, 3 * w] : undefined, roundRect(10 + w / 2, 20 + w / 2, 30 - w, 30 - w, r - w / 2)]],
+        );
+      }
+    }
+  });
+
+  it('changes nothing but the days of the image: the same words, icons, bar and layout in the three styles', () => {
+    const filled = image(3, 'square');
+    for (const style of CELL_STYLES) {
+      const th = styled(style);
+      const img = image(3, 'square', { theme: th });
+      expect(img.shapes.filter((s) => s.kind !== 'path'), style).toEqual(filled.shapes.filter((s) => s.kind !== 'path'));
+      expect(img.rows, style).toEqual(filled.rows);
+      // Its days are the ones `cellPaths` draws for the theme's style, and no other style's.
+      const cells = img.rows.flatMap((row) => row.cells);
+      const days = cellPaths(cells, img.unit, th, cellLook);
+      for (const shape of days) expect(img.shapes, style).toContainEqual(shape);
+      for (const other of CELL_STYLES) if (other !== style) expect(days, `${style} against ${other}`).not.toEqual(cellPaths(cells, img.unit, styled(other), cellLook));
+    }
+    // Outlined: the 20 done days of a row are one line in its hue, 1.5 points wide, and the minimum's one dashed line.
+    const outlined = image(1, 'square', { theme: styled('outlined') });
+    const lines = paths(outlined.shapes).filter((s) => s.stroke === dark.hues.sky);
+    const firm = 1.5 * outlined.unit;
+    expect(lines.map((s) => [s.d.match(/M/g)?.length, s.strokeWidth, s.dash])).toEqual([[20, firm, undefined], [1, firm, [3 * firm, 3 * firm]]]);
+    expect(paths(outlined.shapes).some((s) => s.fill === dark.hues.sky)).toBe(false);
+    // Dots: every done day a circle, its corners half its side.
+    const dots = image(1, 'square', { theme: styled('dots') });
+    const size = dots.rows[0].cells[0].size;
+    expect(paths(dots.shapes).find((s) => s.fill === dark.hues.sky)?.d).toBe(dots.rows[0].cells.slice(0, 20).map((c) => roundRect(c.x, c.y, size, size, size / 2)).join(''));
+  });
+
+  it('draws every activity in the accent with "One color", in both themes: its icon, its number and its days', () => {
+    for (const base of [dark, light]) {
+      const th = withAppearance(base, { accentMode: 'mono' });
+      const img = image(3, 'square', { theme: th });
+      expect(icons(img.shapes).map((s) => s.color)).toEqual([th.hues.accent, th.hues.accent, th.hues.accent]);
+      for (const row of img.rows) for (const c of row.cells) expect(c.hue).toBe(th.hues.accent);
+      expect(paths(img.shapes).some((s) => s.fill === th.hues.sky || s.fill === th.hues.amber || s.fill === th.hues.teal)).toBe(false);
+    }
   });
 });
 

@@ -64,8 +64,9 @@ function flatStyle(style: unknown): Record<string, unknown> {
 
 /**
  * Whether the hosts also write out a view's shape: its border's width, its style when it is not solid, and its
- * corners' radius (a Month day in each cell style, TR-98). Off unless a case turns it on, so the markup every other
- * case reads stays as it is; `resetStubs` leaves it alone.
+ * corners' radius (a Month day in each cell style, TR-98), and an SVG path its outline and paints (a shared image's
+ * days, TR-92). Off unless a case turns it on, so the markup every other case reads stays as it is; `resetStubs`
+ * leaves it alone.
  */
 export const shapes = { on: false };
 
@@ -294,4 +295,10 @@ const stop = ({ offset, stopColor, stopOpacity }: { offset?: string; stopColor?:
 /** A group draws what it holds, and a line of SVG text keeps its words and its colour (a shared image, TR-92). */
 const group = ({ children }: Props) => createElement(Fragment, null, children);
 const svgText = ({ children, fill }: Props & { fill?: string }) => createElement('text', { fill }, children);
-export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: nothing, Stop: stop, Path: nothing, G: group, Polyline: polyline, Text: svgText };
+/**
+ * A path draws nothing, as before, unless `shapes.on`: then it writes out its outline, its paints, its line's width
+ * and its dashes (the days of a shared image in each cell style, TR-92, TR-98).
+ */
+const path = ({ d, fill, stroke, strokeWidth, strokeDasharray }: { d?: string; fill?: string; stroke?: string; strokeWidth?: number; strokeDasharray?: readonly number[] }) =>
+  shapes.on ? createElement('path', { d, fill, stroke, strokeWidth, strokeDasharray: strokeDasharray?.join(' ') }) : null;
+export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: nothing, Stop: stop, Path: path, G: group, Polyline: polyline, Text: svgText };

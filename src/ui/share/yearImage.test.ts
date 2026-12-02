@@ -6,8 +6,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { addDays, aggregate, eachDay, type Activity, type CellState, type LogLookup, type LogState } from '../../engine';
 import { yearHeatmap } from '../../stats/advancedModel';
-import { cellLook, dark, light, type Theme } from '../tokens';
-import type { Shape } from './draw';
+import { cellLook, dark, light, withAppearance, type Theme } from '../tokens';
+import { roundRect, type Shape } from './draw';
 import { FOOT, FRAME, SHARE_FORMATS, WIDEST } from './frame';
 import { heatmap, heatmapHeight, MINI, shareYearImage, YEAR_COLUMNS, type ShareYearInput } from './yearImage';
 
@@ -84,6 +84,23 @@ describe('the heatmap of the year on screen (TR-97)', () => {
     const marker = (state: CellState, hue: string, th: Theme) => ({ ...cellLook(state, hue, th), fill: 'marker', line: 'transparent', half: false, dash: null });
     const styled = heatmap({ months: year(2), left: 0, top: 0, width: 356, columns: 2, point: 1, theme: dark, label, look: marker });
     expect(paths(styled.shapes).filter((s) => s.fill).map((s) => s.fill)).toEqual(['marker']);
+  });
+  it('draws its days in the cell style Settings → Appearance chose, which the theme carries: circles for dots, lines for outlined (TR-98)', () => {
+    const unit = (356 - MINI.gutter) / 2 / WIDEST;
+    // The first done day of the first activity: 5 October 2025, the day it starts.
+    const first = (drawn: ReturnType<typeof map>) => drawn.months[1].rows[0][4];
+    const sky = (drawn: ReturnType<typeof map>) => paths(drawn.shapes).filter((s) => (s.fill ?? s.stroke) === dark.hues.sky);
+    const filled = map(2);
+    const corner = Math.max(2 * unit, Math.round(9.5 * 0.3) * unit);
+    expect(sky(filled)[0].d.startsWith(roundRect(first(filled).x, first(filled).y, 9.5 * unit, 9.5 * unit, corner))).toBe(true);
+    const dots = map(2, withAppearance(dark, { cellStyle: 'dots' }));
+    expect(dots.months).toEqual(filled.months); // the same days in the same places
+    expect(sky(dots)[0]).toMatchObject({ fill: dark.hues.sky });
+    expect(sky(dots)[0].d.startsWith(roundRect(first(dots).x, first(dots).y, 9.5 * unit, 9.5 * unit, (9.5 * unit) / 2))).toBe(true);
+    expect(sky(dots)[0].d).not.toBe(sky(filled)[0].d);
+    // Outlined: no day filled with its hue; the done days a line of 1.5 points, the minimums the same line dashed.
+    const outlined = map(2, withAppearance(dark, { cellStyle: 'outlined' }));
+    expect(sky(outlined).map((s) => [s.fill, s.strokeWidth, s.dash])).toEqual([[undefined, 1.5 * unit, undefined], [undefined, 1.5 * unit, [3 * (1.5 * unit), 3 * (1.5 * unit)]]]);
   });
 });
 

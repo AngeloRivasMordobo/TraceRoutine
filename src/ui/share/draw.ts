@@ -12,8 +12,8 @@ export type TextFont = 'regular' | 'medium' | 'mono';
 export type Shape =
   /** A filled rectangle with round corners; `gradient` fills it from left to right instead (Month's overall bar). */
   | { kind: 'rect'; x: number; y: number; w: number; h: number; r: number; fill: string; gradient?: readonly [string, string] }
-  /** Any number of closed outlines in one paint: filled, or stroked with a line `strokeWidth` wide. */
-  | { kind: 'path'; d: string; fill?: string; stroke?: string; strokeWidth?: number; opacity?: number }
+  /** Any number of closed outlines in one paint: filled, or stroked with a line `strokeWidth` wide, dashed `dash[0]` on and `dash[1]` off. */
+  | { kind: 'path'; d: string; fill?: string; stroke?: string; strokeWidth?: number; dash?: readonly [number, number]; opacity?: number }
   /** One line of text; `y` is its baseline and `x` where `anchor` says. */
   | { kind: 'text'; x: number; y: number; text: string; size: number; font: TextFont; fill: string; anchor: 'start' | 'middle' | 'end' }
   /** An activity's icon (a key of `ICONS`), in a `size` box whose top left corner is (x, y). */
@@ -56,35 +56,48 @@ export interface CellBox {
 }
 
 /**
- * A day's geometry, as `Cell.tsx` draws it at any size: corners of 30 % of its side (2 at least), a 1-point line
- * inside its box, the minimum's half over the lower half of what the line leaves, a dash half the cell wide across
- * its middle, and today's ring a point and a half wide round the box. `unit` is how many pixels one such point is.
+ * A day's geometry, as `Cell.tsx` draws it at any size, in whichever cell style its look is of (TR-98): corners of
+ * 30 % of its side (2 at least), or a circle in the dots style (`round`); a line inside its box, 1 point wide or the
+ * outlined style's 1.5 (`lineWidth`), dashed round the outlined style's minimum (`dashed`); the minimum's half over
+ * the lower half of what the line leaves; a dash half the cell wide across its middle; and today's ring a point and
+ * a half wide round the box. `unit` is how many pixels one such point is.
  */
 const cellRadius = (size: number, unit: number) => Math.max(2 * unit, Math.round((size / unit) * 0.3) * unit);
 const TODAY_RING = 1.5;
+/** A dashed line's dashes and gaps, in line widths: what React Native draws for a dashed border on iOS and Android. */
+export const DASH = 3;
 
 /**
  * Collects the outlines of many cells by paint, to draw each paint once. `look` is the shared cell look
- * (`cellLook` in tokens.ts), so a cell here is the fill, the line, the half and the dash Month's own cell draws.
+ * (`cellLook` in tokens.ts), so a cell here is the fill, the line, the half and the dash Month's own cell draws, in
+ * the cell style of the theme it is given.
  */
 export function cellPaths(cells: readonly CellBox[], unit: number, th: Theme, look: (state: CellState, hue: string, th: Theme) => CellLook): Shape[] {
   const fills = new Map<string, string[]>();
-  const lines = new Map<string, string[]>();
   const add = (to: Map<string, string[]>, paint: string, d: string) => {
     const list = to.get(paint);
     if (list) list.push(d);
     else to.set(paint, [d]);
   };
+  /** The lines by paint, width and whether they are dashed: one path each. */
+  const lines = new Map<string, { stroke: string; width: number; dashed: boolean; d: string[] }>();
   const rings: string[] = [];
   const halves = new Map<string, string[]>();
   const dashes = new Map<string, string[]>();
   for (const c of cells) {
     const l = look(c.state, c.hue, th);
-    const r = cellRadius(c.size, unit);
+    const r = l.round ? c.size / 2 : cellRadius(c.size, unit);
+    const w = l.lineWidth * unit;
     if (l.fill !== 'transparent') add(fills, l.fill, roundRect(c.x, c.y, c.size, c.size, r));
     // The line lies inside the box, so its middle runs half its width in.
-    if (l.line !== 'transparent') add(lines, l.line, roundRect(c.x + unit / 2, c.y + unit / 2, c.size - unit, c.size - unit, r - unit / 2));
-    if (l.half) add(halves, c.hue, bottomHalf(c.x + unit, c.y + unit, c.size - 2 * unit, c.size - 2 * unit, r - unit));
+    if (l.line !== 'transparent') {
+      const key = `${l.line} ${w} ${l.dashed}`;
+      const d = roundRect(c.x + w / 2, c.y + w / 2, c.size - w, c.size - w, r - w / 2);
+      const list = lines.get(key);
+      if (list) list.d.push(d);
+      else lines.set(key, { stroke: l.line, width: w, dashed: l.dashed, d: [d] });
+    }
+    if (l.half) add(halves, c.hue, bottomHalf(c.x + w, c.y + w, c.size - 2 * w, c.size - 2 * w, r - w));
     if (l.dash) add(dashes, l.dash, roundRect(c.x + c.size / 4, c.y + c.size / 2 - unit / 2, c.size / 2, unit, unit / 2));
     if (c.isToday) rings.push(roundRect(c.x - (TODAY_RING * unit) / 2, c.y - (TODAY_RING * unit) / 2, c.size + TODAY_RING * unit, c.size + TODAY_RING * unit, r + (TODAY_RING * unit) / 2));
   }
@@ -92,7 +105,7 @@ export function cellPaths(cells: readonly CellBox[], unit: number, th: Theme, lo
   for (const [fill, d] of fills) out.push({ kind: 'path', d: d.join(''), fill });
   for (const [fill, d] of halves) out.push({ kind: 'path', d: d.join(''), fill });
   for (const [fill, d] of dashes) out.push({ kind: 'path', d: d.join(''), fill });
-  for (const [stroke, d] of lines) out.push({ kind: 'path', d: d.join(''), stroke, strokeWidth: unit });
+  for (const { stroke, width, dashed, d } of lines.values()) out.push({ kind: 'path', d: d.join(''), stroke, strokeWidth: width, ...(dashed ? { dash: [DASH * width, DASH * width] as const } : {}) });
   // Today's ring goes last, over its neighbours: it is drawn outside its box, where the next day starts.
   if (rings.length) out.push({ kind: 'path', d: rings.join(''), stroke: th.kicker, strokeWidth: TODAY_RING * unit });
   return out;

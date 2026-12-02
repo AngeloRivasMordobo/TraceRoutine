@@ -4024,6 +4024,77 @@ describe('Share month (TR-92)', () => {
     }
   });
 
+  describe('in the cell style and the colours of Settings → Appearance (TR-98)', () => {
+    // The sheet draws with the theme the app hands every screen, which carries the two choices (`th.cellStyle`,
+    // `th.mono`), so the image is the grid on screen: filled, outlined or dots, a colour per activity or the accent.
+    // The preview is the very view the PNG is exported from; its paths are read here.
+    afterEach(() => {
+      shapes.on = false;
+      appStore.setCellStyle('filled');
+      appStore.setAccentMode('activity');
+    });
+    type Drawn = Record<string, string | undefined>;
+    /** The preview's paths with the store's choices as they are. Walk has 13 done days and one minimum, Read 8 done days, both sky. */
+    const drawn = (os: 'ios' | 'android'): Drawn[] => {
+      appStore.setLog('walk', '2026-08-14', 'min');
+      shapes.on = true;
+      const { html } = render(sheet(), os, 'en');
+      shapes.on = false;
+      return [...html.matchAll(/<path ([^>]*)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/([a-z-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
+    };
+    /** How many closed outlines a path holds, and whether each is a circle: a round rectangle with no straight side. */
+    const outlines = (path?: Drawn) => path?.d?.match(/M/g)?.length ?? 0;
+    const circles = (path?: Drawn) => [...(path?.d ?? '').matchAll(/[hv](-?[\d.]+)/g)].every((m) => Number(m[1]) === 0);
+    const DONE = 13 + 8;
+
+    for (const os of ['ios', 'android'] as const) {
+      it(`draws filled days by default, as Month does: rounded squares in the activity's hue, the minimum's half, no dashed line (${os})`, () => {
+        const paths = drawn(os);
+        const [done, half] = paths.filter((p) => p.fill === dark.hues.sky);
+        expect([outlines(done), outlines(half)]).toEqual([DONE, 1]);
+        expect(circles(done)).toBe(false);
+        expect(paths.filter((p) => p.stroke === dark.hues.sky)).toEqual([]);
+        expect(paths.filter((p) => p['stroke-dasharray'])).toEqual([]);
+      });
+      it(`draws every day as a circle once "Dots" is chosen (${os})`, () => {
+        appStore.setCellStyle('dots');
+        const paths = drawn(os);
+        const [done, half] = paths.filter((p) => p.fill === dark.hues.sky);
+        expect([outlines(done), outlines(half)]).toEqual([DONE, 1]);
+        expect(circles(done)).toBe(true);
+        // The days not done, their lines, and the ring round today: circles too.
+        for (const p of paths.filter((q) => q.stroke === dark.missedLine || q.stroke === dark.kicker)) expect(circles(p), p.stroke).toBe(true);
+        expect(paths.filter((p) => p['stroke-dasharray'])).toEqual([]);
+      });
+      it(`draws outlines once "Outlined" is chosen: a done day a firm line in its hue, the minimum the same line dashed (${os})`, () => {
+        // A point of the grid in the image's pixels: the width of a missed day's line in the filled style.
+        const unit = Number(drawn(os).find((p) => p.stroke === dark.missedLine)?.['stroke-width']);
+        expect(unit).toBeGreaterThan(1);
+        appStore.setCellStyle('outlined');
+        const paths = drawn(os);
+        expect(paths.filter((p) => p.fill === dark.hues.sky)).toEqual([]); // no solid day
+        const [done, min] = paths.filter((p) => p.stroke === dark.hues.sky);
+        expect([outlines(done), outlines(min)]).toEqual([DONE, 1]);
+        expect(Number(done['stroke-width'])).toBeCloseTo(1.5 * unit, 6);
+        expect(done['stroke-dasharray']).toBeUndefined();
+        expect(Number(min['stroke-width'])).toBeCloseTo(1.5 * unit, 6);
+        expect(min['stroke-dasharray']?.split(' ').map(Number)).toEqual([3 * Number(min['stroke-width']), 3 * Number(min['stroke-width'])]);
+        // Under each done day's line, the wash of its hue Month's outlined cell has.
+        expect(outlines(paths.find((p) => p.fill === cellLook('done', dark.hues.sky, dark, 'outlined').fill))).toBe(DONE);
+      });
+    }
+    it('draws every activity in the accent once "One color" is chosen', () => {
+      appStore.setAccentMode('mono');
+      const paths = drawn('ios');
+      expect(paths.filter((p) => p.fill === dark.hues.sky || p.stroke === dark.hues.sky)).toEqual([]);
+      // The done days and the minimum's half come first; the brand mark's cells at the foot are the accent's in any mode.
+      expect(paths.filter((p) => p.fill === dark.hues.accent).map(outlines).slice(0, 2)).toEqual([DONE, 1]);
+    });
+    it('writes no path out for any other case: the markup they read stays as it was', () => {
+      expect(render(sheet(), 'ios', 'en').html).not.toContain('<path');
+    });
+  });
+
   it('hands the PNG of the month to the share sheet, named after the month and the format, and counts the share', async () => {
     render(sheet(), 'android', 'en');
     await share();
