@@ -91,6 +91,21 @@ describe('the end-to-end workflow (TR-76)', () => {
     expect(script).toContain('tags=--include-tags=critical');
     expect(statSync(join(root, 'scripts/e2e.sh')).mode & 0o111, 'scripts/e2e.sh can run on its own').toBeTruthy();
   });
+  it("keeps Android's \"isn't responding\" dialog from covering the app: none shown from the script on, one already up closed, before Maestro runs", () => {
+    // A launcher that stops answering as CI's emulator boots leaves that dialog over every app, and Maestro then sees
+    // the dialog's window, never the app under it: the three critical flows of 2026-12-02 all stopped at the start.
+    const hide = script.indexOf('adb shell settings put global hide_error_dialogs 1');
+    const close = script.indexOf('adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
+    const maestro = script.search(/^maestro \$device test /m);
+    expect(hide, 'Android shows no such dialog').toBeGreaterThan(-1);
+    expect(close, 'one already up is closed').toBeGreaterThan(hide);
+    expect(maestro, 'both before the flows').toBeGreaterThan(close);
+    // Only on Android, and never a reason to stop: the flows run even where adb refuses one of them.
+    const androidPart = script.slice(script.indexOf('  android)'), script.indexOf('  ios)'));
+    expect(androidPart).toContain('hide_error_dialogs 1 || true');
+    expect(androidPart).toMatch(/CLOSE_SYSTEM_DIALOGS > \/dev\/null 2>&1 \|\| true/);
+    expect(script.slice(script.indexOf('  ios)'))).not.toMatch(/hide_error_dialogs|CLOSE_SYSTEM_DIALOGS/);
+  });
   it('pins every action it uses to a release or a commit', () => {
     const actions = Object.values(workflow.jobs).flatMap((job) => job.steps.filter((s) => s.uses).map((s) => s.uses!));
     expect(actions.length).toBeGreaterThan(0);
