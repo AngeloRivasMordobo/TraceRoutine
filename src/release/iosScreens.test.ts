@@ -5,6 +5,7 @@
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
  */
+import { readFileSync } from 'node:fs';
 import { createElement, Fragment, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2484,6 +2485,39 @@ describe("Month's overall number (TR-118, TR-53)", () => {
     expect(render(Month, 'android', 'en').text).toContain('50%'); // 13 of the 26 days before today
     press('Overall consistency: 50%');
     expect(route.navigated).toEqual([toStats]);
+  });
+  it('draws the bar as long as the number says, by a width the SVG draws again: the rectangle inside it, never the frame of the SVG', () => {
+    // On iOS an SVG keeps the picture it first drew when its own frame changes. The bar was an SVG inside a view as
+    // wide as the percentage, so after Month's first draw the fill stayed where it was while the number moved on
+    // (iOS 26.5 simulator, 2026-12-02). The SVG is now always the track's width, and its rectangle carries the number.
+    const bar = (html: string) => html.match(/<svg data-width="([^"]+)"><defs><linearGradient>.*?<\/linearGradient><\/defs><rect width="([^"]+)"><\/rect><\/svg>/)?.slice(1);
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    for (const os of ['ios', 'android'] as const) expect(bar(render(Month, os, 'en').html), os).toEqual(['100%', '0%']);
+    for (let day = 1; day <= 13; day++) appStore.setLog('walk', `2026-08-${String(day).padStart(2, '0')}`, 'done');
+    for (const os of ['ios', 'android'] as const) expect(bar(render(Month, os, 'en').html), os).toEqual(['100%', '50%']);
+  });
+});
+
+describe("A Month row's header: its name and its frequency share the room the row has left", () => {
+  // The frequency was a text as wide as its own words, and iOS cut it with "…" with room to spare: "Every 3 days
+  // since last ti…" beside a two-digit percentage (iOS 26.5 simulator, 2026-12-02). The name had no width of its own
+  // (`flex: 1`), so a long frequency took all of its room. Both now start from their words and grow into the room
+  // left, the frequency flush right, so each is wider than its words whenever the row has room.
+  const style = (name: string) => readFileSync('src/ui/month/MonthGrid.tsx', 'utf8').match(new RegExp(`^  ${name}: \\{([^}]*)\\},$`, 'm'))?.[1] ?? '';
+  it('gives neither a width of exactly its words, nor the name none', () => {
+    for (const name of ['rowName', 'rowFreq']) {
+      expect(style(name), name).toContain('flexGrow: 1');
+      expect(style(name), name).toContain('flexShrink: 1');
+      expect(style(name), name).not.toMatch(/\bflex: /);
+    }
+    expect(style('rowFreq')).toContain("textAlign: 'right'");
+  });
+  it('still keeps each on one line, on both platforms', () => {
+    appStore.upsertActivity({ ...newDraft('plants', '2026-08-01'), name: 'Water plants', reminder: null, freq: { type: 'everyN', n: 3, anchor: 'relative' } });
+    for (const os of ['ios', 'android'] as const) {
+      const { html } = render(Month, os, 'en');
+      expect(html, os).toMatch(/<span data-number-of-lines="1"[^>]*>Water plants<\/span><span data-number-of-lines="1"[^>]*>Every 3 days since last time<\/span>/);
+    }
   });
 });
 

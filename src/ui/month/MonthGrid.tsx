@@ -209,8 +209,11 @@ const styles = StyleSheet.create({
   dayStrip: { flexDirection: 'row', marginBottom: space[1] },
   dayLabel: { fontFamily: font.family, textAlign: 'center' },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginBottom: space[2], borderRadius: radius.sm },
-  rowName: { flex: 1, fontFamily: font.medium, fontSize: font.size.label },
-  rowFreq: { fontFamily: font.family, fontSize: font.size.meta, marginRight: space[2], flexShrink: 1 },
+  // The name and the frequency share the room the row has left, the frequency flush right: each is then wider than its
+  // words. A frequency sized to its own words was cut with "…" on iOS with room to spare ("Every 3 days since last
+  // ti…", TR-80's stills, 2026-12-02), and a name with no width of its own gave all of its room to a long frequency.
+  rowName: { flexGrow: 1, flexShrink: 1, fontFamily: font.medium, fontSize: font.size.label },
+  rowFreq: { flexGrow: 1, flexShrink: 1, textAlign: 'right', fontFamily: font.family, fontSize: font.size.meta, marginRight: space[2] },
   rowPct: { fontFamily: font.mono, fontWeight: '500', fontSize: font.size.meta },
   cells: { flexDirection: 'row' },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: space[4], marginTop: space[6] },

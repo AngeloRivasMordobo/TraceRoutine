@@ -123,27 +123,32 @@ export function Title({ children }: { children: string }) {
 /**
  * Progress bar. The month's global bar is the accent gradient the design uses;
  * `solid` gives Today's flat accent fill. Both are the theme's meter colours (TR-147).
+ *
+ * The gradient is drawn by an SVG as wide as the track, and the fill is the width of the rectangle inside it. On iOS
+ * an SVG whose own frame changes keeps the picture it drew first, so a fill sized by a view around the SVG stayed at
+ * the length Month first showed while the number beside it moved on (TR-80's video, 2026-12-02). The SVG's frame
+ * now never changes with the percentage: only the rectangle's width does, and a changed prop is drawn again.
  */
 export function Bar({ pct, height = 5, solid }: { pct: number; height?: number; solid?: boolean }) {
   const th = useTheme();
   const w = Math.max(0, Math.min(100, pct));
   return (
     <View style={[styles.barTrack, { backgroundColor: th.surface2, height, borderRadius: height / 2 }]}>
-      <View style={{ width: `${w}%`, height: '100%', borderRadius: height / 2, overflow: 'hidden' }}>
-        {solid ? (
+      {solid ? (
+        <View style={{ width: `${w}%`, height: '100%', borderRadius: height / 2, overflow: 'hidden' }}>
           <View style={{ flex: 1, backgroundColor: th.meter }} />
-        ) : (
-          <Svg width="100%" height={height}>
-            <Defs>
-              <LinearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
-                <Stop offset="0" stopColor={th.meterGradient[0]} />
-                <Stop offset="1" stopColor={th.meterGradient[1]} />
-              </LinearGradient>
-            </Defs>
-            <Rect x="0" y="0" width="100%" height={height} fill="url(#barFill)" />
-          </Svg>
-        )}
-      </View>
+        </View>
+      ) : (
+        <Svg width="100%" height={height}>
+          <Defs>
+            <LinearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={th.meterGradient[0]} />
+              <Stop offset="1" stopColor={th.meterGradient[1]} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width={`${w}%`} height={height} rx={height / 2} fill="url(#barFill)" />
+        </Svg>
+      )}
     </View>
   );
 }
