@@ -14,7 +14,9 @@ import { addDays, parseKey, weekday, type Activity, type CellState } from '../en
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
+import { FREE_ACTIVE_LIMIT } from '../store/limits';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
+import { fitNotice, templateActivities, templateById, TEMPLATES } from '../templates';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
@@ -24,6 +26,7 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
+import { templatesFlow } from '../ui/templates/flow';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -147,6 +150,13 @@ vi.mock('../ui/states', async (importOriginal) => {
     }),
     useFieldFocus: (...args: Parameters<typeof real.useFieldFocus>) => ({ ...real.useFieldFocus(...args), ...(focus.all ? { focused: true } : {}) }),
   };
+});
+// Who has Pro (src/store/entitlements.ts): nobody in a store build, so nobody here unless a test sets `pro.has`, as a
+// QA build's seed link does. How a Pro feature then shows on each platform is the real `proAccess`.
+const pro = vi.hoisted(() => ({ has: false }));
+vi.mock('../store/entitlements', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../store/entitlements')>();
+  return { ...real, hasPro: () => pro.has, proAccess: (os: string, has: boolean = pro.has) => real.proAccess(os, has) };
 });
 // Reduce Motion, off as on most phones. A static render reads the setting's server snapshot, which is always off; while
 // `motion.reduce` is set, every screen reads it on (useReduceMotion, src/ui/motion.ts).
@@ -1014,6 +1024,512 @@ describe('Where the app lands after Create (TR-37)', () => {
       expect({ dismissedTo: route.dismissedTo, replaced: route.replaced, backs: route.backs }).toEqual({ dismissedTo: [], replaced: [], backs: 1 });
     });
   }
+});
+
+describe('The new-activity screen and its templates (TR-93)', () => {
+  // What "+" opens has two tabs where templates may show: "New", the editor as it was, and "Templates". With Pro both
+  // open. Without it, Android draws "Templates" with the Pro tag and a tap leads to Settings, where the Pro card is; iOS,
+  // which sells nothing, draws no tabs at all. A template is reviewed before anything is saved: each activity can be
+  // left out, or opened in the editor's form. Create saves the chosen ones together and lands on Month.
+  const events: { event: string; props?: Record<string, unknown> }[] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push({ event, props }); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  afterEach(() => {
+    pro.has = false;
+    templatesFlow.reset();
+    hideToast();
+    events.length = 0;
+    focus.all = false;
+    pointer.pressed = false;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const OSES = ['ios', 'android'] as const;
+  const today = () => appStore.getState().today;
+  const tabNew = (lang: Lang) => t('templates.tabNew', undefined, lang);
+  const tabTemplates = (lang: Lang) => t('templates.tabTemplates', undefined, lang);
+  const lockedTab = (lang: Lang) => `${tabTemplates(lang)}, ${t('templates.pro', undefined, lang)}`;
+  /**
+   * A tab as a screen reader names it, which is how a test finds it: its words on Android, where TalkBack says "tab"
+   * itself; on iOS, which has no tab role for a view, "New, tab, 1 of 2", as the tab bar names its own.
+   */
+  const tab = (which: 'new' | 'templates', os: 'ios' | 'android', lang: Lang) => {
+    const name = which === 'new' ? tabNew(lang) : tabTemplates(lang);
+    return os === 'ios' ? t('tabs.named', { name, n: which === 'new' ? 1 : 2, count: 2 }, lang) : name;
+  };
+  /** How many controls the screen draws as tabs. */
+  const tabsDrawn = (html: string) => html.match(/role="tab"/g)?.length ?? 0;
+  /** A template's card in the gallery, as a screen reader names it: its name, its line, how many activities. */
+  const card = (id: string, lang: Lang) => {
+    const tpl = templateById(id)!;
+    return `${t(tpl.name, undefined, lang)}. ${t(tpl.about, undefined, lang)} ${tCount('templates.count', tpl.activities.length, {}, lang)}`;
+  };
+  /** The button that creates `n` activities. */
+  const createLabel = (n: number, lang: Lang) => (n > 1 ? t('templates.create', { n }, lang) : t('editor.create', undefined, lang));
+  /** With Pro: the "Templates" tab, a tap on a template's card, and its review as the screen then draws it. */
+  const review = (os: 'ios' | 'android', lang: Lang, id: string) => {
+    pro.has = true;
+    templatesFlow.show('templates');
+    render(Editor, os, lang);
+    press(card(id, lang));
+    return render(Editor, os, lang);
+  };
+  const made = () => appStore.getState().activities;
+  /** `count` activities the phone already has active. */
+  const here = (count: number) => { for (let i = 1; i <= count; i++) appStore.upsertActivity({ ...newDraft(`h${i}`, today()), name: `h${i}` }); };
+
+  describe('who sees the tabs', () => {
+    for (const lang of LANGS) {
+      it(`iOS without Pro: none, and nothing about templates or Pro; the screen is the editor (${lang})`, () => {
+        // Even if a template were being reviewed, one of its activities in the form, the screen draws its own form: the
+        // gate is asked on every draw.
+        const morning = templateById('morning')!;
+        templatesFlow.open(morning, templateActivities(morning, { today: today(), lang, newId: () => 'left-over' }));
+        templatesFlow.edit(0);
+        const { html, text } = render(Editor, 'ios', lang);
+        expect(tabsDrawn(html)).toBe(0);
+        expect(text).toContain(t('editor.newTitle', undefined, lang));
+        expect(html).toContain(`<input aria-label="${t('editor.name', undefined, lang)}" data-value=""`); // its own activity, not the template's
+        expect(text).toContain(t('editor.frequency', undefined, lang));
+        expect(text).not.toContain(tabTemplates(lang));
+        expect(text).not.toMatch(PURCHASE_WORDS);
+        expect(pressables.some((p) => p.label === t('editor.create', undefined, lang))).toBe(true);
+      });
+      it(`Android without Pro: "New" and "Templates" with the Pro tag, and a tap on it leads to Settings (${lang})`, () => {
+        const { html, text } = render(Editor, 'android', lang);
+        expect(tabsDrawn(html)).toBe(2);
+        expect(html).toContain(`role="tab" aria-selected="true"`);
+        expect(text).toContain(`${tabNew(lang)} ${tabTemplates(lang)} Pro`);
+        expect(text).toContain(t('editor.frequency', undefined, lang)); // the form, under the tabs
+        expect(pressables.find((p) => p.label === lockedTab(lang))?.hint).toBe(t('templates.proHint', undefined, lang));
+        press(lockedTab(lang));
+        expect(alerts).toEqual([]); // nothing changed in the form: nothing to ask
+        expect({ backs: route.backs, pushed: route.pushed }).toEqual({ backs: 1, pushed: ['/(tabs)/settings'] });
+        expect(templatesFlow.get().pane).toBe('new'); // the gallery never opens
+        press(tabNew(lang));
+        expect(route.pushed).toHaveLength(1);
+      });
+    }
+    it('Android without Pro draws the form even when the gallery was left open by a Pro that is gone', () => {
+      templatesFlow.show('templates');
+      const { text } = render(Editor, 'android', 'en');
+      expect(text).toContain(t('editor.frequency', undefined, 'en'));
+      expect(text).not.toContain(t('templates.intro', undefined, 'en'));
+    });
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`with Pro: both tabs, no tag, and "Templates" opens the gallery of five (${os}, ${lang})`, () => {
+          pro.has = true;
+          const first = render(Editor, os, lang);
+          expect(tabsDrawn(first.html)).toBe(2);
+          expect(first.text).toContain(`${tabNew(lang)} ${tabTemplates(lang)} ${t('editor.name', undefined, lang).toUpperCase()}`); // no tag between the tabs and the form
+          expect(pressables.some((p) => p.label === lockedTab(lang))).toBe(false);
+          expect(pressables.find((p) => p.label === tab('templates', os, lang))).toMatchObject({ hint: undefined, disabled: false });
+          press(tab('templates', os, lang));
+          expect(route.pushed).toEqual([]);
+          const gallery = render(Editor, os, lang);
+          expect(tabsDrawn(gallery.html)).toBe(2);
+          expect(gallery.text).toContain(t('templates.intro', undefined, lang));
+          expect(gallery.text).not.toContain(t('editor.frequency', undefined, lang)); // the form is the other tab
+          expect(pressables.map((p) => p.label).filter((label) => TEMPLATES.some((tpl) => label === card(tpl.id, lang)))).toEqual(TEMPLATES.map((tpl) => card(tpl.id, lang)));
+          for (const tpl of TEMPLATES) expect(gallery.text).toContain(`${t(tpl.name, undefined, lang)} ${t(tpl.about, undefined, lang)} ${tCount('templates.count', tpl.activities.length, {}, lang)}`);
+          press(tab('new', os, lang));
+          expect(render(Editor, os, lang).text).toContain(t('editor.frequency', undefined, lang));
+        });
+        it(`never on an edit, nor on the first activity's editor, with Pro or without (${os}, ${lang})`, () => {
+          appStore.upsertActivity({ ...newDraft('ink', today()), name: 'Ink' });
+          // A template under review in the new-activity screen, one of its activities in the form: none of it is theirs.
+          const study = templateById('study')!;
+          templatesFlow.open(study, templateActivities(study, { today: today(), lang, newId: () => 'other-screen' }));
+          templatesFlow.edit(1);
+          for (const has of [true, false]) {
+            pro.has = has;
+            for (const params of [{ id: 'ink' }, { first: '1' }, { first: '1', preset: 'mwf', name: 'Practice' }] as Record<string, string>[]) {
+              route.params = params;
+              const { html, text } = render(Editor, os, lang);
+              expect(tabsDrawn(html), JSON.stringify(params)).toBe(0);
+              expect(text).toContain(t(params.id ? 'editor.editTitle' : 'editor.newTitle', undefined, lang));
+              expect(html).toContain(`<input aria-label="${t('editor.name', undefined, lang)}" data-value="${params.id ? 'Ink' : (params.name ?? '')}"`);
+              expect(pressables.some((p) => p.label === t(params.id ? 'editor.save' : 'editor.create', undefined, lang))).toBe(true);
+              expect(text).toContain(t('editor.frequency', undefined, lang));
+              expect(text).not.toContain(tabTemplates(lang));
+            }
+          }
+        });
+      }
+    }
+    it('names the tabs as tabs to a screen reader, the one shown selected: by their role on Android, in words on iOS', () => {
+      pro.has = true;
+      const android = render(Editor, 'android', 'en').html;
+      expect(android).toContain('<button role="tab" aria-selected="true"');
+      expect(android).toContain('<button role="tab" aria-selected="false"');
+      // iOS has no tab role for a view: each is named as the tab bar names its own, in the app's language.
+      expect(render(Editor, 'ios', 'en').html).toContain('<button aria-label="New, tab, 1 of 2" role="tab" aria-selected="true"');
+      templatesFlow.show('templates');
+      const es = render(Editor, 'ios', 'es').html;
+      expect(es).toContain('<button aria-label="Nueva, pestaña, 1 de 2" role="tab" aria-selected="false"');
+      expect(es).toContain('<button aria-label="Plantillas, pestaña, 2 de 2" role="tab" aria-selected="true"');
+    });
+  });
+
+  describe('the review of a template', () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`lists its activities with their name and frequency, all chosen, each with Edit (${os}, ${lang})`, () => {
+          const { text, html } = review(os, lang, 'skincare');
+          const drafts = templatesFlow.get().review!.drafts;
+          expect(drafts.map((a) => [a.name, a.start])).toEqual([['Retinol', today()], [t('templates.items.skincare.cleanse', undefined, lang), today()]]);
+          expect(text).toContain(`${t('templates.items.skincare.name', undefined, lang)} ${t('templates.reviewHelp', undefined, lang)}`);
+          for (const a of drafts) {
+            expect(text).toContain(`${a.name} ${freqLabel(a.freq, lang)} ${t('today.edit', undefined, lang)}`);
+            expect(html).toContain(`<button aria-label="${a.name}" role="checkbox" aria-checked="true"`);
+            expect(pressables.some((p) => p.label === t('templates.editNamed', { name: a.name }, lang))).toBe(true);
+          }
+          expect(pressables.find((p) => p.label === createLabel(2, lang))).toMatchObject({ disabled: false });
+          expect(tabsDrawn(html)).toBe(2);
+          expect(made()).toEqual([]); // nothing is saved by looking
+        });
+      }
+      it(`says when a treatment ends, 21 days counting today (${os})`, () => {
+        const { text } = review(os, 'en', 'treatment');
+        const end = addDays(today(), 20);
+        expect(text).toContain(`Treatment Every other day · ${t('today.until', { date: formatShortDate(end, 'en') }, 'en')} Edit`);
+      });
+    }
+    it('leaves an activity out and puts it back, and Create says how many it will create', () => {
+      review('android', 'en', 'morning');
+      press('Stretch');
+      let drawn = render(Editor, 'android', 'en');
+      expect(drawn.html).toContain('<button aria-label="Stretch" role="checkbox" aria-checked="false"');
+      expect(drawn.html).toContain('<button aria-label="Drink water" role="checkbox" aria-checked="true"');
+      expect(pressables.some((p) => p.label === createLabel(2, 'en'))).toBe(true);
+      press('Drink water');
+      render(Editor, 'android', 'en');
+      expect(pressables.some((p) => p.label === t('editor.create', undefined, 'en'))).toBe(true); // one left: "Create activity"
+      press('Read 10 minutes');
+      render(Editor, 'android', 'en');
+      // Every one left out: nothing to create, and the button is dimmed as every disabled control is.
+      expect(pressables.find((p) => p.label === t('editor.create', undefined, 'en'))).toMatchObject({ disabled: true, style: { opacity: DISABLED_OPACITY } });
+      press('Stretch');
+      drawn = render(Editor, 'android', 'en');
+      expect(drawn.html).toContain('<button aria-label="Stretch" role="checkbox" aria-checked="true"');
+    });
+    for (const lang of LANGS) {
+      it(`goes back to all the templates from its arrow and from its tab, with nothing to ask while nothing was changed (${lang})`, () => {
+        review('ios', lang, 'study');
+        expect(pressables.some((p) => p.label === t('editor.cancel', undefined, lang))).toBe(false); // the arrow goes one step back here
+        press(t('templates.all', undefined, lang));
+        expect(alerts).toEqual([]);
+        expect(templatesFlow.get()).toEqual({ pane: 'templates', review: null });
+        expect(route.backs).toBe(0); // the screen stays
+        review('ios', lang, 'study');
+        press(tab('templates', 'ios', lang));
+        expect(templatesFlow.get().review).toBeNull();
+        // In the gallery the arrow is the editor's Cancel again, and closes the screen.
+        render(Editor, 'ios', lang);
+        press(t('editor.cancel', undefined, lang));
+        expect(route.backs).toBe(1);
+      });
+    }
+    it('asks before leaving a review in which an activity was changed: Keep editing stays, Discard goes back to the templates', () => {
+      review('android', 'es', 'morning');
+      templatesFlow.edit(0);
+      templatesFlow.change((d) => ({ ...d, name: 'Té' }));
+      templatesFlow.keep(templatesFlow.get().review!.part!.draft);
+      render(Editor, 'android', 'es');
+      press(t('templates.all', undefined, 'es'));
+      expect(alerts.at(-1)).toMatchObject({ title: t('editor.unsaved', undefined, 'es'), buttons: [t('editor.keepEditing', undefined, 'es'), t('editor.discard', undefined, 'es')] });
+      tapAlert(t('editor.keepEditing', undefined, 'es'));
+      expect(templatesFlow.get().review?.drafts[0].name).toBe('Té');
+      press(t('templates.all', undefined, 'es'));
+      tapAlert(t('editor.discard', undefined, 'es'));
+      expect(templatesFlow.get()).toEqual({ pane: 'templates', review: null });
+      expect(route.backs).toBe(0);
+    });
+    it('keeps the review under the "New" tab, and comes back to it', () => {
+      review('ios', 'en', 'study');
+      press(tab('new', 'ios', 'en'));
+      expect(render(Editor, 'ios', 'en').text).toContain(t('editor.frequency', undefined, 'en'));
+      press(tab('templates', 'ios', 'en'));
+      expect(render(Editor, 'ios', 'en').text).toContain(t('templates.reviewHelp', undefined, 'en'));
+    });
+  });
+
+  describe('Create in the review', () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`creates "Push / Pull / Legs" as one activity whose cycle waits, says so and lands on Month (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          review(os, lang, 'pushPullLegs');
+          press(t('editor.create', undefined, lang));
+          await settle();
+          expect(made()).toHaveLength(1);
+          expect(made()[0]).toMatchObject({ name: t('firstActivity.names.train', undefined, lang), start: today(), end: null, icon: 'barbell', color: 'amber', reminder: '08:00', freq: { type: 'cycle', anchor: 'relative', steps: localizedCycleSteps(lang) } });
+          expect(currentToast()).toBe(t('editor.created', undefined, lang));
+          expect(haptics.played).toEqual([FEEL.saved[os]]);
+          expect({ dismissedTo: route.dismissedTo, replaced: route.replaced, backs: route.backs }).toEqual({ dismissedTo: ['/(tabs)/month'], replaced: [], backs: 0 });
+          expect(alerts).toEqual([]);
+        });
+        it(`creates the three of "Morning routine" together, in their order, with one toast that counts them (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          review(os, lang, 'morning');
+          let changes = 0;
+          const stop = appStore.subscribe(() => { changes += 1; });
+          press(createLabel(3, lang));
+          await settle();
+          stop();
+          expect(changes).toBe(1);
+          expect(made().map((a) => [a.name, a.freq.type, a.record])).toEqual([
+            [t('templates.items.morning.water', undefined, lang), 'daily', 'check'],
+            [t('templates.items.morning.stretch', undefined, lang), 'daily', 'check'],
+            [t('templates.items.morning.read', undefined, lang), 'daily', 'minutes'],
+          ]);
+          expect(currentToast()).toBe({ en: "3 activities created — they're on your grid now", es: '3 actividades creadas — ya están en tu cuadrícula' }[lang]);
+          expect(haptics.played).toEqual([FEEL.saved[os]]);
+          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+        });
+      }
+      it(`creates only the ones chosen, and tells analytics the template and each frequency, never a name (${os})`, async () => {
+        notifications.granted = true;
+        review(os, 'es', 'study');
+        press('Estudiar'); // left out
+        render(Editor, os, 'es');
+        press(t('editor.create', undefined, 'es'));
+        await settle();
+        expect(made().map((a) => a.name)).toEqual(['Repasar']);
+        expect(events).toEqual([{ event: 'create_activity', props: { type: 'weekdays', anchor: 'calendar', first_activity: false, template: 'study' } }]);
+        expect(currentToast()).toBe(t('editor.created', undefined, 'es'));
+      });
+      it(`offers the reminders once, after saving, when the system was never asked (${os})`, async () => {
+        review(os, 'en', 'morning');
+        press(createLabel(3, 'en'));
+        await settle();
+        expect(made()).toHaveLength(3);
+        expect(alerts.map((a) => a.title)).toEqual([t('reminders.prePromptTitle', undefined, 'en')]);
+        expect(currentToast()).toBeNull(); // the toast waits for the answer, as the editor's does
+        tapAlert(t(os === 'ios' ? 'reminders.prePromptContinue' : 'reminders.prePromptOk', undefined, 'en'));
+        await settle();
+        expect(notifications.asked).toBe(1);
+        expect(currentToast()).toBe("3 activities created — they're on your grid now");
+        expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+      });
+      it(`puts Month in place of a screen with nothing under it (${os})`, async () => {
+        notifications.granted = true;
+        route.canGoBack = false;
+        review(os, 'en', 'skincare');
+        press(createLabel(2, 'en'));
+        await settle();
+        expect({ dismissedTo: route.dismissedTo, replaced: route.replaced }).toEqual({ dismissedTo: [], replaced: ['/(tabs)/month'] });
+      });
+    }
+    it('gives Month the cycle\'s steps and its rest from today, as the screen then draws them', async () => {
+      notifications.granted = true;
+      review('android', 'en', 'pushPullLegs');
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      const { html } = render(Month, 'android', 'en');
+      /** A day's cell as a screen reader names it: the activity, the day, its state and, on a due day, the cycle's step. */
+      const cell = (offset: number, state: CellState, step?: string) =>
+        `aria-label="${t('month.cellLabel', { name: 'Train', date: formatShortDate(addDays(today(), offset), 'en'), state: t(`states.${state}`, undefined, 'en') }, 'en')}${step ? ` · ${step}` : ''}"`;
+      expect(html).toContain(cell(0, 'pending', 'Push'));
+      // Month draws this month's days: today is one of them, and the next ones are unless the month ends first.
+      const inMonth = (offset: number) => addDays(today(), offset).slice(0, 7) === today().slice(0, 7);
+      for (const [offset, state, step] of [[1, 'future', 'Pull'], [2, 'future', 'Legs'], [3, 'none', undefined], [4, 'future', 'Push']] as const) {
+        if (inMonth(offset)) expect(html, `day +${offset}`).toContain(cell(offset, state, step));
+      }
+      if (addDays(today(), -1).slice(0, 7) === today().slice(0, 7)) expect(html).toContain(cell(-1, 'none')); // before it existed
+    });
+  });
+
+  describe('the limit of 5 active activities', () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`creates a template that fits in the places left (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          here(2);
+          const { text } = review(os, lang, 'morning');
+          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT)); // nothing about the limit while they fit
+          press(createLabel(3, lang));
+          await settle();
+          expect(appStore.activeCount()).toBe(5);
+          expect(events.map((e) => e.event)).toEqual(['create_activity', 'create_activity', 'create_activity']);
+        });
+        it(`says how many fit and creates nothing until the choice fits, with no word about plans or paying (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          here(3);
+          const { text } = review(os, lang, 'morning');
+          const notice = fitNotice(2, 3, lang)!;
+          expect(text).toContain(`${notice} ${createLabel(3, lang)}`); // just above the button
+          expect(text.slice(text.indexOf(t('templates.items.morning.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
+          press(createLabel(3, lang));
+          await settle();
+          expect(appStore.activeCount()).toBe(3);
+          expect(currentToast()).toBeNull();
+          expect(haptics.played).toEqual([]);
+          expect(alerts).toEqual([]); // the review already says it, and leaving one out is the way on
+          expect(announced).toEqual([{ message: notice, ...(os === 'ios' ? { queue: true } : {}) }]);
+          expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 3 } }]);
+          expect(route.dismissedTo).toEqual([]);
+          // One left out: the two that are chosen fit.
+          press(t('templates.items.morning.stretch', undefined, lang));
+          const fits = render(Editor, os, lang);
+          expect(fits.text).not.toContain(notice);
+          press(createLabel(2, lang));
+          await settle();
+          expect(appStore.activeCount()).toBe(5);
+          expect(made().map((a) => a.name)).not.toContain(t('templates.items.morning.stretch', undefined, lang));
+          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+        });
+      }
+    }
+    for (const lang of LANGS) {
+      it(`with no place left, says none fits; on iOS Create states the limit with no upsell and leads to the activities (${lang})`, async () => {
+        here(5);
+        const { text } = review('ios', lang, 'skincare');
+        expect(text).toContain(fitNotice(0, 2, lang)!);
+        press(createLabel(2, lang));
+        await settle();
+        expect(appStore.activeCount()).toBe(5);
+        const alert = alerts.at(-1)!;
+        expect(alert.title).toBe(t('settings.activeLimitTitle', { limit: 5 }, lang));
+        expect(alert.buttons).toEqual([t('editor.cancel', undefined, lang), t('settings.activeLimitSee', undefined, lang)]);
+        expect([alert.title, alert.body, ...alert.buttons].join(' ')).not.toMatch(PURCHASE_WORDS);
+        expect(text.slice(text.indexOf(t('templates.items.skincare.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
+        tapAlert(t('settings.activeLimitSee', undefined, lang));
+        expect({ backs: route.backs, pushed: route.pushed }).toEqual({ backs: 1, pushed: ['/(tabs)/month'] });
+      });
+    }
+    it('with no place left, Android keeps the alert that is live on Google Play, with See archived and About Pro', async () => {
+      here(5);
+      review('android', 'en', 'pushPullLegs');
+      expect(render(Editor, 'android', 'en').text).toContain(fitNotice(0, 1, 'en')!);
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      expect(appStore.activeCount()).toBe(5);
+      expect(alerts.at(-1)).toMatchObject({ title: t('settings.freeLimitTitle', { limit: 5 }, 'en'), buttons: ['Cancel', t('settings.freeLimitArchive', undefined, 'en'), t('settings.freeLimitPro', undefined, 'en')] });
+      expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 5 } }]);
+    });
+  });
+
+  describe("one of a template's activities in the editor's form", () => {
+    /** The review of `id`, then "Edit" on the activity at `index`, and the form as the screen then draws it. */
+    const edit = (os: 'ios' | 'android', lang: Lang, id: string, index: number) => {
+      review(os, lang, id);
+      press(t('templates.editNamed', { name: templatesFlow.get().review!.drafts[index].name }, lang));
+      return render(Editor, os, lang);
+    };
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`opens it with what the template gave it, under "Edit activity", with Done and no tabs (${os}, ${lang})`, () => {
+          const { html, text } = edit(os, lang, 'morning', 2);
+          const name = t('templates.items.morning.read', undefined, lang);
+          expect(templatesFlow.get().review?.part).toMatchObject({ index: 2, touched: false, draft: { name } });
+          expect(text).toContain(t('editor.editTitle', undefined, lang));
+          expect(text).not.toContain(t('editor.newTitle', undefined, lang));
+          expect(tabsDrawn(html)).toBe(0);
+          expect(html).toContain(`<input aria-label="${t('editor.name', undefined, lang)}" data-value="${name}"`);
+          const labels = pressables.map((p) => p.label);
+          expect(labels).toContain(t('templates.done', undefined, lang));
+          for (const key of ['editor.create', 'editor.save', 'editor.archive', 'editor.delete']) expect(labels, key).not.toContain(t(key, undefined, lang));
+          expect(html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${t('editor.recordMinutes', undefined, lang)}</span>`)); // logged in minutes
+        });
+        it(`Done goes back to the review and saves nothing; what the form changed is kept there (${os}, ${lang})`, async () => {
+          here(5); // the limit is the review's business, not the form's
+          edit(os, lang, 'skincare', 0);
+          press(t('presets.daily', undefined, lang)); // a tap in the form itself
+          expect(templatesFlow.get().review?.part).toMatchObject({ touched: true, draft: { name: 'Retinol', freq: { type: 'daily' } } });
+          templatesFlow.change((d) => ({ ...d, name: '  Retinol 0.5  ' })); // typed in the Name field
+          render(Editor, os, lang);
+          press(t('templates.done', undefined, lang));
+          await settle();
+          expect(templatesFlow.get().review).toMatchObject({ part: null, edited: true, chosen: [true, true] });
+          expect(templatesFlow.get().review?.drafts[0]).toMatchObject({ name: 'Retinol 0.5', freq: { type: 'daily' } });
+          expect(appStore.activeCount()).toBe(5);
+          expect(alerts).toEqual([]);
+          expect(currentToast()).toBeNull();
+          expect(haptics.played).toEqual([]);
+          expect(route.backs).toBe(0);
+          expect(render(Editor, os, lang).text).toContain(`Retinol 0.5 ${freqLabel({ type: 'daily' }, lang)}`);
+        });
+      }
+      it(`stops Done at an error, as Create does, and tells a screen reader (${os})`, () => {
+        edit(os, 'en', 'study', 1);
+        templatesFlow.change((d) => ({ ...d, name: ' ' }));
+        render(Editor, os, 'en');
+        press(t('templates.done', undefined, 'en'));
+        expect(announced).toEqual([{ message: t('editor.errName', undefined, 'en'), ...(os === 'ios' ? { queue: true } : {}) }]);
+        expect(templatesFlow.get().review?.part?.index).toBe(1); // still in the form
+        expect(templatesFlow.get().review?.drafts[1].name).toBe('Review');
+      });
+      it(`Cancel goes back to the review: at once with nothing changed, after Discard with changes, which are dropped (${os})`, () => {
+        edit(os, 'en', 'study', 0);
+        press(t('editor.cancel', undefined, 'en'));
+        expect(alerts).toEqual([]);
+        expect(templatesFlow.get().review).toMatchObject({ part: null, edited: false });
+        expect(route.backs).toBe(0); // the screen stays, on the review
+        render(Editor, os, 'en');
+        press(t('templates.editNamed', { name: 'Study' }, 'en'));
+        render(Editor, os, 'en');
+        press(t('presets.weekends', undefined, 'en'));
+        render(Editor, os, 'en');
+        press(t('editor.cancel', undefined, 'en'));
+        expect(alerts.at(-1)?.title).toBe(t('editor.unsaved', undefined, 'en'));
+        tapAlert(t('editor.keepEditing', undefined, 'en'));
+        expect(templatesFlow.get().review?.part?.draft.freq.type).toBe('weekdays');
+        press(t('editor.cancel', undefined, 'en'));
+        tapAlert(t('editor.discard', undefined, 'en'));
+        expect(templatesFlow.get().review).toMatchObject({ part: null, edited: false });
+        expect(templatesFlow.get().review?.drafts[0].freq.type).toBe('perWeek');
+        expect(route.backs).toBe(0);
+      });
+    }
+    it('creates the activity as it was changed', async () => {
+      notifications.granted = true;
+      edit('ios', 'en', 'treatment', 0);
+      press(t('editor.duration4w', undefined, 'en'));
+      render(Editor, 'ios', 'en');
+      press(t('templates.done', undefined, 'en'));
+      render(Editor, 'ios', 'en');
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      expect(made().map((a) => [a.name, a.end])).toEqual([['Treatment', addDays(today(), 27)]]);
+    });
+  });
+
+  describe('pressed looks and touch targets', () => {
+    const styleOf = (label: string) => [...pressables].reverse().find((p) => p.label === label)?.style;
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`tints a template's card pressed, mixed into its surface, and rings it for keyboard focus (${mode})`, () => {
+        pro.has = true;
+        templatesFlow.show('templates');
+        render(Editor, 'android', 'en', mode);
+        expect(styleOf(card('study', 'en'))).toMatchObject({ backgroundColor: th.surface, borderColor: th.line });
+        pointer.pressed = true;
+        render(Editor, 'android', 'en', mode);
+        expect(styleOf(card('study', 'en'))?.backgroundColor).toBe(mix(th.surface, th.text, 0.14));
+        pointer.pressed = false;
+        focus.all = true;
+        render(Editor, 'android', 'en', mode);
+        expect(styleOf(card('study', 'en'))).toMatchObject({ outlineColor: th.accent, outlineOffset: 2 });
+      });
+      it(`fills an activity's box with its colour while it is in, and tints it pressed (${mode})`, () => {
+        review('ios', 'en', 'skincare'); // Retinol in violet, Cleanse in sky
+        templatesFlow.toggle(1);
+        const box = (html: string, name: string) => html.match(new RegExp(`<button aria-label="${name}" role="checkbox"[^>]*><div[^>]*data-bg="([^"]*)"[^>]*data-border-color="([^"]*)"`))?.slice(1);
+        let { html } = render(Editor, 'ios', 'en', mode);
+        expect(box(html, 'Retinol')).toEqual([th.hues.accent, th.hues.accent]);
+        expect(box(html, 'Cleanse')).toEqual(['transparent', th.muted]);
+        pointer.pressed = true;
+        ({ html } = render(Editor, 'ios', 'en', mode));
+        expect(box(html, 'Retinol')?.[0]).toBe(mix(th.hues.accent, th.text, 0.14));
+        expect(box(html, 'Cleanse')?.[0]).toBe(rgba(th.text, 0.14));
+      });
+    }
+    it("takes taps over 44 points on an activity's box and its Edit, which never reach the next row", () => {
+      review('android', 'en', 'morning');
+      expect(pressables.find((p) => p.label === 'Stretch')).toMatchObject({ hitSlop: 4, style: { width: 36, height: 36 } });
+      expect(pressables.find((p) => p.label === 'Edit Stretch')).toMatchObject({ hitSlop: { left: 8, right: 8 }, style: { minHeight: 44 } });
+    });
+  });
 });
 
 describe('The screen for a link the app has no screen for (TR-145, TR-146)', () => {
