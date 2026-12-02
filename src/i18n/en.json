@@ -240,6 +240,26 @@
     "average": "avg {value}",
     "averageLabel": "average {value}"
   },
+  "wellness": {
+    "title": "Mood and sleep",
+    "settingHelp": "A row on Today to log each with one tap. It never changes your consistency.",
+    "mood": "Mood",
+    "sleep": "Hours of sleep",
+    "moods": {
+      "1": "very low",
+      "2": "low",
+      "3": "okay",
+      "4": "good",
+      "5": "very good"
+    },
+    "moodOption": "Mood: {mood}",
+    "sleepOption": "Sleep: {hours} hours",
+    "clearHint": "Tap again to clear",
+    "dayTitle": "Mood and sleep · {date}",
+    "dayLabel": "Mood and sleep, {date}: {value}",
+    "dayEmpty": "nothing logged",
+    "tipFuture": "{date} is still to come"
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",

@@ -32,6 +32,7 @@ export default function SettingsScreen() {
   const themeMode = useAppStore((s) => s.themeMode);
   const morningSummary = useAppStore((s) => s.morningSummary);
   const morningTime = useAppStore((s) => s.morningTime);
+  const wellness = useAppStore((s) => s.wellness);
   const analyticsOptOut = useAppStore((s) => s.analyticsOptOut);
   const proInterest = useAppStore((s) => s.proInterest);
   const activities = useAppStore((s) => s.activities);
@@ -134,6 +135,11 @@ export default function SettingsScreen() {
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
           )}
+          {/* Mood and sleep (TR-95), off until turned on: Today's row, Month's row and Stats' card show only with it.
+              Turning it off hides them and keeps what was logged. It sends no event. */}
+          <Row icon="mood" label={t('wellness.title')} help={t('wellness.settingHelp')}>
+            <Toggle value={wellness} onValueChange={appStore.setWellness} accessibilityLabel={t('wellness.title')} />
+          </Row>
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />

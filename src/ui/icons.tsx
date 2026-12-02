@@ -49,6 +49,11 @@ import { RepeatIcon } from 'phosphor-react-native/src/icons/Repeat';
 import { ShareNetworkIcon } from 'phosphor-react-native/src/icons/ShareNetwork';
 import { ShieldCheckIcon } from 'phosphor-react-native/src/icons/ShieldCheck';
 import { ShuffleIcon } from 'phosphor-react-native/src/icons/Shuffle';
+import { SmileyIcon } from 'phosphor-react-native/src/icons/Smiley';
+import { SmileyMehIcon } from 'phosphor-react-native/src/icons/SmileyMeh';
+import { SmileySadIcon } from 'phosphor-react-native/src/icons/SmileySad';
+import { SmileyWinkIcon } from 'phosphor-react-native/src/icons/SmileyWink';
+import { SmileyXEyesIcon } from 'phosphor-react-native/src/icons/SmileyXEyes';
 import { SquaresFourIcon } from 'phosphor-react-native/src/icons/SquaresFour';
 import { StarIcon } from 'phosphor-react-native/src/icons/Star';
 import { TranslateIcon } from 'phosphor-react-native/src/icons/Translate';
@@ -111,6 +116,13 @@ export const UI = {
   close: XIcon,
   chat: ChatCircleIcon,
   privacy: ShieldCheckIcon,
+  // "Mood and sleep" (TR-95): its row in Settings and in Month, and the five faces, from the lowest mood to the highest.
+  mood: SmileyIcon,
+  mood1: SmileyXEyesIcon,
+  mood2: SmileySadIcon,
+  mood3: SmileyMehIcon,
+  mood4: SmileyIcon,
+  mood5: SmileyWinkIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

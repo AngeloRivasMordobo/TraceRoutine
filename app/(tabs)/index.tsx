@@ -15,6 +15,7 @@ import { pop, useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
 import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, stateInk, track as trackEm } from '@/src/ui/tokens';
+import { WellnessPicker } from '@/src/ui/wellness/WellnessPicker';
 
 type SheetMode = 'skip' | 'value' | 'menu' | null;
 /** The design's check is a 40 px circle at the head of the row. */
@@ -43,6 +44,7 @@ export default function TodayScreen() {
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
   const hintDismissed = useAppStore((s) => s.hintDismissed);
+  const wellness = useAppStore((s) => s.wellness);
   useAppStore((s) => s.lang);
   const L = useLogLookup();
   // Keyboard focus draws Nocturne's ring on every control here, as tokens.ts defines it (TR-150).
@@ -146,6 +148,14 @@ export default function TodayScreen() {
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
             {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
             </View>
+            {/* "Mood and sleep", only with Settings' switch on (TR-95): last on the screen, under "Coming up". It is
+                not an activity, so it is in no count above: not in what is due, nor in "N of M done". */}
+            {wellness && (
+              <View style={{ marginTop: space[8] }}>
+                <Eyebrow>{t('wellness.title')}</Eyebrow>
+                <WellnessPicker date={today} ground={th.bg} />
+              </View>
+            )}
           </>
         }
       />

@@ -240,6 +240,26 @@
     "average": "promedio {value}",
     "averageLabel": "promedio {value}"
   },
+  "wellness": {
+    "title": "Ánimo y sueño",
+    "settingHelp": "Una fila en Hoy para registrar cada uno con un toque. Nunca cambia tu constancia.",
+    "mood": "Ánimo",
+    "sleep": "Horas de sueño",
+    "moods": {
+      "1": "muy bajo",
+      "2": "bajo",
+      "3": "normal",
+      "4": "bueno",
+      "5": "muy bueno"
+    },
+    "moodOption": "Ánimo: {mood}",
+    "sleepOption": "Sueño: {hours} horas",
+    "clearHint": "Toca otra vez para quitarlo",
+    "dayTitle": "Ánimo y sueño · {date}",
+    "dayLabel": "Ánimo y sueño, {date}: {value}",
+    "dayEmpty": "sin registro",
+    "tipFuture": "El {date} aún no ha llegado"
+  },
   "settings": {
     "title": "Ajustes",
     "language": "Idioma",
