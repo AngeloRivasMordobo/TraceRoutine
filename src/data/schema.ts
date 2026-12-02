@@ -8,12 +8,16 @@ export interface Migration {
 
 /**
  * The version of the migration that adds routines (TR-94). Version 1.1 gains more than one migration, each built on
- * a branch of its own: to renumber this one, change this line and nothing else, and keep `MIGRATIONS` in the order of
- * its versions (src/data/routines.test.ts fails on a gap, a repeat or a wrong order).
+ * a branch of its own: to renumber this one, change this line and nothing else. `MIGRATIONS` is put in the order of
+ * its versions below, wherever each one is written, and src/data/routines.test.ts fails on a gap or a repeat.
+ *
+ * Renumber it only before a build with it reaches a phone whose data is kept. A database remembers the number it is
+ * at and nothing else: one that ran this migration as 3 would take another branch's 3 as done already and never run
+ * it. A test phone that ran a build of this branch is wiped (the app deleted and installed again) after a renumber.
  */
 export const ROUTINES_SCHEMA_VERSION = 3;
 
-export const MIGRATIONS: Migration[] = [
+const migrations: Migration[] = [
   {
     version: 1,
     statements: [
@@ -87,5 +91,8 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 ];
+
+/** Every migration, in the order they run: by version, whatever order they are written in above. */
+export const MIGRATIONS: Migration[] = [...migrations].sort((a, b) => a.version - b.version);
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -62,7 +62,7 @@ async function phoneDatabase(): Promise<SqlDriver> {
 describe('the schema versions', () => {
   it('are numbered 1, 2, 3… in the order they run, with no gap and no repeat', () => {
     // Version 1.1 gains more than one migration, each built on its own branch: two that took the same number, or one
-    // listed before a lower one, would leave a phone's database half migrated.
+    // run before a lower one, would leave a phone's database half migrated.
     expect(MIGRATIONS.map((m) => m.version)).toEqual(MIGRATIONS.map((_, i) => i + 1));
     expect(SCHEMA_VERSION).toBe(MIGRATIONS.length);
     expect(MIGRATIONS.map((m) => m.version)).toContain(ROUTINES_SCHEMA_VERSION);
