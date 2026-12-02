@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
+import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
@@ -16,7 +17,7 @@ import { setProForQa } from './entitlements';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
 
-export interface AppState {
+export interface AppState extends Appearance {
   ready: boolean;
   lang: Lang;
   themeMode: ThemeMode;
@@ -38,6 +39,7 @@ let state: AppState = {
   ready: false,
   lang: 'en', // bootstrapStore() replaces it with the saved choice or the device language
   themeMode: 'dark',
+  ...DEFAULT_APPEARANCE,
   onboarded: false,
   hintDismissed: false,
   morningSummary: true,
@@ -114,6 +116,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     ready: true,
     lang,
     themeMode: (snap.settings.themeMode as ThemeMode | undefined) ?? 'dark',
+    ...readAppearance(snap.settings),
     onboarded: snap.settings.onboarded === '1',
     hintDismissed: snap.settings.hintDismissed === '1',
     morningSummary: snap.settings.morningSummary !== '0',
@@ -185,6 +188,7 @@ export const appStore = {
       today: seed.today,
       lang: seed.lang,
       themeMode: 'dark',
+      ...DEFAULT_APPEARANCE,
       onboarded,
       hintDismissed: false,
       morningSummary: true,
@@ -202,6 +206,23 @@ export const appStore = {
   setThemeMode(themeMode: ThemeMode) {
     emit({ themeMode });
     void persister.setSetting('themeMode', themeMode);
+  },
+  /**
+   * The appearance choices of Settings (TR-98, src/ui/appearance.ts): how Month draws its days, how Today lays out
+   * what is due, and whether each activity keeps its own colour. Each is a setting like the theme: it changes what
+   * is drawn and nothing else, so no activity, log or screen is touched.
+   */
+  setCellStyle(cellStyle: CellStyle) {
+    emit({ cellStyle });
+    void persister.setSetting('cellStyle', cellStyle);
+  },
+  setTodayLayout(todayLayout: TodayLayout) {
+    emit({ todayLayout });
+    void persister.setSetting('todayLayout', todayLayout);
+  },
+  setAccentMode(accentMode: AccentMode) {
+    emit({ accentMode });
+    void persister.setSetting('accentMode', accentMode);
   },
   completeOnboarding() {
     emit({ onboarded: true });
@@ -304,7 +325,7 @@ export const appStore = {
     return {
       activities: state.activities,
       logs: Object.values(state.logs),
-      settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
+      settings: { lang: state.lang, themeMode: state.themeMode, ...appearanceSettings(state), morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -330,6 +351,7 @@ export const appStore = {
     const keep: Record<string, string> = mode === 'replace' ? {
       ...langSettings(state.lang),
       themeMode: state.themeMode,
+      ...appearanceSettings(state),
       onboarded: '1',
       hintDismissed: '1',
       morningSummary: state.morningSummary ? '1' : '0',
@@ -342,6 +364,11 @@ export const appStore = {
     emit({ activities: [...byId.values()], logs });
     return archived;
   },
+  /**
+   * Delete all data: the activities, the logs and the settings table. The language, the privacy choice and the mark
+   * that keeps the samples out are written back. The theme and the appearance choices (TR-98) are settings like the
+   * rest: their rows go, so the next launch starts from the defaults, while this run keeps drawing what it drew.
+   */
   async clearAll(): Promise<void> {
     const lang = state.lang;
     await persister.clearAll();

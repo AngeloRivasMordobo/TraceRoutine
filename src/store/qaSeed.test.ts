@@ -193,6 +193,16 @@ describe('the QA start in a QA build (TR-76)', () => {
     expect(app.appStore.pinnedToday()).toBeNull();
     expect(app.appStore.lastTab()).toBe('stats');
   });
+  it('goes back to the appearance a new install has: filled cells, the list, a colour per activity (TR-98)', async () => {
+    // The flows start from the screens as the canvas draws them by default, whatever the last run chose.
+    Object.assign(disk.settings, { cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' });
+    const app = await launch();
+    expect(app.appStore.getState()).toMatchObject({ cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ cellStyle: 'filled', todayLayout: 'list', accentMode: 'activity' });
+    // The wipe takes the saved choices; the seed writes none back, so the next launch starts from the defaults too.
+    expect(disk.imports.at(-1)?.settings).toEqual({ lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' });
+  });
   it('turns Pro on with pro=1, and off again with the next seed without it', async () => {
     const app = await launch();
     const { hasPro } = await import('./entitlements');
