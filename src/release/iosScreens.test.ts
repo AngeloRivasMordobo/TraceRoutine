@@ -184,6 +184,7 @@ vi.mock('../data/persistence', async () => {
     deleteActivity: async () => {},
     setLog: async () => {},
     setSetting: async () => {},
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async () => {
       if (backupFile.refused) throw new Error('CHECK constraint failed: type IN (...)');

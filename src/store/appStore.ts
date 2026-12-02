@@ -12,6 +12,7 @@ import { setAnalyticsOptOut } from '../analytics';
 import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
+import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
 import { setProForQa } from './entitlements';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
@@ -30,6 +31,8 @@ export interface AppState {
   activities: Activity[];
   /** `${activityId}|${date}` → log */
   logs: Record<string, Log>;
+  /** The routines, in the user's order (TR-94). Never changed in place: each change makes a new list. */
+  routines: readonly Routine[];
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -47,6 +50,7 @@ let state: AppState = {
   today: todayKey(),
   activities: [],
   logs: {},
+  routines: [],
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -122,6 +126,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     proInterest: snap.settings.proInterest === '1',
     activities,
     logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+    routines: tidyRoutines(snap.routines ?? [], new Set(activities.map((a) => a.id))),
   });
 }
 
@@ -192,6 +197,7 @@ export const appStore = {
       proInterest: false,
       activities,
       logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+      routines: [], // the wipe took them
     });
   },
   setLang(lang: Lang) {
@@ -275,10 +281,40 @@ export const appStore = {
     appStore.upsertActivity(next);
     return true;
   },
+  /**
+   * Deletes an activity with its history. It also leaves every routine it was a step of, and a routine left with no
+   * step is deleted (TR-94): the database does the same as it deletes the activity.
+   */
   deleteActivity(id: string) {
     const logs = Object.fromEntries(Object.entries(state.logs).filter(([, l]) => l.activityId !== id));
-    emit({ activities: state.activities.filter((a) => a.id !== id), logs });
+    emit({ activities: state.activities.filter((a) => a.id !== id), logs, routines: withoutActivity(state.routines, id) });
     void persister.deleteActivity(id);
+  },
+  /**
+   * Saves a routine, new or changed (TR-94), as the app can keep it (`tidyRoutine`): its name trimmed, each step an
+   * activity that exists, once. A new one goes last. With no name or no such step it saves nothing and returns false.
+   */
+  upsertRoutine(routine: Routine): boolean {
+    const tidy = tidyRoutine(routine, new Set(state.activities.map((a) => a.id)));
+    if (!tidy) return false;
+    const routines = state.routines.some((r) => r.id === tidy.id) ? state.routines.map((r) => (r.id === tidy.id ? tidy : r)) : [...state.routines, tidy];
+    emit({ routines });
+    void persister.saveRoutines(routines);
+    return true;
+  },
+  /** Deletes a routine. Its activities and their history stay as they are. */
+  deleteRoutine(id: string) {
+    if (!state.routines.some((r) => r.id === id)) return;
+    const routines = state.routines.filter((r) => r.id !== id);
+    emit({ routines });
+    void persister.saveRoutines(routines);
+  },
+  /** Moves a routine earlier or later in the list, which is the order Today offers them in. */
+  moveRoutine(from: number, to: number) {
+    const routines = moveItem(state.routines, from, to);
+    if (routines === state.routines) return;
+    emit({ routines });
+    void persister.saveRoutines(routines);
   },
   setMorningSummary(morningSummary: boolean) {
     emit({ morningSummary });
@@ -305,6 +341,7 @@ export const appStore = {
       activities: state.activities,
       logs: Object.values(state.logs),
       settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
+      routines: state.routines,
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -318,6 +355,9 @@ export const appStore = {
    * It applies the limit of 5 active activities as creating one does (TR-161): those it has no place for come in
    * archived on the day (on a Merge, one the phone has archived already keeps the day it was), with their whole
    * history, in the same write. Resolves to how many did.
+   * The backup's routines come in with it, in that same write (TR-94): on a Merge next to the phone's, one with the
+   * id of a routine here taking its place; on a Replace, alone. A step of an activity the import does not bring is
+   * left out, as `tidyRoutine` does; a backup made before routines brings none.
    */
   async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<number> {
     const { activities: incoming, archived } = importedActivities(snap, mode);
@@ -325,6 +365,9 @@ export const appStore = {
     for (const a of incoming) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
+    const routinesById = new Map(mode === 'merge' ? state.routines.map((r) => [r.id, r] as const) : []);
+    for (const r of tidyRoutines(snap.routines ?? [], new Set(byId.keys()))) routinesById.set(r.id, r);
+    const routines = [...routinesById.values()];
     // The wipe takes the settings table with it; write back what this session still shows, so the next
     // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
     const keep: Record<string, string> = mode === 'replace' ? {
@@ -338,8 +381,8 @@ export const appStore = {
       seeded: '1',
       lastTab,
     } : {};
-    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
-    emit({ activities: [...byId.values()], logs });
+    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, routines });
+    emit({ activities: [...byId.values()], logs, routines });
     return archived;
   },
   async clearAll(): Promise<void> {
@@ -350,7 +393,7 @@ export const appStore = {
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
-    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
+    emit({ activities: [], logs: {}, routines: [], onboarded: false, hintDismissed: false, proInterest: false });
   },
 };
 
@@ -386,6 +429,15 @@ export function useActivity(id: string | undefined): Activity | undefined {
   return useAppStore((s) => s.activities.find((a) => a.id === id));
 }
 
+export function useRoutine(id: string | undefined): Routine | undefined {
+  return useAppStore((s) => s.routines.find((r) => r.id === id));
+}
+
 export function newId(): string {
   return `a_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** The id of a new routine. */
+export function newRoutineId(): string {
+  return `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }

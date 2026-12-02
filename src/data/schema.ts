@@ -6,6 +6,13 @@ export interface Migration {
   statements: string[];
 }
 
+/**
+ * The version of the migration that adds routines (TR-94). Version 1.1 gains more than one migration, each built on
+ * a branch of its own: to renumber this one, change this line and nothing else, and keep `MIGRATIONS` in the order of
+ * its versions (src/data/routines.test.ts fails on a gap, a repeat or a wrong order).
+ */
+export const ROUTINES_SCHEMA_VERSION = 3;
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -58,6 +65,26 @@ export const MIGRATIONS: Migration[] = [
     // The day an activity was archived (TR-115), so its history ends there. Activities archived before stay NULL.
     version: 2,
     statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT'],
+  },
+  {
+    // Routines (TR-94): activities run in order, each step with the minutes of its timer or none. `position` keeps
+    // the order of the routines and of a routine's steps. A step goes with its activity when that is deleted, and
+    // with its routine; an activity is in a routine once.
+    version: ROUTINES_SCHEMA_VERSION,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS routines (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS routine_steps (
+        routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+        activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        minutes INTEGER CHECK (minutes IS NULL OR minutes > 0),
+        PRIMARY KEY (routine_id, activity_id)
+      )`,
+    ],
   },
 ];
 

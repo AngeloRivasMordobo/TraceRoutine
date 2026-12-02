@@ -166,6 +166,7 @@ vi.mock('../data/persistence', () => {
       disk.rows.push(extra ?? {});
     },
     setSetting: async () => {},
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async () => {},
   });

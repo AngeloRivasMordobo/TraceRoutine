@@ -55,6 +55,7 @@ vi.mock('../data/persistence', () => {
     deleteActivity: async () => {},
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
     setSetting: async (key, value) => { device.settingWrites.push(key); device.saved[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => { device.saved = {}; },
     importAll: async ({ wipe, settings, activities }) => {
       if (device.failNextImport) {

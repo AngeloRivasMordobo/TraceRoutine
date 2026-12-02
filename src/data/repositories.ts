@@ -1,8 +1,9 @@
 /**
- * Repositories (TR-16): typed access to activities, logs and settings.
+ * Repositories (TR-16): typed access to activities, logs, routines (TR-94) and settings.
  * The engine reads logs through `LogLookup`; `loadLogLookup` builds one from a date range.
  */
 import type { Activity, DateKey, Log, LogLookup, LogState } from '../engine/types';
+import type { Routine } from '../routines/routineModel';
 import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
@@ -12,6 +13,8 @@ interface ActivityRow extends Row {
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
 interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null }
+interface RoutineRow extends Row { id: string; name: string }
+interface RoutineStepRow extends Row { routine_id: string; activity_id: string; minutes: number | null }
 
 const ACTIVITY_SELECT = `SELECT a.*, s.type, s.n, s.days, s.times, s.anchor
   FROM activities a JOIN schedules s ON s.activity_id = a.id`;
@@ -70,9 +73,13 @@ export class ActivityRepository {
     return this.db.run('UPDATE activities SET archived = ?, archived_on = ? WHERE id = ?', [archived ? 1 : 0, archived ? on : null, id]);
   }
 
-  /** Deletes the activity and, through ON DELETE CASCADE, its schedule, steps and logs. */
-  delete(id: string): Promise<void> {
-    return this.db.run('DELETE FROM activities WHERE id = ?', [id]);
+  /**
+   * Deletes the activity and, through ON DELETE CASCADE, its schedule, steps and logs, and its step in each routine
+   * that had it. A routine left with no step is deleted too (TR-94).
+   */
+  async delete(id: string): Promise<void> {
+    await this.db.run('DELETE FROM activities WHERE id = ?', [id]);
+    await this.db.run('DELETE FROM routines WHERE id NOT IN (SELECT routine_id FROM routine_steps)');
   }
 
   async countActive(): Promise<number> {
@@ -115,6 +122,56 @@ export class LogRepository {
   }
 }
 
+/**
+ * Routines (TR-94). The app has a handful of them and changes them one at a time, so they are written as a whole:
+ * `replaceAll` puts the list in place of what the tables held, in the list's order.
+ */
+export class RoutineRepository {
+  constructor(private readonly db: SqlDriver) {}
+
+  /** Every routine with at least one step, in the user's order, its steps in theirs. */
+  async list(): Promise<Routine[]> {
+    const rows = await this.db.all<RoutineRow>('SELECT id, name FROM routines ORDER BY position, id');
+    const steps = await this.db.all<RoutineStepRow>('SELECT routine_id, activity_id, minutes FROM routine_steps ORDER BY position, activity_id');
+    const routines: Routine[] = [];
+    for (const r of rows) {
+      const own = steps.filter((s) => s.routine_id === r.id);
+      if (!own.length) continue;
+      const stepMinutes: Record<string, number> = {};
+      for (const s of own) if (s.minutes != null) stepMinutes[s.activity_id] = s.minutes;
+      routines.push({ id: r.id, name: r.name, activityIds: own.map((s) => s.activity_id), stepMinutes });
+    }
+    return routines;
+  }
+
+  /**
+   * Puts `routines` in place of every routine there was. Several statements and no transaction of its own: its
+   * callers open one (`saveRoutines`, `writeImport`), so a list SQLite refuses halfway leaves the routines as they were.
+   */
+  async replaceAll(routines: readonly Routine[]): Promise<void> {
+    await this.db.run('DELETE FROM routine_steps');
+    await this.db.run('DELETE FROM routines');
+    for (const [position, r] of routines.entries()) {
+      await this.db.run('INSERT INTO routines (id, name, position) VALUES (?,?,?)', [r.id, r.name, position]);
+      for (const [i, activityId] of r.activityIds.entries()) {
+        await this.db.run('INSERT INTO routine_steps (routine_id, activity_id, position, minutes) VALUES (?,?,?,?)', [r.id, activityId, i, r.stepMinutes?.[activityId] ?? null]);
+      }
+    }
+  }
+}
+
+/** Writes the routines as a whole, in one transaction: all of them, or the ones there were (TR-94). */
+export async function saveRoutines(db: SqlDriver, routines: readonly Routine[]): Promise<void> {
+  await db.exec('BEGIN');
+  try {
+    await new RoutineRepository(db).replaceAll(routines);
+    await db.exec('COMMIT');
+  } catch (err) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw err;
+  }
+}
+
 export class SettingsRepository {
   constructor(private readonly db: SqlDriver) {}
   async get(key: string): Promise<string | null> {
@@ -125,7 +182,7 @@ export class SettingsRepository {
     return this.db.run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
   }
   async clearAll(): Promise<void> {
-    for (const t of ['logs', 'cycle_steps', 'schedules', 'activities', 'settings']) await this.db.run(`DELETE FROM ${t}`);
+    for (const t of ['routine_steps', 'routines', 'logs', 'cycle_steps', 'schedules', 'activities', 'settings']) await this.db.run(`DELETE FROM ${t}`);
   }
 }
 
@@ -136,6 +193,11 @@ export interface ImportWrite {
   settings: Record<string, string>;
   activities: Activity[];
   logs: Log[];
+  /**
+   * Every routine there is once the import is in, in order: they take the place of the ones there were (TR-94). Left
+   * out, the routines stay as they are, or, on a Replace, as the wipe leaves them: none.
+   */
+  routines?: readonly Routine[];
 }
 
 /**
@@ -152,6 +214,7 @@ export async function writeImport(db: SqlDriver, w: ImportWrite): Promise<void> 
     for (const [key, value] of Object.entries(w.settings)) await settings.set(key, value);
     for (const a of w.activities) await activities.save(a);
     for (const l of w.logs) await logs.set(l.activityId, l.date, l.state, l);
+    if (w.routines) await new RoutineRepository(db).replaceAll(w.routines);
     await db.exec('COMMIT');
   } catch (err) {
     await db.exec('ROLLBACK').catch(() => {});
