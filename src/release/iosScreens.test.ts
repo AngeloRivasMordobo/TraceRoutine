@@ -10,9 +10,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
-import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
+import { addDays, parseKey, streak, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
+import { compareActivities, monthExtremes, weeklyValues, yearHeatmap } from '../stats/advancedModel';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { shareAccess } from '../store/shareLimit';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
@@ -26,6 +27,7 @@ import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { ShareMonthSheet } from '../ui/share/ShareMonthSheet';
+import { ShareYearSheet } from '../ui/share/ShareYearSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -224,6 +226,7 @@ let TabBar: ComponentType;
 let Onboarding: ComponentType;
 let FirstActivity: ComponentType;
 let NotFound: ComponentType;
+let Advanced: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
@@ -248,6 +251,7 @@ beforeAll(async () => {
   Onboarding = (await import('../../app/onboarding')).default;
   FirstActivity = (await import('../../app/first-activity')).default;
   NotFound = (await import('../../app/+not-found')).default;
+  Advanced = (await import('../../app/advanced-stats')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -3231,4 +3235,275 @@ describe('Share month (TR-92)', () => {
       expect(alerts).toEqual([]);
     });
   }
+});
+
+describe('The advanced stats (TR-97)', () => {
+  // A Pro feature: an entry under Stats' trend, a screen of its own, and optional streaks with a switch in Settings.
+  // With Pro it is all there on both platforms. Without it, Android draws the entry locked, with the "Pro" tag, and
+  // iOS v1 draws nothing: no entry, no tag, no row in Settings.
+  const events: [string, unknown][] = [];
+  beforeAll(() => {
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    setAnalyticsSink({ track: () => {} });
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    // Walk every day since 1 May, missed on the 5th, the 10th, the 15th… of each month and on 25 August; Read 3 times a
+    // week since 1 June, 30 minutes each Monday, Wednesday and Friday; and one archived activity.
+    appStore.upsertActivity({ ...newDraft('walk', '2026-05-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('read', '2026-06-01'), name: 'Read', color: 'amber', record: 'minutes', reminder: null, freq: { type: 'perWeek', times: 3 } });
+    appStore.upsertActivity({ ...newDraft('gone', '2026-05-01'), name: 'Gone', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: '2026-06-01' });
+    for (let d = '2026-05-01'; d < '2026-08-27'; d = addDays(d, 1)) {
+      if (Number(d.slice(8)) % 5 && d !== '2026-08-25') appStore.setLog('walk', d, 'done');
+      if (d >= '2026-06-01' && [1, 3, 5].includes(weekday(d))) appStore.setLog('read', d, 'done', { value: 30 });
+    }
+  });
+  afterEach(async () => {
+    events.length = 0;
+    shared.images.length = 0;
+    shared.asked.length = 0;
+    pro.on = false;
+    await bootstrapStore(false); // a new launch of a new install: no activity, streaks off
+    appStore.refreshToday();
+  });
+  const state = () => appStore.getState();
+  const L = () => logLookup(state().logs);
+  const entry = (lang: Lang, locked: boolean) => [t('advanced.title', undefined, lang), ...(locked ? [t('advanced.proTag', undefined, lang)] : []), t('advanced.entryHelp', undefined, lang)].join(', ');
+
+  describe('its entry in Stats', () => {
+    for (const lang of LANGS) {
+      it(`is not drawn on iOS without Pro: no row, no tag, no word about Pro (${lang})`, () => {
+        const { text } = render(Stats, 'ios', lang);
+        expect(text).toContain(t('stats.trend', undefined, lang)); // Stats has its numbers
+        expect(text).not.toContain(t('advanced.title', undefined, lang));
+        expect(text).not.toMatch(PURCHASE_WORDS);
+        expect(pressables.some((p) => p.label.startsWith(t('advanced.title', undefined, lang)))).toBe(false);
+      });
+      it(`is locked on Android without Pro: drawn with the "Pro" tag, and a tap leads to Settings' Pro card (${lang})`, () => {
+        const { html, text } = render(Stats, 'android', lang);
+        expect(text).toContain(`${t('advanced.title', undefined, lang)} ${t('advanced.entryHelp', undefined, lang)} ${t('advanced.proTag', undefined, lang)}`);
+        expect(html).toContain(`<div data-bg="${dark.accentTint}" data-border-color="transparent"><span data-color="${dark.accentTagText}">Pro</span></div>`);
+        press(entry(lang, true));
+        expect(route.navigated).toEqual(['/(tabs)/settings']);
+        expect(route.pushed).toEqual([]);
+      });
+    }
+    for (const os of ['ios', 'android'] as const) {
+      it(`opens the advanced stats with Pro, with no tag (${os})`, () => {
+        pro.on = true;
+        const { text } = render(Stats, os, 'en');
+        expect(text).toContain(t('advanced.title', undefined, 'en'));
+        expect(text).not.toMatch(/\bPro\b/);
+        press(entry('en', false));
+        expect(route.pushed).toEqual(['/advanced-stats']);
+        expect(route.navigated).toEqual([]);
+      });
+      it(`waits for Stats' own numbers: no entry while it is too early to tell (${os})`, () => {
+        pro.on = os === 'ios';
+        for (const l of Object.values(state().logs)) appStore.setLog(l.activityId, l.date, null);
+        const { text } = render(Stats, os, 'en');
+        expect(text).toContain(t('stats.tooEarly', undefined, 'en'));
+        expect(text).not.toContain(t('advanced.title', undefined, 'en'));
+      });
+    }
+    it('takes a tint pressed and a ring for keyboard focus, as Stats\' rows do (TR-150)', () => {
+      pro.on = true;
+      pointer.pressed = true;
+      focus.all = true;
+      try {
+        render(Stats, 'android', 'en');
+        expect(pressables.find((p) => p.label === entry('en', false))?.style).toMatchObject({ backgroundColor: rgba(dark.text, 0.14), outlineColor: dark.accent });
+      } finally {
+        pointer.pressed = false;
+        focus.all = false;
+      }
+    });
+  });
+
+  describe('the screen', () => {
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`does not exist without Pro: a link to it shows the screen for a link the app has no screen for (${os}, ${lang})`, () => {
+          const { text } = render(Advanced, os, lang);
+          expect(text).toBe(`${t('notFound.body', undefined, lang)} ${t('notFound.goToday', undefined, lang)}`);
+          expect(text).not.toMatch(PURCHASE_WORDS);
+        });
+        it(`with Pro, compares the activities over the 12 months, the highest first, with the engine's numbers (${os}, ${lang})`, () => {
+          pro.on = true;
+          const { html, text } = render(Advanced, os, lang);
+          for (const key of ['advanced.title', 'advanced.period', 'advanced.compare', 'advanced.year', 'advanced.weekly', 'stats.bestMonth', 'advanced.lowestMonth']) expect(text, key).toContain(key === 'stats.bestMonth' || key === 'advanced.lowestMonth' ? t(key, undefined, lang).toUpperCase() : t(key, undefined, lang));
+          const rows = compareActivities(state().activities, state().today, L());
+          expect(rows.map((r) => [r.activity.id, r.consistency.pct])).toEqual([['read', 100], ['walk', 81]]);
+          const said = rows.map((r) => `${r.activity.name}, ${t('advanced.hitsOf', { hits: r.consistency.hits, expected: r.consistency.expected }, lang)}, ${r.consistency.pct}%`);
+          for (const label of said) expect(html, label).toContain(`aria-label="${label}"`);
+          expect(html.indexOf(said[0])).toBeLessThan(html.indexOf(said[1]));
+          // The archived activity is in none of it.
+          expect(text).not.toContain('Gone');
+        });
+      }
+      it(`draws the year as 12 months of miniature grids, each under its name and Month's number for it (${os})`, () => {
+        pro.on = true;
+        const { html } = render(Advanced, os, 'en');
+        const drawn = [...html.matchAll(/<text fill="[^"]*">([^<]*)<\/text>/g)].map((m) => m[1]);
+        const year = yearHeatmap(state().activities, state().today, L());
+        expect(drawn.filter((_, i) => i % 2 === 0)).toEqual(['Sep 2025', 'Oct', 'Nov', 'Dec', 'Jan 2026', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug']);
+        expect(drawn.filter((_, i) => i % 2 === 1)).toEqual(year.map((m) => (m.grid.overall.pct === null ? '–' : `${m.grid.overall.pct}%`)));
+        // August's number is the one Month shows for August.
+        expect(render(Month, os, 'en').text).toContain(`${year[11].grid.overall.pct}%`);
+        // A screen reader hears each month and its number, not a drawing.
+        expect(render(Advanced, os, 'en').html).toContain(`aria-label="The last 12 months, month by month. September No data yet, October No data yet, November No data yet, December No data yet, January No data yet, February No data yet, March No data yet, April No data yet, May ${year[8].grid.overall.pct}%, June ${year[9].grid.overall.pct}%, July ${year[10].grid.overall.pct}%, August ${year[11].grid.overall.pct}%"`);
+        expect(pressables.map((p) => p.label)).toContain(t('advanced.shareYear', undefined, 'en'));
+      });
+      it(`gives the weekly average of the minutes logged, and the best and the lowest month (${os})`, () => {
+        pro.on = true;
+        const es = render(Advanced, os, 'es').text;
+        const en = render(Advanced, os, 'en').text;
+        // Read: 30 minutes three times a week over its 12 whole weeks.
+        expect(weeklyValues(state().activities, Object.values(state().logs), state().today)).toMatchObject([{ perWeek: 90, weeks: 12 }]);
+        expect(en).toContain(`Read 90 min a week ${t('advanced.weeklyHelp', undefined, 'en')}`);
+        expect(es).toContain('Read 90 min por semana');
+        const { best, lowest } = monthExtremes(state().activities.filter((a) => !a.archived), state().today, L());
+        // May had Walk alone, missed one day in five; from June Read, done every week, lifts each month.
+        expect([best, lowest]).toMatchObject([{ m: 7, pct: 87 }, { m: 5, pct: 81 }]);
+        expect(en).toContain('BEST MONTH July · 87% LOWEST MONTH May · 81%');
+        expect(es).toContain('MEJOR MES julio · 87% MES MÁS BAJO mayo · 81%');
+      });
+      it(`keeps every number back until Stats shows its own (${os})`, () => {
+        pro.on = true;
+        for (const l of Object.values(state().logs)) appStore.setLog(l.activityId, l.date, null);
+        const { text } = render(Advanced, os, 'en');
+        expect(text).toBe(`${t('advanced.title', undefined, 'en')} ${t('advanced.period', undefined, 'en')} ${t('stats.tooEarly', undefined, 'en')}`);
+      });
+    }
+    it('goes back to Stats with its arrow, and into Stats when a link opened it with nothing under it', () => {
+      pro.on = true;
+      render(Advanced, 'ios', 'en');
+      press(t('advanced.back', undefined, 'en'));
+      expect(route.backs).toBe(1);
+      route.canGoBack = false;
+      render(Advanced, 'android', 'es');
+      press(t('advanced.back', undefined, 'es'));
+      expect(route.replaced).toEqual(['/(tabs)/stats']);
+    });
+  });
+
+  describe('optional streaks', () => {
+    const inARow = /in a row|seguidas?/;
+    for (const lang of LANGS) {
+      it(`are off by default: the advanced stats name none, and say where to turn them on (${lang})`, () => {
+        pro.on = true;
+        expect(state().streaks).toBe(false);
+        const { text } = render(Advanced, 'ios', lang);
+        expect(text).not.toMatch(inARow);
+        expect(text).toContain(t('advanced.streaksOff', undefined, lang));
+      });
+      it(`once on, say each activity's in plain words, days or weeks, with the grace days chosen (${lang})`, () => {
+        pro.on = true;
+        appStore.setStreaks(true);
+        const { text } = render(Advanced, 'android', lang);
+        expect(text).not.toContain(t('advanced.streaksOff', undefined, lang));
+        // Walk never missed two days running, so with one grace day its streak is every day it was done: 95.
+        const walk = state().activities.find((a) => a.id === 'walk')!;
+        const read = state().activities.find((a) => a.id === 'read')!;
+        expect(streak(walk, state().today, L(), 1)).toEqual({ count: 95, unit: 'days' });
+        expect(streak(read, state().today, L(), 1)).toEqual({ count: 12, unit: 'weeks' });
+        expect(text).toContain({ en: '95 in a row', es: '95 seguidas' }[lang]);
+        expect(text).toContain({ en: '12 weeks in a row', es: '12 semanas seguidas' }[lang]);
+        // With none, the missed 25th ends it: only the 26th counts.
+        appStore.setStreakGrace(0);
+        expect(render(Advanced, 'android', lang).text).toContain({ en: '1 in a row', es: '1 seguida' }[lang]);
+      });
+    }
+    it('say nothing of a streak of none, and never a word about losing one', () => {
+      pro.on = true;
+      appStore.setStreaks(true);
+      appStore.setStreakGrace(0);
+      appStore.setLog('walk', '2026-08-26', null); // the last two days missed
+      const { text, html } = render(Advanced, 'ios', 'en');
+      // Walk's row says its days and its number, and nothing where its streak would be.
+      const [read, walk] = compareActivities(state().activities, state().today, L(), 0);
+      expect(walk.streak).toEqual({ count: 0, unit: 'days' });
+      expect(html).toContain(`aria-label="Walk, ${walk.consistency.hits} of ${walk.consistency.expected} due, 80%"`);
+      expect(html).toContain(`aria-label="Read, ${read.consistency.hits} of ${read.consistency.expected} due · 12 weeks in a row, 100%"`);
+      expect(text).not.toMatch(/\b0 in a row|lost|lose|broke|keep it/i);
+    });
+    it('never show on Today, Month or Stats, on or off', () => {
+      pro.on = true;
+      appStore.setStreaks(true);
+      for (const screen of [Today, Month, Stats]) for (const lang of LANGS) expect(render(screen, 'android', lang).text).not.toMatch(/in a row|seguidas?|[Ss]treak|[Rr]acha/);
+    });
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`have no row in Settings without Pro (${os}, ${lang})`, () => {
+          const { text } = render(Settings, os, lang);
+          expect(text).not.toContain(t('settings.streaks', undefined, lang));
+          expect(text).not.toContain(t('settings.streakGrace', undefined, lang));
+        });
+        it(`have a switch in Settings with Pro, off, and the grace days only once it is on (${os}, ${lang})`, () => {
+          pro.on = true;
+          const off = render(Settings, os, lang);
+          expect(off.text).toContain(`${t('settings.streaks', undefined, lang)} ${t('settings.streaksHelp', undefined, lang)}`);
+          expect(off.text).not.toContain(t('settings.streakGrace', undefined, lang));
+          // The system switch on iOS, the canvas's toggle on Android, named in the app's language, and off.
+          expect(off.html).toContain(os === 'ios' ? `<input aria-label="${t('settings.streaks', undefined, lang)}" data-value="false"/>` : `<button aria-label="${t('settings.streaks', undefined, lang)}" role="switch" aria-checked="false"`);
+          appStore.setStreaks(true);
+          const on = render(Settings, os, lang);
+          expect(on.text).toContain(`${t('settings.streakGrace', undefined, lang)} ${t('settings.streakGraceHelp', undefined, lang)} 0 1 2`);
+          // One grace day is chosen until another is.
+          expect(on.html).toMatch(/<button role="radio" aria-selected="true"[^>]*><span[^>]*>1<\/span><\/button>/);
+          press('2');
+          expect(state().streakGrace).toBe(2);
+          expect(render(Settings, os, lang).html).toMatch(/<button role="radio" aria-selected="true"[^>]*><span[^>]*>2<\/span><\/button>/);
+        });
+      }
+    }
+    it('turn on and off with the switch', () => {
+      pro.on = true;
+      render(Settings, 'android', 'en');
+      press('Streaks');
+      expect(state().streaks).toBe(true);
+      render(Settings, 'android', 'en');
+      press('Streaks');
+      expect(state().streaks).toBe(false);
+    });
+  });
+
+  describe('sharing the year', () => {
+    const sheet = (start?: { format?: 'square' | 'story' }) =>
+      function ShareYearHarness() {
+        return createElement(ShareYearSheet, { months: yearHeatmap(state().activities, state().today, L()), today: state().today, start, onClose: () => {} });
+      };
+    for (const lang of LANGS) {
+      it(`opens the month's sheet on the year: its preview and the format, with no names to hide (${lang})`, () => {
+        const { html, text } = render(sheet(), 'ios', lang);
+        expect(text).toContain(t('advanced.shareYear', undefined, lang));
+        expect(html).toContain(`aria-label="${t('share.preview', { what: { en: 'Sep 2025 – Aug 2026', es: 'sep 2025 – ago 2026' }[lang] }, lang)}"`);
+        expect(text).toContain(`${t('share.square', undefined, lang)} ${t('share.story', undefined, lang)}`);
+        expect(text).not.toContain(t('share.hideNames', undefined, lang));
+        // The image names no activity, and its mark is the discreet one.
+        const drawn = [...html.matchAll(/<text fill="[^"]*">([^<]*)<\/text>/g)].map((m) => m[1]);
+        expect(drawn[0]).toBe({ en: 'Sep 2025 – Aug 2026', es: 'sep 2025 – ago 2026' }[lang]);
+        expect(drawn.join(' | ')).not.toMatch(/Walk|Read|Gone/);
+        expect(drawn).not.toContain(t('app.tagline', undefined, lang));
+        expect(html).toContain(`<text fill="${dark.subtle}">TraceRoutine</text>`);
+        expect(text).not.toContain(t('share.onceNote', undefined, lang));
+      });
+    }
+    it("hands the year's PNG to the share sheet through the month's export, and counts no month's share", async () => {
+      render(sheet({ format: 'story' }), 'android', 'en');
+      press(t('share.share', undefined, 'en'));
+      await settle();
+      expect(shared.asked).toEqual([{ width: 1080, height: 1920 }]);
+      expect(shared.images).toEqual([{ name: 'traceroutine-year-2026-08-story.png', base64: 'UE5H' }]);
+      expect(events).toEqual([]);
+      expect(appStore.lastShareMonth()).toBeNull();
+    });
+  });
 });

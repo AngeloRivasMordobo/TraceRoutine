@@ -105,6 +105,8 @@ function RootStack() {
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="first-activity" />
+          {/* The advanced stats (TR-97), pushed over the tabs from Stats; without Pro the screen shows nothing of them. */}
+          <Stack.Screen name="advanced-stats" />
           {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
           <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
         </Stack.Protected>

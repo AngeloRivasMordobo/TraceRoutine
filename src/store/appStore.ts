@@ -3,7 +3,7 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import type { ThemeMode } from '../ui/theme';
@@ -27,6 +27,10 @@ export interface AppState {
   morningTime: string;
   analyticsOptOut: boolean;
   proInterest: boolean;
+  /** Optional streaks (TR-97): off unless turned on in Settings, and shown only in the advanced stats. */
+  streaks: boolean;
+  /** How many missed days in a row a streak survives: 0, 1 or 2. */
+  streakGrace: GraceDays;
   today: DateKey;
   activities: Activity[];
   /** `${activityId}|${date}` → log */
@@ -45,6 +49,8 @@ let state: AppState = {
   morningTime: '08:00',
   analyticsOptOut: false,
   proInterest: false,
+  streaks: false,
+  streakGrace: DEFAULT_GRACE_DAYS,
   today: todayKey(),
   activities: [],
   logs: {},
@@ -68,6 +74,12 @@ let pinnedToday: DateKey | null = null;
  * button is tapped, and a change tells no listener.
  */
 let lastShareMonth: string | null = null;
+
+/** The grace days a setting holds ("0", "1" or "2"), or the default for anything else. */
+function readGrace(value: string | undefined): GraceDays {
+  const days = value === undefined || value === '' ? NaN : Number(value);
+  return isGraceDays(days) ? days : DEFAULT_GRACE_DAYS;
+}
 
 /** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
 function langSettings(lang: Lang): Record<string, string> {
@@ -128,6 +140,8 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     morningTime: snap.settings.morningTime ?? '08:00',
     analyticsOptOut: snap.settings.analyticsOptOut === '1',
     proInterest: snap.settings.proInterest === '1',
+    streaks: snap.settings.streaks === '1',
+    streakGrace: readGrace(snap.settings.streakGrace),
     activities,
     logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
   });
@@ -199,6 +213,8 @@ export const appStore = {
       morningSummary: true,
       morningTime: '08:00',
       proInterest: false,
+      streaks: false,
+      streakGrace: DEFAULT_GRACE_DAYS,
       activities,
       logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
     });
@@ -321,6 +337,17 @@ export const appStore = {
     emit({ proInterest: true });
     void persister.setSetting('proInterest', '1');
   },
+  /** Optional streaks on or off (TR-97). Off by default; they show only in the advanced stats. */
+  setStreaks(streaks: boolean) {
+    emit({ streaks });
+    void persister.setSetting('streaks', streaks ? '1' : '0');
+  },
+  /** How many missed days in a row a streak survives (TR-97): 0, 1 or 2. Anything else changes nothing. */
+  setStreakGrace(streakGrace: number) {
+    if (!isGraceDays(streakGrace)) return;
+    emit({ streakGrace });
+    void persister.setSetting('streakGrace', String(streakGrace));
+  },
   activeCount(): number {
     return state.activities.filter((a) => isActive(a, state.today)).length;
   },
@@ -328,7 +355,14 @@ export const appStore = {
     return {
       activities: state.activities,
       logs: Object.values(state.logs),
-      settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
+      settings: {
+        lang: state.lang,
+        themeMode: state.themeMode,
+        morningSummary: state.morningSummary ? '1' : '0',
+        morningTime: state.morningTime,
+        streaks: state.streaks ? '1' : '0',
+        streakGrace: String(state.streakGrace),
+      },
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -359,6 +393,8 @@ export const appStore = {
       morningSummary: state.morningSummary ? '1' : '0',
       morningTime: state.morningTime,
       analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      streaks: state.streaks ? '1' : '0',
+      streakGrace: String(state.streakGrace),
       seeded: '1',
       lastTab,
       ...(lastShareMonth ? { lastShareMonth } : {}),
@@ -377,7 +413,8 @@ export const appStore = {
     // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
-    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
+    // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
+    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS });
   },
 };
 

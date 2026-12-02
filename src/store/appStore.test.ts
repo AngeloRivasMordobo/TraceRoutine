@@ -394,6 +394,60 @@ describe('the tab the app reopens on (TR-146)', () => {
   });
 });
 
+describe('optional streaks in the settings (TR-97)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const streaks = () => ({ streaks: appStore.getState().streaks, streakGrace: appStore.getState().streakGrace });
+
+  it('are off on a new install, with one grace day', () => {
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+  it('stay as chosen once the app is closed and opened again', async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(device.saved).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false); // next launch
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    appStore.setStreakGrace(0);
+    appStore.setStreaks(false);
+    await settle();
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 0 });
+  });
+  it('take 0, 1 or 2 grace days and nothing else, from the app or from the database', async () => {
+    for (const days of [3, -1, 1.5, NaN]) appStore.setStreakGrace(days);
+    expect(appStore.getState().streakGrace).toBe(1);
+    for (const saved of ['3', '', 'two', '-1']) {
+      device.saved = { streaks: '1', streakGrace: saved };
+      await bootstrapStore(false);
+      expect(streaks(), saved).toEqual({ streaks: true, streakGrace: 1 });
+    }
+  });
+  it("are in a backup's settings, stay through a Replace in its one write, and go back to off with Delete all data", async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(appStore.snapshot().settings).toMatchObject({ streaks: '1', streakGrace: '2' });
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    // A backup made before streaks existed, or by another phone, changes nothing: its settings are not read.
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { streaks: '0', streakGrace: '0' } }, 'merge');
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    await appStore.clearAll();
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+});
+
 describe("the month's one share without Pro (TR-92)", () => {
   beforeEach(async () => {
     device.saved = {};

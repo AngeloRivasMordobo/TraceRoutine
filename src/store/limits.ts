@@ -93,6 +93,8 @@ export const PRO_ONLY_KEYS = [
   'share.freeNote',
   'share.limitProTitle',
   'share.limitProBody',
+  // The "Pro" tag on a Pro feature's entry where it is locked (TR-97: the advanced stats in Stats, on Android).
+  'advanced.proTag',
 ] as const;
 
 /**

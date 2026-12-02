@@ -11,6 +11,7 @@ What TR-78 asks for, what the code does about it, what has been measured and wha
 | Month grid render | Under 50 ms for 7 activities × 31 days (TR-48) |
 | Download size | Under 40 MB on both stores |
 | Share month | The image of a month generated in under 1 s on a mid-range phone (TR-92) |
+| The year's heatmap | The 12 months of miniature grids worked out in under 200 ms in Node, for 7 activities with a year of history (TR-97) |
 | Battery | No background work beyond rescheduling the daily reminders |
 | Build | Hermes on; optimised images and fonts; no charting library |
 
@@ -69,6 +70,18 @@ Sharing a month has three steps: laying the image out, drawing it, and making th
 
 `src/ui/share/monthImage.test.ts` fails over 50 ms. The image is a few dozen shapes, since the days of one paint are one path. Drawing it and making the PNG are react-native-svg's (`toDataURL`), in native code: a bitmap of 1080 × 1080 or 1080 × 1920 pixels, compressed as PNG. Only the device rows say how long that takes.
 
+### The year's heatmap (TR-97)
+
+The advanced stats draw the last 12 months as 12 miniature grids, and can share them as an image. The model is `yearHeatmap` (`src/stats/advancedModel.ts`), which builds Month's own grid for each of the 12 months, and the drawing is laid out by `heatmap` (`src/ui/share/yearImage.ts`). Measured on 2026-12-02 with Node 22.23 on the same machine, for 7 activities with a year of history (2,047 logs, one activity of each kind of frequency) and a new lookup each run, median of 21 runs:
+
+| What | Time |
+| --- | --- |
+| The 12 grids (`yearHeatmap`) | 10.6 ms |
+| The heatmap laid out on the screen's card (`heatmap`) | 2.2 ms |
+| The year's image laid out, as a story (`shareYearImage`) | 2.2 ms |
+
+`src/stats/advancedModel.test.ts` and `src/ui/share/yearImage.test.ts` fail over 200 ms. The 12 grids are 2,555 days drawn as 31 shapes, since all the days of one paint are one path; those paths hold 377 KB of path data, which react-native-svg parses in native code as the screen opens. Node cannot measure that: the device rows do.
+
 ## What CI checks
 
 The "Lint · typecheck · tests" job in `.github/workflows/ci.yml` runs two more steps after the tests:
@@ -104,6 +117,8 @@ To check locally, run the same two commands (`dist/` is gitignored).
 | Month grid render, 7 activities, iPhone (TR-48) | The same backup, build and gestures. Read the lines in Console.app, with the iPhone connected and Action › Include Info Messages on, searching for "grid ms" | < 50 ms for each | | | | | |
 | Share month, Android (TR-92) | A QA build with the share timer (see below), on the sample data. Month › the share button › Share, as a square and as a story, 5 times each. Read the lines with `adb logcat -s ReactNativeJS`, searching for "share ms". Take the median of each format | < 1,000 ms for each | | | | | |
 | Share month, iPhone (TR-92) | The same build and taps. Read the lines in Console.app, searching for "share ms" | < 1,000 ms for each | | | | | |
+| Advanced stats, 7 activities, Android (TR-97) | A QA build opened with the seed link and `&pro=1`, then a JSON backup that has 7 active activities and a year of logs ("Import backup" › "Replace everything"). Stats › "Advanced stats", 5 times, with the screen timer (see below). Read the lines with `adb logcat -s ReactNativeJS`, searching for "advanced ms". Then scroll the screen for 10 s and read "Janky frames" as for the Month grid | No target in TR-97: note the median, and 0 janky frames | | | | | |
+| Advanced stats, 7 activities, iPhone (TR-97) | The same build, backup and taps. Read the lines in Console.app, searching for "advanced ms" | The same | | | | | |
 | Download size, Google Play | Play Console › App bundle explorer › download size of the release | < 40 MB | | | | | |
 | Download size, App Store | App Store Connect › TestFlight › the build › App Store file sizes | < 40 MB | | | | | |
 | Background work | Android: `adb shell dumpsys alarm` and `adb shell dumpsys jobscheduler` list only the reminders. iPhone: Settings › Battery after a day with reminders on | Reminders only | | | | | |
@@ -111,6 +126,8 @@ To check locally, run the same two commands (`dist/` is gitignored).
 The grid timer for the TR-48 rows is temporary and never committed. In `MonthGrid` (`src/ui/month/MonthGrid.tsx`), add `const t0 = performance.now()` as its first line and `useLayoutEffect(() => console.log('grid ms', performance.now() - t0))` after its last hook, with `useLayoutEffect` imported from `react`. It runs from the start of the render, which builds the grid, to the moment React has committed the new cells. A release build needs these two calls: `console.time` prints nothing there, and React's Profiler reports only in a profiling build.
 
 The share timer for the TR-92 rows is temporary too. In `ShareSheet` (`src/ui/share/ShareSheet.tsx`), in `share`, add `const t0 = performance.now()` before the `shareSvg` call, and pass it `send: async (name, png) => { console.log('share ms', performance.now() - t0); await shareImage(name, png); }`. It runs from the tap on Share to the moment the PNG is ready for the share sheet, so it leaves out the time the system share sheet takes to come up.
+
+The screen timer for the TR-97 rows is temporary as well. In `AdvancedStats` (`app/advanced-stats.tsx`), add `const t0 = performance.now()` as its first line and `useLayoutEffect(() => console.log('advanced ms', performance.now() - t0))` after its last hook. It runs from the start of the render, which builds the 12 grids, to the moment React has committed the screen; the native drawing of the heatmap's paths comes after it, so watch the screen open too.
 
 ## The QA build (TR-161)
 
@@ -131,3 +148,4 @@ npx eas build --profile qa --platform ios
 - 2026-11-21 (0b083ed): the engine reads each history once per log lookup. Month grid 21 → 2.0 ms and Stats 87 → 8.4 ms in Node.
 - 2026-11-28 (TR-161): an import brings in no more active activities than the limit of 5 allows, so the rows that load 7 or 10 use the new `qa` profile.
 - 2026-12-02 (TR-92): the image of a shared month is laid out in 1.2 ms in Node for 5 activities; its device rows are to fill in.
+- 2026-12-02 (TR-97): the advanced stats' 12 months of grids build in 10.6 ms in Node for 7 activities with a year of history, against a target of 200 ms; its device rows are to fill in.
