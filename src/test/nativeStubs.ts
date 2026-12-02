@@ -284,8 +284,10 @@ export const reanimatedStub = {
 };
 
 const nothing = () => null;
-/** An SVG keeps its children, so a test can read the lines of a chart. */
-const svg = ({ children }: Props) => createElement('svg', null, children);
+/** An SVG keeps its children, so a test can read the lines of a chart, and writes out the width it was given. */
+const svg = ({ children, width }: Props & { width?: string | number }) => createElement('svg', width === undefined ? null : { 'data-width': width }, children);
+/** A rectangle given a width in per cent writes it out (the fill of Month's overall bar); any other draws nothing. */
+const rect = ({ width }: { width?: string | number }) => (typeof width === 'string' && width.endsWith('%') ? createElement('rect', { width }) : null);
 /** A polyline (Stats' trend, TR-57), with its points and colours written out. */
 const polyline = ({ points, fill, stroke }: { points?: string; fill?: string; stroke?: string }) => createElement('polyline', { points, fill, stroke });
 /** A gradient keeps its stops, and a stop writes out its colour (the Pro card's tint, TR-133). */
@@ -301,4 +303,4 @@ const svgText = ({ children, fill }: Props & { fill?: string }) => createElement
  */
 const path = ({ d, fill, stroke, strokeWidth, strokeDasharray }: { d?: string; fill?: string; stroke?: string; strokeWidth?: number; strokeDasharray?: readonly number[] }) =>
   shapes.on ? createElement('path', { d, fill, stroke, strokeWidth, strokeDasharray: strokeDasharray?.join(' ') }) : null;
-export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: nothing, Stop: stop, Path: path, G: group, Polyline: polyline, Text: svgText };
+export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: rect, Stop: stop, Path: path, G: group, Polyline: polyline, Text: svgText };
