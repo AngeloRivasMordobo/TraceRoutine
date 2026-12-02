@@ -60,6 +60,17 @@ describe('what a backup may hold (TR-66)', () => {
     const { archivedOn: _archivedOn, ...old } = gym;
     expect(parseBackup(file([old])).ok).toBe(true);
   });
+  it('takes a backup with the appearance choices among its settings, with ones this build does not know, and one from before they existed (TR-98)', () => {
+    // An import brings activities and logs: the settings ride along, as the theme does, and are never applied, so a
+    // value no build knows refuses nothing.
+    const withSettings = (settings: Record<string, string>) => parseBackup(toBackup([gym], [], settings));
+    const files: Record<string, string>[] = [{ themeMode: 'light', cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' }, { cellStyle: 'hexagons', todayLayout: '', accentMode: 'rainbow' }, { lang: 'es', themeMode: 'dark' }];
+    for (const settings of files) {
+      const parsed = withSettings(settings);
+      expect(parsed.ok && parsed.backup.settings, JSON.stringify(settings)).toEqual(settings);
+      expect(parsed.ok && parsed.backup.activities).toEqual([gym]);
+    }
+  });
   it('takes a reminder time a hand-edited file carries ("7:30 pm"), which readTime reads', () => {
     expect(parseBackup(file([{ ...gym, reminder: '7:30 pm' }])).ok).toBe(true);
   });

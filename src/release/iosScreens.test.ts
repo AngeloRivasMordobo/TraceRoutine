@@ -5,28 +5,33 @@
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createElement, Fragment, type ComponentType, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
-import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
-import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
+import { addDays, applyPreset, parseKey, PRESET_IDS, weekday, type Activity, type CellState, type FrequencyRule } from '../engine';
+import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, shapes, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
-import { newDraft } from '../ui/editor/editorModel';
+import { newDraft, toggleWeekday } from '../ui/editor/editorModel';
+import { BlankFields } from '../ui/editor/SentenceEditor';
+import { BLANK_LABEL, BLANKS, sentenceText, type Blank } from '../ui/editor/sentenceModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
+import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
-import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
+import { accentRamp, activityColors, cellLook, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
 
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
@@ -148,6 +153,10 @@ vi.mock('../ui/states', async (importOriginal) => {
     useFieldFocus: (...args: Parameters<typeof real.useFieldFocus>) => ({ ...real.useFieldFocus(...args), ...(focus.all ? { focused: true } : {}) }),
   };
 });
+// The editor a new activity opens in (src/store/experiments.ts): the form, as in every store build, unless a case
+// turns the conversational editor's experiment on (TR-98).
+const experiment = vi.hoisted(() => ({ editor: 'form' as 'form' | 'conversation' }));
+vi.mock('../store/experiments', async (importOriginal) => ({ ...(await importOriginal<typeof import('../store/experiments')>()), editorVariant: () => experiment.editor }));
 // Reduce Motion, off as on most phones. A static render reads the setting's server snapshot, which is always off; while
 // `motion.reduce` is set, every screen reads it on (useReduceMotion, src/ui/motion.ts).
 const motion = vi.hoisted(() => ({ reduce: false }));
@@ -203,14 +212,18 @@ let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
-const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; children?: ReactNode }>;
+const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; accentMode?: AccentMode; children?: ReactNode }>;
 
-/** What the screen shows on `os`, in `lang` (and in the theme `mode`, dark by default as in the app). */
+/**
+ * What the screen shows on `os`, in `lang` (and in the theme `mode`, dark by default as in the app). The theme carries
+ * the store's appearance choices, as app/_layout.tsx hands them to it (TR-98): the defaults unless a case chose others.
+ */
 function render(screen: ComponentType, os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark'): { html: string; text: string } {
   resetStubs();
   platform.OS = os;
   appStore.setLang(lang);
-  const html = renderToStaticMarkup(createElement(Themed, { mode }, createElement(screen)));
+  const { cellStyle, accentMode } = appStore.getState();
+  const html = renderToStaticMarkup(createElement(Themed, { mode, cellStyle, accentMode }, createElement(screen)));
   return { html, text: visibleText(html) };
 }
 
@@ -2710,7 +2723,7 @@ describe('Touch targets, labels and text size (TR-75)', () => {
     const { html } = render(Settings, 'ios', 'en');
     expect(find('EN')?.hitSlop).toEqual({ top: 7, bottom: 7 }); // 30 tall, side by side
     // Each pill clips its options, and a view that clips drops a touch outside itself first: it takes their slop too.
-    expect(html.match(/data-hit-slop="top:7 bottom:7"/g)).toHaveLength(2); // Language and Theme
+    expect(html.match(/data-hit-slop="top:7 bottom:7"/g)).toHaveLength(5); // Language, Theme and Appearance's three (TR-98)
     render(TabBar, 'ios', 'en');
     expect(find(t('editor.newTitle', undefined, 'en'))?.hitSlop).toBe(2); // a 40 circle
   });
@@ -3003,5 +3016,875 @@ describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () 
     expect(text).toContain('Read 0 times –');
     expect(text).not.toContain('avg');
     expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
+  });
+});
+
+describe("Month in the cell style Settings → Appearance chose (TR-98)", () => {
+  // The canvas's three styles, drawn by the one Cell from the one cellLook (src/ui/tokens.ts): A filled, the default,
+  // B outlined, C dots. The choice rides on the theme, so the rows, the legend and the dimmed grid all follow it, and
+  // nothing but the drawing changes: the same days, the same words, the same controls.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00')); // a Thursday
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    // Every other day from the 17th, sky: done on the 17th, the minimum on the 19th, skipped on the 21st, nothing on
+    // the 23rd (missed) nor the 25th, due today the 27th and again on the 29th; and twice a week, amber.
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-17'), name: 'Walk', color: 'sky', reminder: null, freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-17'), name: 'Swim', color: 'amber', reminder: null, freq: { type: 'perWeek', times: 2 } });
+    appStore.setLog('walk', '2026-08-17', 'done');
+    appStore.setLog('walk', '2026-08-19', 'min');
+    appStore.setLog('walk', '2026-08-21', 'skip');
+    shapes.on = true;
+  });
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setCellStyle('filled');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  /** The days of Walk's row and of Swim's whose state the cases read, with the state each shows. */
+  const DAYS: [string, string, CellState][] = [
+    ['Walk', '2026-08-17', 'done'], ['Walk', '2026-08-19', 'min'], ['Walk', '2026-08-21', 'skip'], ['Walk', '2026-08-23', 'missed'], ['Walk', '2026-08-27', 'pending'],
+    ['Walk', '2026-08-29', 'future'], ['Walk', '2026-08-28', 'none'], ['Swim', '2026-08-27', 'flex'], ['Swim', '2026-08-29', 'flex-future'],
+  ];
+  /** A view's attributes, as the stubs write them out. */
+  const attrs = (tag: string) => Object.fromEntries([...tag.matchAll(/ ([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  /** The box of the day `label` names: the view the cell's button holds. */
+  const box = (html: string, label: string) => attrs(html.match(new RegExp(`<button aria-label="${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*><div([^>]*)>`))?.[1] ?? ' data-missing="1"');
+  const dayLabel = (name: string, date: string, state: CellState, lang: Lang) => t('month.cellLabel', { name, date: formatShortDate(date, lang), state: t(`states.${state}`, undefined, lang) }, lang);
+  /** What a box has to show for the look `cellLook` gives: its colours, its line and its corners, at Month's 9.5 points. */
+  const drawnAs = (look: ReturnType<typeof cellLook>, size = 9.5) => ({
+    'data-bg': look.fill,
+    'data-border-color': look.line,
+    'data-border-width': String(look.lineWidth),
+    'data-border-radius': String(look.round ? size / 2 : 3),
+    ...(look.dashed ? { 'data-border-style': 'dashed' } : {}),
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws each day in the chosen style, and the same days, words and controls in all three (${os}, ${lang})`, () => {
+        const seen: Record<string, { labels: string[]; text: string }> = {};
+        for (const style of CELL_STYLES) {
+          appStore.setCellStyle(style);
+          const { html, text } = render(Month, os, lang);
+          seen[style] = { labels: pressables.map((p) => p.label), text };
+          for (const [name, date, state] of DAYS) {
+            const hue = name === 'Walk' ? dark.hues.sky : dark.hues.amber;
+            const drawn = box(html, dayLabel(name, date, state, lang));
+            expect(drawn, `${style} ${name} ${date} ${state}`).toMatchObject(drawnAs(cellLook(state, hue, dark, style)));
+            if (!cellLook(state, hue, dark, style).dashed) expect(drawn, `${style} ${state}`).not.toHaveProperty('data-border-style');
+            // Today keeps its ring in every style.
+            expect(drawn['data-outline-color'], `${style} ${date}`).toBe(date === '2026-08-27' ? dark.kicker : undefined);
+          }
+        }
+        expect(seen.outlined).toEqual(seen.filled);
+        expect(seen.dots).toEqual(seen.filled);
+        expect(seen.filled.labels).toContain(dayLabel('Walk', '2026-08-19', 'min', lang));
+      });
+    }
+  }
+  it('draws the default as build 1.0.1 did: squares with a 1-point line, a solid hue, a tint, a grey with its dash', () => {
+    const { html } = render(Month, 'ios', 'en');
+    const day = (date: string, state: CellState) => box(html, dayLabel('Walk', date, state, 'en'));
+    const square = { 'data-border-width': '1', 'data-border-radius': '3' };
+    expect(day('2026-08-17', 'done')).toEqual({ 'data-bg': activityColors.sky, 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-19', 'min')).toEqual({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-21', 'skip')).toEqual({ 'data-bg': neutral[900], 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-23', 'missed')).toEqual({ 'data-bg': 'transparent', 'data-border-color': neutral[600], ...square });
+    expect(day('2026-08-29', 'future')).toEqual({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-color': 'transparent', ...square });
+    expect(day('2026-08-28', 'none')).toEqual({ 'data-bg': 'transparent', 'data-border-color': rgba(neutral[800], 0.55), ...square });
+    expect(box(html, dayLabel('Swim', '2026-08-29', 'flex-future', 'en'))).toEqual({ 'data-bg': rgba(activityColors.amber, 0.08), 'data-border-color': 'transparent', ...square });
+  });
+  it("draws the outlined style as the canvas's card 1c, in both themes: a done day filled in at 38 %, the minimum dashed, a skipped day outlined with its dash", () => {
+    appStore.setCellStyle('outlined');
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const { html } = render(Month, 'android', 'en', mode);
+      const day = (date: string, state: CellState) => box(html, dayLabel('Walk', date, state, 'en'));
+      const sky = th.hues.sky;
+      expect(day('2026-08-17', 'done'), mode).toEqual({ 'data-bg': rgba(sky, 0.38), 'data-border-color': sky, 'data-border-width': '1.5', 'data-border-radius': '3' });
+      expect(day('2026-08-19', 'min'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': sky, 'data-border-width': '1.5', 'data-border-style': 'dashed', 'data-border-radius': '3' });
+      expect(day('2026-08-21', 'skip'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': th.line, 'data-border-width': '1.5', 'data-border-radius': '3' });
+      expect(day('2026-08-29', 'future'), mode).toEqual({ 'data-bg': 'transparent', 'data-border-color': rgba(sky, mode === 'dark' ? 0.45 : 0.75), 'data-border-width': '1', 'data-border-radius': '3' });
+      // The minimum is its dashes here: no half is drawn in it. A skipped day keeps the dash across it.
+      expect(html, mode).not.toContain(`<div data-bg="${sky}"`);
+      expect(html.split(`<div data-bg="${th.faint}" data-border-radius="0.5"></div>`).length - 1, mode).toBe(2); // Walk's 21st and the legend's swatch
+    }
+  });
+  it('draws the dots style in circles, the legend and the minimum\'s half with them', () => {
+    appStore.setCellStyle('dots');
+    const { html } = render(Month, 'ios', 'es');
+    const circles = html.split('data-border-radius="4.75"').length - 1;
+    expect(circles).toBe(31 * 2); // every day of both rows, at Month's 9.5 points
+    expect(html.split('data-border-radius="5"').length - 1).toBe(6); // the legend's six swatches, at 10
+    expect(html).not.toContain('data-border-radius="3"');
+    expect(box(html, dayLabel('Walk', '2026-08-19', 'min', 'es'))).toMatchObject({ 'data-bg': rgba(activityColors.sky, 0.14), 'data-border-radius': '4.75' });
+  });
+  for (const style of CELL_STYLES) {
+    it(`draws the legend's six swatches in the ${style} style, in the meter's colour`, () => {
+      appStore.setCellStyle(style);
+      const { html } = render(Month, 'android', 'en');
+      for (const state of ['done', 'min', 'skip', 'pending', 'missed', 'none'] as const) {
+        const swatch = attrs(html.match(new RegExp(`<div([^>]*)>(?:<div[^>]*></div>)*</div><span[^>]*>${t(`states.${state}`, undefined, 'en')}</span>`))?.[1] ?? ' data-missing="1"');
+        expect(swatch, state).toMatchObject(drawnAs(cellLook(state, dark.meter, dark, style), 10));
+      }
+    });
+  }
+  it('draws the dimmed grid of a Month with no activity in the chosen style too (TR-73)', () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    appStore.setCellStyle('outlined');
+    const outlined = render(Month, 'ios', 'en').html;
+    expect(outlined.split(`data-bg="${rgba(activityColors.sky, 0.38)}" data-border-color="${activityColors.sky}" data-border-width="1.5"`).length - 1).toBe(31);
+    appStore.setCellStyle('dots');
+    expect(render(Month, 'ios', 'en').html.split(`data-bg="${activityColors.teal}" data-border-color="transparent" data-border-width="1" data-border-radius="4.75"`).length - 1).toBe(31);
+  });
+  it('rings a focused done day of the outlined style in the text colour, where the accent could not be seen', () => {
+    appStore.setCellStyle('outlined');
+    focus.all = true;
+    try {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        const day = (state: CellState) => render(() => createElement(Cell, { state, color: th.hues.sky, size: 9.5, accessibilityLabel: state, onPress: () => {} }), 'android', 'en', mode).html;
+        expect(day('done'), mode).toContain(`data-outline-color="${th.text}"`);
+        for (const state of ['min', 'skip', 'pending', 'missed', 'none'] as const) expect(day(state), `${mode} ${state}`).toContain(`data-outline-color="${th.accent}"`);
+      }
+    } finally {
+      focus.all = false;
+    }
+  });
+  it("hands the store's choice to the theme in the root layout, so every screen follows it (app/_layout.tsx)", () => {
+    const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).toMatch(/const cellStyle = useAppStore\(\(s\) => s\.cellStyle\);/);
+    expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\bcellStyle=\{cellStyle\}/);
+  });
+});
+
+describe('Every activity in one colour, when Settings → Appearance says so (TR-98)', () => {
+  // The canvas's "mono": every activity drawn in Nocturne's accent, whatever colour it keeps. The choice rides on the
+  // theme, and every screen asks activityColor (src/ui/tokens.ts), so Today, Month, Stats and Settings follow it.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    appStore.upsertActivity({ ...newDraft('tea', '2026-08-10'), name: 'Tea', color: 'amber', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-10'), name: 'Swim', color: 'teal', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('old', '2026-08-10'), name: 'Old', color: 'sky', reminder: null, archived: true, archivedOn: '2026-08-20' });
+    for (let day = 10; day <= 27; day++) appStore.setLog('tea', `2026-08-${day}`, 'done');
+    appStore.setLog('swim', '2026-08-27', 'min');
+  });
+  afterEach(() => {
+    appStore.setAccentMode('activity');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  /** Whether the markup draws anything in `hue`: the colour itself, or a tint of it. */
+  const draws = (html: string, hue: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16));
+    return html.includes(`"${hue}"`) || html.includes(`rgba(${r}, ${g}, ${b},`);
+  };
+  const SCREENS = { Today: () => Today, Month: () => Month, Stats: () => Stats, Settings: () => Settings } as const;
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws Today, Month, Stats and Settings in the accent alone, with the words and the controls they had (${os}, ${lang})`, () => {
+        for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+          for (const [name, screen] of Object.entries(SCREENS)) {
+            const own = render(screen(), os, lang, mode);
+            const ownLabels = pressables.map((p) => p.label);
+            // Each in its own colour, as before: Tea's amber on every screen that draws it.
+            if (name !== 'Settings') expect(draws(own.html, th.hues.amber), `${name} ${mode}`).toBe(true);
+            appStore.setAccentMode('mono');
+            const mono = render(screen(), os, lang, mode);
+            for (const hue of [th.hues.amber, th.hues.teal, th.hues.sky]) expect(draws(mono.html, hue), `${name} ${mode} ${hue}`).toBe(false);
+            if (name !== 'Settings') expect(draws(mono.html, th.hues.accent), `${name} ${mode}`).toBe(true);
+            expect(mono.text, `${name} ${mode}`).toBe(own.text);
+            expect(pressables.map((p) => p.label), `${name} ${mode}`).toEqual(ownLabels);
+            appStore.setAccentMode('activity');
+          }
+        }
+      });
+    }
+  }
+  it("fills Today's done check, colours its tag and fills Month's done days in the accent, in both themes", () => {
+    appStore.setAccentMode('mono');
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const today = render(Today, 'ios', 'en', mode).html;
+      expect(today).toContain(`data-color="${th.hues.accent}">${t('states.done', undefined, 'en')}</span>`);
+      expect(today).toContain(`data-bg="${th.hues.accent}"`); // Tea's check, done
+      expect(today).toContain(`data-bg="${mix(th.bg, th.hues.accent, 0.06)}"`); // its row, the hue at 6 %
+      const month = render(Month, 'android', 'en', mode).html;
+      // Tea's 18 done days and the legend's swatch on the dark ground, where the meter is the same accent-500.
+      expect(month.split(`data-bg="${th.hues.accent}"`).length - 1).toBeGreaterThanOrEqual(18);
+      expect(month).toContain(`data-color="${th.hues.accent}">100%</span>`);
+    }
+  });
+  it('draws the dimmed grid of a Month with no activity in the accent too (TR-73)', () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    const cellsOf = (html: string, hue: string) => html.split(`data-bg="${hue}"`).length - 1;
+    const own = render(Month, 'ios', 'en').html;
+    expect([activityColors.sky, activityColors.amber, activityColors.teal].map((hue) => cellsOf(own, hue))).toEqual([31, 31, 31]);
+    appStore.setAccentMode('mono');
+    const mono = render(Month, 'ios', 'en').html;
+    expect([activityColors.sky, activityColors.amber, activityColors.teal, activityColors.accent].map((hue) => cellsOf(mono, hue))).toEqual([0, 0, 0, 93]);
+  });
+  for (const lang of LANGS) {
+    it(`still offers the four colours in the editor, and says there where to bring them back (${lang})`, () => {
+      const note = t('editor.colorMono', { choice: t('settings.accentActivity', undefined, lang), where: `${t('tabs.settings', undefined, lang)} → ${t('settings.appearance', undefined, lang)} → ${t('settings.accentMode', undefined, lang)}` }, lang);
+      expect(note).not.toMatch(/\{\w+\}/);
+      const own = render(Editor, 'ios', lang);
+      expect(own.text).not.toContain(note);
+      appStore.setAccentMode('mono');
+      for (const os of ['ios', 'android'] as const) {
+        const mono = render(Editor, os, lang);
+        expect(mono.text, os).toContain(note);
+        // The swatches keep their own hues: the colour is the activity's, and comes back with the setting.
+        for (const hue of Object.values(dark.hues)) expect(mono.html, `${os} ${hue}`).toContain(`data-bg="${hue}"`);
+        expect(pressables.filter((p) => p.label.startsWith(t('editor.chooseColor', { name: '' }, lang)))).toHaveLength(4);
+      }
+    });
+  }
+  it("says it in the product's words, in both languages, with the labels Settings shows", () => {
+    expect(t('editor.colorMono', { choice: 'Per activity', where: 'Settings → Appearance → Colors' }, 'en')).toBe('Every activity is drawn in one color now. To see this one, choose “Per activity” in Settings → Appearance → Colors.');
+    expect(t('editor.colorMono', { choice: 'Por actividad', where: 'Ajustes → Apariencia → Colores' }, 'es')).toBe('Ahora todas las actividades se dibujan en un solo color. Para ver este, elige «Por actividad» en Ajustes → Apariencia → Colores.');
+  });
+  it("leaves the onboarding's two circles in the canvas's sky, which is no activity's colour", () => {
+    appStore.setAccentMode('mono');
+    expect(render(Onboarding, 'ios', 'en').html).toContain(`data-bg="${activityColors.sky}"`);
+  });
+  it("hands the store's choice to the theme in the root layout (app/_layout.tsx)", () => {
+    const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).toMatch(/const accentMode = useAppStore\(\(s\) => s\.accentMode\);/);
+    expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\baccentMode=\{accentMode\}/);
+  });
+});
+
+describe('Today as blocks, when Settings → Appearance says so (TR-98)', () => {
+  // The canvas's "Bloques" (1f): the day's ring over tiles two across, each with its name, its line, its check and the
+  // words "Min" and "Skip". Everything a row does, a tile does, with the same handlers: the list stays the default.
+  const DAY = '2026-08-27';
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${DAY}T12:00:00`)); // a Thursday
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    appStore.upsertActivity({ ...newDraft('tea', '2026-08-10'), name: 'Tea', color: 'amber', minimal: 'One sip', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('read', '2026-08-10'), name: 'Read', color: 'sky', record: 'amount', unit: 'pages', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-10'), name: 'Swim', color: 'teal', reminder: null, freq: { type: 'perWeek', times: 2 } });
+    // Every 2 days from yesterday: not due today, so it is "Coming up".
+    appStore.upsertActivity({ ...newDraft('later', '2026-08-26'), name: 'Later', reminder: null, freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+  });
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setTodayLayout('list');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    vi.restoreAllMocks();
+  });
+  const stateOf = (id: string) => logLookup(appStore.getState().logs)(id, DAY);
+  const blocks = (os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark') => {
+    appStore.setTodayLayout('blocks');
+    return render(Today, os, lang, mode);
+  };
+  const list = (os: 'ios' | 'android', lang: Lang) => {
+    appStore.setTodayLayout('list');
+    return render(Today, os, lang);
+  };
+  /** The tile actions' names for a screen reader, which a row does not have. */
+  const tileActions = (lang: Lang) => ['Tea', 'Read', 'Swim'].flatMap((name) => [t('today.tileMinimum', { name }, lang), t('today.tileSkip', { name }, lang)]);
+  const ring = /<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true"><div><svg>/;
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws the day's ring and a tile per activity due, with the name, the line and the check a row has (${os}, ${lang})`, () => {
+        const row = list(os, lang);
+        const rowControls = pressables.map((p) => ({ label: p.label, hint: p.hint, testID: p.testID, actions: p.actions.map((a) => a.name) }));
+        expect(row.html).not.toMatch(ring);
+        const tile = blocks(os, lang);
+        const tileControls = pressables.map((p) => ({ label: p.label, hint: p.hint, testID: p.testID, actions: p.actions.map((a) => a.name) }));
+        // The ring: how many are done of how many, and the canvas's word under it. A screen reader skips it, since the
+        // line above it says so in words.
+        expect(tile.html).toMatch(ring);
+        expect(tile.text).toContain(`${t('today.doneOf', { done: 0, total: 3 }, lang)} 0 /3 ${t('today.doneWord', undefined, lang)}`);
+        // Every control of the list is there, named as it was, with its test id; a tile adds its two words.
+        const added = tileActions(lang);
+        expect(tileControls.filter((c) => !added.includes(c.label)).sort((a, b) => a.label.localeCompare(b.label))).toEqual([...rowControls].sort((a, b) => a.label.localeCompare(b.label)));
+        expect(tileControls.filter((c) => added.includes(c.label)).map((c) => [c.label, c.testID])).toEqual([
+          [added[0], 'tile-min-tea'], [added[1], 'tile-skip-tea'], [added[2], 'tile-min-read'], [added[3], 'tile-skip-read'], [added[4], 'tile-min-swim'], [added[5], 'tile-skip-swim'],
+        ]);
+        expect(tileControls.filter((c) => c.testID?.startsWith('check-') || c.testID?.startsWith('row-')).map((c) => c.testID)).toEqual(['row-tea', 'check-tea', 'row-read', 'check-read', 'row-swim', 'check-swim']);
+        // The words under each check, as the canvas writes them, and the hint that names them where a row's names its swipe.
+        const [min, skip] = [t('today.minShort', undefined, lang), t('today.skip', undefined, lang)];
+        expect(tile.text.split(` ${min} ${skip}`).length - 1).toBe(3);
+        expect(tile.text).toContain(t('today.hintBlocks', { min, skip }, lang));
+        expect(tile.text).not.toContain(t('today.hint', undefined, lang));
+        expect(row.text).toContain(t('today.hint', undefined, lang));
+        // The line under each name is the row's: the frequency, the week's count, the minimum.
+        expect(tile.text).toContain(`Tea ${freqLabel({ type: 'daily' }, lang)} · ${t('today.minPrefix', { text: 'One sip' }, lang)}`);
+        expect(tile.text).toContain(`Swim ${t('today.thisWeek', { done: 0, times: 2 }, lang)}`);
+        // "Coming up" stays under the tiles.
+        expect(tile.text).toContain(`${t('today.comingUp', undefined, lang).toUpperCase()} Later ${t('dates.tomorrow', undefined, lang)}`);
+      });
+      it(`marks done with a tap on a tile's check, the minimum with a hold or with "Min", and asks how much where a row does (${os}, ${lang})`, () => {
+        const pop = vi.spyOn(reactNativeStub.Animated, 'sequence');
+        blocks(os, lang);
+        press(t('today.markDone', { name: 'Tea' }, lang));
+        expect(stateOf('tea')).toBe('done');
+        blocks(os, lang);
+        press(t('today.undo', { name: 'Tea' }, lang)); // a second tap undoes, quietly
+        expect(stateOf('tea')).toBeNull();
+        blocks(os, lang);
+        longPress(t('today.markDone', { name: 'Tea' }, lang));
+        expect(stateOf('tea')).toBe('min');
+        blocks(os, lang);
+        press(t('today.tileMinimum', { name: 'Swim' }, lang));
+        expect(stateOf('swim')).toBe('min');
+        // Done, the minimum and the minimum again: the canvas's pop and the light haptic each time, and none for the undo.
+        expect(haptics.played).toEqual(Array(3).fill(FEEL.done[os]));
+        expect(pop).toHaveBeenCalledTimes(3);
+        // Read is logged as an amount: its check opens the value sheet, and logs nothing by itself.
+        blocks(os, lang);
+        press(t('today.markDone', { name: 'Read' }, lang));
+        expect(stateOf('read')).toBeNull();
+        // A screen reader finds the minimum and the skip among the check's actions, as on a row.
+        accessibilityAction(t('today.markDone', { name: 'Read' }, lang), 'minimum');
+        expect(stateOf('read')).toBe('min');
+        expect(pressables.find((p) => p.testID === 'check-read')?.actions).toEqual([{ name: 'minimum', label: t('today.didMinimum', undefined, lang) }, { name: 'skip', label: t('today.skip', undefined, lang) }]);
+      });
+    }
+  }
+  it('counts in the ring and the bar what the tiles log', () => {
+    appStore.setLog('tea', DAY, 'done');
+    appStore.setLog('swim', DAY, 'min');
+    appStore.setLog('read', DAY, 'skip');
+    const { text } = blocks('ios', 'en');
+    expect(text).toContain('2 of 3 done 2 /3 done');
+  });
+  it('sends the events a row sends: "complete" for the check and "minimum" for Min, with the frequency type alone', () => {
+    const events: [string, unknown][] = [];
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    try {
+      blocks('android', 'en');
+      press('Tea: mark as done');
+      press('Swim: log the minimum');
+      expect(events).toEqual([['complete', { type: 'daily' }], ['minimum', { type: 'perWeek' }]]);
+    } finally {
+      setAnalyticsSink({ track: () => {} });
+    }
+  });
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`draws a tile logged, skipped or pointed out as the canvas does, in its colour (${mode})`, () => {
+      shapes.on = true;
+      appStore.setLog('tea', DAY, 'done');
+      appStore.setLog('swim', DAY, 'min');
+      appStore.setLog('read', DAY, 'skip');
+      const { html, text } = blocks('ios', 'en', mode);
+      /** The tile that holds the row control `label`: the view just round it. */
+      const tile = (label: string) => html.match(new RegExp(`<div([^>]*)><button aria-label="${label}"`))?.[1] ?? '';
+      const [amber, teal] = [th.hues.amber, th.hues.teal];
+      // Done and the minimum: the colour at 45 % on the border and at 6 % on the ground.
+      expect(tile('Tea, Every day')).toContain(`data-bg="${mix(th.bg, amber, 0.06)}"`);
+      expect(tile('Tea, Every day')).toContain(`data-border-color="${rgba(amber, 0.45)}"`);
+      expect(tile('Swim, 1 of 2 this week, you choose when')).toContain(`data-border-color="${rgba(teal, 0.45)}"`);
+      expect(tile('Tea, Every day')).toContain('data-border-radius="12"');
+      // The checks: filled, the bottom half, and a skipped one dashed in the faint grey, each 44 across.
+      expect(html).toContain(`data-bg="${amber}" data-border-color="${amber}" data-border-width="1.5" data-border-radius="22"`);
+      expect(html).toContain(`data-bg="transparent" data-border-color="${teal}" data-border-width="1.5" data-border-radius="22"><div data-bg="${teal}"></div>`);
+      expect(html).toContain(`data-bg="transparent" data-border-color="${th.faint}" data-border-width="1.5" data-border-style="dashed" data-border-radius="22"`);
+      // A skipped tile fades as a skipped row does, its line saying when the next one is and how to undo, never cut off.
+      expect(tile('Read, the next one is tomorrow')).toContain(`data-bg="${th.bg}"`);
+      expect(html).toMatch(/<button aria-label="Read, the next one is tomorrow" role="button"[^>]* data-opacity="0.55"/);
+      expect(html).toMatch(/<div data-opacity="0.55"><button aria-label="Read: log the minimum"/); // its two words fade with it
+      expect(html).toMatch(/<span data-color="[^"]+">the next one is tomorrow · tap the circle to undo<\/span>/);
+      expect(text).not.toContain('SKIP'); // no swipe, so no label under the tile
+      // Pointed out by a reminder (TR-152): the whole colour on the border, 12 % of it on the ground, and no other tile.
+      route.params = { focus: 'swim' };
+      const pointed = blocks('android', 'en', mode).html;
+      const pointedTile = pointed.match(/<div([^>]*)><button aria-label="Swim, 1 of 2 this week, you choose when"/)?.[1] ?? '';
+      expect(pointedTile).toContain(`data-bg="${mix(th.bg, teal, 0.12)}"`);
+      expect(pointedTile).toContain(`data-border-color="${teal}"`);
+      expect(pointed.split(`data-bg="${mix(th.bg, teal, 0.12)}"`)).toHaveLength(2);
+    });
+  }
+  it("gives a tile's check the row's 48-point target round its 44-point circle, and each of its two words 44 points and half the tile", () => {
+    blocks('android', 'en');
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).toMatchObject({ width: 48, height: 48, margin: -2, alignSelf: 'center' });
+    const [min, skip] = ['tile-min-tea', 'tile-skip-tea'].map((id) => pressables.find((p) => p.testID === id)?.style);
+    expect(min).toMatchObject({ flex: 1, minHeight: 44, alignItems: 'flex-end' });
+    expect(skip).toMatchObject({ flex: 1, minHeight: 44, alignItems: 'flex-start' });
+    // The list's check stays as TR-130 left it.
+    list('android', 'en');
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).toMatchObject({ width: 48, height: 48, margin: -4 });
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).not.toHaveProperty('alignSelf');
+  });
+  it('turns the two words the accent text pressed or hovered, rings them under keyboard focus, and tints the tile from its name', () => {
+    pointer.pressed = true;
+    focus.all = true;
+    try {
+      const { html } = blocks('ios', 'en');
+      for (const word of ['Min', 'Skip']) expect(html, word).toContain(`data-color="${dark.accentText}">${word}</span>`);
+      expect(pressables.find((p) => p.testID === 'tile-min-tea')?.style).toMatchObject({ outlineColor: dark.accent, outlineOffset: -2 });
+      expect(html).toContain(`data-bg="${mix(dark.bg, dark.text, 0.14)}"`); // the tile's ground, a secondary control's pressed tint mixed in
+    } finally {
+      pointer.pressed = false;
+      focus.all = false;
+    }
+    const rest = blocks('ios', 'en').html;
+    expect(rest).toContain(`data-color="${dark.subtle}">Min</span>`);
+    expect(rest).toContain(`data-color="${dark.faint}">Skip</span>`);
+  });
+  it('opens the skip sheet from "Skip" and the menu from the name, as a row does (app/(tabs)/index.tsx)', () => {
+    // A static render cannot open a sheet: the screen's own code says which one each control asks for.
+    const screen = readFileSync(fileURLToPath(new URL('../../app/(tabs)/index.tsx', import.meta.url)), 'utf8');
+    expect(screen).toMatch(/<TileAction testID=\{`tile-skip-\$\{a\.id\}`\}[^>]*onPress=\{\(\) => setSheet\('skip'\)\} \/>/);
+    expect(screen).toMatch(/<TileAction testID=\{`tile-min-\$\{a\.id\}`\}[^>]*onPress=\{minimum\} \/>/);
+    // One check and one set of sheets, drawn in the row and in the tile alike.
+    expect(screen.split('testID={`check-${a.id}`}')).toHaveLength(2);
+    expect(screen.split('{checkButton}')).toHaveLength(3);
+    expect(screen.split('{sheets}')).toHaveLength(3);
+    expect(screen.split('testID="row-menu-minimum"')).toHaveLength(2);
+    expect(screen.split("testID={`row-${a.id}`}\n          onPress={() => setSheet('menu')}")).toHaveLength(2); // the tile's name
+  });
+  for (const lang of LANGS) {
+    it(`shows what the list shows when nothing is due: the free day, or the invitation with no activity (${lang})`, () => {
+      for (const id of ['tea', 'read', 'swim']) appStore.deleteActivity(id);
+      const free = list('ios', lang).text;
+      expect(free).toContain(t('today.freeDayBody', undefined, lang));
+      const freeBlocks = blocks('ios', lang);
+      expect(freeBlocks.text).toBe(free);
+      expect(freeBlocks.html).not.toMatch(ring);
+      appStore.deleteActivity('later');
+      const empty = list('android', lang).text;
+      expect(empty).toContain(t('today.emptyTitle', undefined, lang));
+      expect(blocks('android', lang).text).toBe(empty);
+    });
+  }
+  it('lays three tiles out two across, the last one keeping its half of the row', () => {
+    const { html } = blocks('ios', 'en');
+    // A row of tiles is a view holding two of them, or one and an empty half.
+    const names = [...html.matchAll(/<button aria-label="(Tea|Read|Swim), [^"]*"/g)].map((m) => m[1]);
+    expect(names).toEqual(['Tea', 'Read', 'Swim']);
+    expect(html).toContain(`${t('today.skip', undefined, 'en')}</span></button></div></div><div></div></div>`); // Swim's row ends with the empty half
+  });
+  it('says the new words in the product voice, in both languages', () => {
+    expect([t('today.doneWord', undefined, 'en'), t('today.minShort', undefined, 'en'), t('today.tileMinimum', { name: 'Tea' }, 'en'), t('today.tileSkip', { name: 'Tea' }, 'en')]).toEqual(['done', 'Min', 'Tea: log the minimum', 'Tea: skip today']);
+    expect([t('today.doneWord', undefined, 'es'), t('today.minShort', undefined, 'es'), t('today.tileMinimum', { name: 'Té' }, 'es'), t('today.tileSkip', { name: 'Té' }, 'es')]).toEqual(['hechas', 'Mín', 'Té: registrar la mínima', 'Té: omitir hoy']);
+    expect(t('today.hintBlocks', { min: 'Min', skip: 'Skip' }, 'en')).toBe('Tap the circle to complete · “Min” for the minimum · “Skip” to skip today');
+    expect(t('today.hintBlocks', { min: 'Mín', skip: 'Omitir' }, 'es')).toBe('Toca el círculo para completar · «Mín» para la mínima · «Omitir» para omitir hoy');
+  });
+});
+
+describe("Settings' Appearance group (TR-98)", () => {
+  // The canvas's three variations as settings: the cell style, Today's layout and the colours. Each starts as the app
+  // has always drawn and applies at once. The group sits under the rows Settings had, so none of them moves.
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setCellStyle('filled');
+    appStore.setTodayLayout('list');
+    appStore.setAccentMode('activity');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const CHOICES = [
+    { row: 'settings.cellStyle', id: 'settings-cells', options: [['filled', 'settings.cellFilled'], ['outlined', 'settings.cellOutlined'], ['dots', 'settings.cellDots']], read: () => appStore.getState().cellStyle },
+    { row: 'settings.todayLayout', id: 'settings-today', options: [['list', 'settings.todayList'], ['blocks', 'settings.todayBlocks']], read: () => appStore.getState().todayLayout },
+    { row: 'settings.accentMode', id: 'settings-colors', options: [['activity', 'settings.accentActivity'], ['mono', 'settings.accentMono']], read: () => appStore.getState().accentMode },
+  ] as const;
+  /** Whether the option labelled `label` is drawn chosen. */
+  const chosen = (html: string, label: string) => new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${label}</span></button>`).test(html);
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      const say = (key: string) => t(key, undefined, lang);
+      it(`offers the three choices under the rows Settings had, each on what the app draws today (${os}, ${lang})`, () => {
+        appStore.upsertActivity({ ...newDraft('old', appStore.getState().today), name: 'Old', archived: true, archivedOn: appStore.getState().today });
+        const { html, text } = render(Settings, os, lang);
+        for (const { row, id, options } of CHOICES) {
+          const labels = options.map(([, key]) => say(key));
+          expect(text).toContain(`${say(row)} ${labels.join(' ')}`);
+          expect(chosen(html, labels[0]), labels[0]).toBe(true); // the first of each is the default
+          for (const other of labels.slice(1)) expect(chosen(html, other), other).toBe(false);
+          expect(pressables.filter((p) => p.testID?.startsWith(`${id}-`)).map((p) => [p.testID, p.label])).toEqual(options.map(([value, key]) => [`${id}-${value}`, say(key)]));
+        }
+        // Under "Delete all data", over Archived and the footer; every control the screen had comes before the group's.
+        const at = (words: string) => text.indexOf(words);
+        expect(at(say('settings.deleteAll'))).toBeLessThan(at(say('settings.appearance')));
+        expect(at(say('settings.appearance'))).toBeLessThan(at(say('settings.cellStyle')));
+        expect(at(say('settings.accentMono'))).toBeLessThan(at(say('settings.archivedTitle')));
+        expect(at(say('settings.archivedTitle'))).toBeLessThan(at(say('settings.localData')));
+        const ids = pressables.map((p) => p.testID);
+        expect(ids.indexOf('settings-delete-all')).toBeLessThan(ids.indexOf('settings-cells-filled'));
+        expect(ids.slice(ids.indexOf('settings-cells-filled')).filter(Boolean)).toHaveLength(7); // the group's seven options, the last test ids of the screen
+        // It is no Pro feature: its words say nothing about paying (on Android the Pro card, further down, still does).
+        for (const { row, options } of CHOICES) for (const key of [row, ...options.map(([, k]) => k), 'settings.appearance']) expect(say(key), key).not.toMatch(PURCHASE_WORDS);
+        if (os === 'ios') expect(text).not.toMatch(PURCHASE_WORDS);
+      });
+      it(`applies each choice at once and keeps it, changing nothing else (${os}, ${lang})`, async () => {
+        appStore.upsertActivity({ ...newDraft('walk', appStore.getState().today), name: 'Walk' });
+        await appStore.setLog('walk', appStore.getState().today, 'done');
+        const before = appStore.getState();
+        for (const { options, read } of CHOICES) {
+          for (const [value, key] of [...options.slice(1), options[0]]) {
+            render(Settings, os, lang);
+            press(say(key));
+            expect(read()).toBe(value);
+            expect(chosen(render(Settings, os, lang).html, say(key)), key).toBe(true);
+          }
+        }
+        await settle();
+        // Back on the defaults: the store is what it was, to the last field, and no screen was opened or closed.
+        const { activities, logs, ...settings } = appStore.getState();
+        expect(activities).toBe(before.activities);
+        expect(logs).toBe(before.logs);
+        expect(settings).toEqual({ ...before, activities: undefined, logs: undefined });
+        expect([route.navigated, route.pushed, route.replaced, route.dismissedTo, route.backs]).toEqual([[], [], [], [], 0]);
+      });
+    }
+  }
+  it("draws the canvas's sample of days over the choices, in the cell style and the colours chosen, where a screen reader skips it", () => {
+    shapes.on = true;
+    /** The sample: the nine cells inside the view a screen reader skips. */
+    const sample = (mode: ThemeMode = 'dark') => {
+      const { html } = render(Settings, 'android', 'en', mode);
+      const strip = html.match(/<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true"[^>]*>(.*?)<\/div><div data-min-height/)?.[1] ?? '';
+      return [...strip.matchAll(/<div((?: data-[\w-]+="[^"]*")+)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/ ([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]))).filter((cell) => 'data-border-width' in cell && cell['data-border-radius'] !== '0.5');
+    };
+    const sky = activityColors.sky;
+    const filled = sample();
+    expect(filled).toHaveLength(9);
+    // Done, done, the minimum, done, skipped, done, a day to do, an off day, and today with its ring: the canvas's card.
+    expect(filled.map((c) => c['data-bg'])).toEqual([sky, sky, rgba(sky, 0.14), sky, neutral[900], sky, rgba(sky, 0.14), 'transparent', rgba(sky, 0.14)]);
+    expect(filled.map((c) => c['data-border-radius'])).toEqual(Array(9).fill('5'));
+    expect(filled.map((c) => c['data-outline-color'])).toEqual([...Array(8).fill(undefined), dark.kicker]);
+    appStore.setCellStyle('dots');
+    expect(sample().map((c) => c['data-border-radius'])).toEqual(Array(9).fill('8'));
+    appStore.setCellStyle('outlined');
+    expect(sample().map((c) => [c['data-bg'], c['data-border-width'], c['data-border-style']])).toEqual([
+      [rgba(sky, 0.38), '1.5', undefined], [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1.5', 'dashed'], [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1.5', undefined],
+      [rgba(sky, 0.38), '1.5', undefined], ['transparent', '1', undefined], ['transparent', '1', undefined], ['transparent', '1', undefined],
+    ]);
+    appStore.setCellStyle('filled');
+    appStore.setAccentMode('mono');
+    expect(sample().map((c) => c['data-bg']).slice(0, 2)).toEqual([activityColors.accent, activityColors.accent]);
+    expect(sample('light')[0]['data-bg']).toBe(light.hues.accent);
+    // It takes no tap.
+    expect(pressables.filter((p) => !p.label)).toEqual([]);
+  });
+  it('names the rows and their options in the product voice, in both languages, with no jargon', () => {
+    const words = (lang: Lang) => ['appearance', 'cellStyle', 'cellFilled', 'cellOutlined', 'cellDots', 'todayLayout', 'todayList', 'todayBlocks', 'accentMode', 'accentActivity', 'accentMono'].map((key) => t(`settings.${key}`, undefined, lang));
+    expect(words('en')).toEqual(['Appearance', 'Cells', 'Filled', 'Outlined', 'Dots', 'Today', 'List', 'Blocks', 'Colors', 'Per activity', 'One color']);
+    expect(words('es')).toEqual(['Apariencia', 'Celdas', 'Relleno', 'Delineado', 'Puntos', 'Hoy', 'Lista', 'Bloques', 'Colores', 'Por actividad', 'Uno solo']);
+    for (const lang of LANGS) for (const word of words(lang)) expect(word, word).not.toMatch(/accent|mono|variant|layout|acento|variante|anchored|anclad/i);
+  });
+  it("changes what Month and Today draw from Settings' own controls", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+    try {
+      appStore.upsertActivity({ ...newDraft('tea', '2026-08-20'), name: 'Tea', color: 'amber', reminder: null, freq: { type: 'daily' } });
+      appStore.setLog('tea', '2026-08-26', 'done');
+      shapes.on = true;
+      const done = () => render(Month, 'ios', 'en').html.match(/<button aria-label="Tea, Aug 26: done"[^>]*><div([^>]*)>/)?.[1] ?? '';
+      expect(done()).toBe(` data-bg="${activityColors.amber}" data-border-color="transparent" data-border-width="1" data-border-radius="3"`);
+      render(Settings, 'ios', 'en');
+      press('Dots');
+      press('One color');
+      press('Blocks');
+      expect(done()).toBe(` data-bg="${activityColors.accent}" data-border-color="transparent" data-border-width="1" data-border-radius="4.75"`);
+      expect(render(Today, 'ios', 'en').text).toContain('0 of 1 done 0 /1 done');
+      expect(pressables.some((p) => p.testID === 'tile-min-tea')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      appStore.refreshToday();
+    }
+  });
+});
+
+describe('The conversational editor, where its experiment is on (TR-98)', () => {
+  // The canvas's 1h: the activity as a sentence, each blank a picker. It is behind one flag, off in every store build
+  // (src/store/experiments.ts); here a case turns it on. It fills the editor's own draft, so Create validates and
+  // saves what the form would, and a switch over it goes back to the form.
+  const today = () => appStore.getState().today;
+  const events: [string, unknown][] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  beforeEach(() => { notifications.granted = true; });
+  afterEach(() => {
+    experiment.editor = 'form';
+    events.length = 0;
+    hideToast();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** The editor as a new activity opens it with the experiment on. */
+  const sentence = (os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark') => {
+    experiment.editor = 'conversation';
+    return render(Editor, os, lang, mode);
+  };
+  /** The text of a screen with its punctuation back on the word before it, as it reads. */
+  const reads = (text: string) => text.replace(/ ([,.])/g, '$1');
+  const BLANK_IDS = BLANKS.map((b) => `sentence-${b}`);
+
+  it('is off in a store build: a new activity opens in the form, with no switch and no sentence', () => {
+    for (const lang of LANGS) {
+      const { html, text } = render(Editor, 'ios', lang);
+      expect(text).toContain(t('editor.icon', undefined, lang).toUpperCase());
+      // No switch: neither of its two options is a control of the screen ("Form" alone is in "Format YYYY-MM-DD").
+      for (const key of ['conversation.asSentence', 'conversation.asForm']) expect(html, key).not.toMatch(new RegExp(`<button role="radio"[^>]*><span[^>]*>${t(key, undefined, lang)}</span>`));
+      expect(text).not.toContain(t('conversation.asSentence', undefined, lang));
+      expect(pressables.filter((p) => p.testID?.startsWith('sentence-'))).toEqual([]);
+    }
+  });
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`writes a new activity as the canvas's sentence, a blank for the name, the frequency, a missed day and the minimum (${os}, ${lang})`, () => {
+        route.params = { name: 'Meditate' };
+        const { html, text } = sentence(os, lang);
+        const draft = { ...newDraft('x', today()), name: 'Meditate' };
+        expect(reads(text)).toContain(sentenceText(draft, lang));
+        expect(sentenceText(draft, lang)).toBe({
+          en: 'I want to Meditate every 2 days, following the calendar. On a bad day, something small is enough.',
+          es: 'Quiero Meditate cada 2 días, siguiendo el calendario. En un día malo me vale con algo pequeño.',
+        }[lang]);
+        // Each blank is a button named as the form names its field, with what it holds.
+        const say = (key: string) => t(key, undefined, lang);
+        expect(pressables.filter((p) => p.testID && BLANK_IDS.includes(p.testID)).map((p) => [p.testID, p.label])).toEqual([
+          ['sentence-name', `${say('editor.name')}: Meditate`],
+          ['sentence-frequency', `${say('editor.frequency')}: ${say('conversation.freqEveryN').replace('{n}', '2')}`],
+          ['sentence-anchor', `${say('anchor.title')}: ${say('conversation.anchorCalendar')}`],
+          ['sentence-minimal', `${say('editor.minimal')}: ${say('conversation.minimalBlank')}`],
+        ]);
+        // The words between them are for the eye: a screen reader skips them, on both platforms.
+        const first = { en: 'I', es: 'Quiero' }[lang];
+        expect(html).toContain(`<span data-important-for-accessibility="no" data-elements-hidden="true" data-color="${dark.muted}">${first}</span>`);
+        // The canvas's look: the frequency and the missed day on the accent tint, the name in the text colour, an
+        // empty blank in the faint grey.
+        expect(html).toContain(`<div data-bg="${dark.accentTint}"><span data-color="${dark.onAccentTint}">${say('conversation.anchorCalendar')}</span></div>`);
+        expect(html).toContain(`<span data-color="${dark.text}">Meditate</span><div data-bg="${dark.meter}"></div>`);
+        expect(html).toContain(`<span data-color="${dark.faint}">${say('conversation.minimalBlank')}</span><div data-border-color="${dark.subtle}"></div>`);
+        // The switch over it, on the sentence; the canvas's three shortcuts under it, the draft's own lit.
+        expect(html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('conversation.asSentence')}</span></button><button role="radio" aria-selected="false"[^>]*><span[^>]*>${say('conversation.asForm')}</span></button>`));
+        expect(pressables.filter((p) => p.testID?.startsWith('sentence-preset-')).map((p) => [p.testID, p.label])).toEqual([
+          ['sentence-preset-everyOtherDay', say('presets.everyOtherDay')], ['sentence-preset-threePerWeek', say('presets.threePerWeek')], ['sentence-preset-mwf', say('presets.mwf')],
+        ]);
+        expect(html).toMatch(new RegExp(`<button aria-label="${say('presets.everyOtherDay')}" role="button" aria-selected="true"`));
+        // What the plan asks of any editor: the days it is due show before saving. And the one Create.
+        expect(text).toContain(t('editor.preview', { month: monthNames(lang)[parseKey(today()).m - 1].toUpperCase() }, lang));
+        expect(pressables.filter((p) => p.testID === 'editor-save').map((p) => p.label)).toEqual([say('editor.create')]);
+        // The form's own fields are not drawn: they are a switch away.
+        for (const key of ['editor.icon', 'editor.color', 'editor.record', 'editor.starts']) expect(text, key).not.toContain(say(key).toUpperCase());
+        expect(pressables.filter((p) => p.testID?.startsWith('preset-'))).toEqual([]);
+      });
+      it(`saves what the form saves for the same draft, through the same Create, and says which editor it was (${os}, ${lang})`, async () => {
+        for (const preset of PRESET_IDS) {
+          const saved: Record<string, Activity> = {};
+          for (const editor of ['form', 'conversation'] as const) {
+            route.params = { name: 'Stretch', preset, icon: 'run', color: 'teal' };
+            experiment.editor = editor;
+            render(Editor, os, lang);
+            press(t('editor.create', undefined, lang));
+            await settle();
+            const [activity, ...others] = appStore.getState().activities;
+            expect(others, `${preset} ${editor}`).toEqual([]);
+            saved[editor] = activity;
+            expect(currentToast(), `${preset} ${editor}`).toBe(t('editor.created', undefined, lang));
+            expect(route.dismissedTo.at(-1), `${preset} ${editor}`).toBe('/(tabs)/month'); // it lands on Month either way
+            appStore.deleteActivity(activity.id);
+            hideToast();
+          }
+          expect({ ...saved.conversation, id: '' }, preset).toEqual({ ...saved.form, id: '' });
+          expect(saved.form).toMatchObject({ name: 'Stretch', icon: 'run', color: 'teal', freq: { type: applyPreset(newDraft('x', today()).freq, preset).type } });
+        }
+        const created = events.filter(([event]) => event === 'create_activity').map(([, props]) => (props as { editor_variant: string }).editor_variant);
+        expect(created).toEqual(PRESET_IDS.flatMap(() => ['form', 'conversation']));
+        expect(events.find(([event]) => event === 'create_activity')?.[1]).toEqual({ type: 'daily', anchor: 'calendar', first_activity: false, editor_variant: 'form' });
+        expect(haptics.played).toEqual(Array(PRESET_IDS.length * 2).fill(FEEL.saved[os]));
+      });
+      it(`stops at a missing name as the form does: nothing saved, no toast, and a screen reader hears why (${os}, ${lang})`, async () => {
+        sentence(os, lang);
+        expect(pressables.find((p) => p.testID === 'sentence-name')?.label).toBe(`${t('editor.name', undefined, lang)}: ${t('conversation.nameBlank', undefined, lang)}`);
+        press(t('editor.create', undefined, lang));
+        expect(announced).toEqual([{ message: t('editor.errName', undefined, lang), ...(os === 'ios' ? { queue: true } : {}) }]);
+        await settle();
+        expect(appStore.getState().activities).toEqual([]);
+        expect(currentToast()).toBeNull();
+        expect(haptics.played).toEqual([]);
+        expect(events).toEqual([]);
+      });
+    }
+    it(`opens the first activity's editor in the sentence too, and counts its Create as the first activity (${os})`, async () => {
+      route.params = { first: '1', name: 'Train', preset: 'everyOtherDay' };
+      route.canGoBack = false;
+      const { text } = sentence(os, 'en');
+      expect(reads(text)).toContain('I want to Train every 2 days, following the calendar.');
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      expect(events).toContainEqual(['create_activity', { type: 'everyN', anchor: 'calendar', first_activity: true, editor_variant: 'conversation' }]);
+      expect(route.replaced).toEqual(['/(tabs)/month']);
+    });
+    it(`leaves an edit in the form, with no switch (${os})`, () => {
+      appStore.upsertActivity({ ...newDraft('pen', today()), name: 'Pen' });
+      route.params = { id: 'pen' };
+      const { text } = sentence(os, 'en');
+      expect(text).toContain(t('editor.icon', undefined, 'en').toUpperCase());
+      expect(text).not.toContain(t('conversation.asSentence', undefined, 'en'));
+      expect(pressables.filter((p) => p.testID?.startsWith('sentence-'))).toEqual([]);
+    });
+  }
+  it('reads each frequency the form can set, and asks about a missed day only where the form does', () => {
+    const shown: Record<string, string> = {};
+    for (const preset of PRESET_IDS) {
+      route.params = { name: 'Read', preset };
+      const { text } = sentence('ios', 'en');
+      shown[preset] = reads(text).match(/I want to Read (.*?)\. On a bad day/)?.[1] ?? '';
+      const anchor = pressables.some((p) => p.testID === 'sentence-anchor');
+      expect(anchor, preset).toBe(['everyOtherDay', 'everyN', 'pushPullLegs'].includes(preset));
+    }
+    expect(shown).toEqual({
+      daily: 'every day',
+      everyOtherDay: 'every 2 days, following the calendar',
+      mwf: 'every Monday, Wednesday and Friday',
+      threePerWeek: '3 times a week',
+      everyN: 'every 3 days, following the calendar',
+      weekends: 'every Saturday and Sunday',
+      pushPullLegs: 'in a cycle of Push, Pull, Legs, Rest, which moves on anyway',
+    });
+  });
+  it('takes the looks every control takes: a pressed tint on a pill, the accent text on an underlined blank, the ring under keyboard focus', () => {
+    route.params = { name: 'Meditate' };
+    pointer.pressed = true;
+    focus.all = true;
+    try {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        const { html } = sentence('android', 'en', mode);
+        expect(html, mode).toContain(`<div data-bg="${mix(th.accentTint, th.text, 0.14)}"><span data-color="${th.onAccentTint}">every 2 days</span></div>`);
+        expect(html, mode).toContain(`<span data-color="${th.accentText}">Meditate</span>`);
+        for (const id of BLANK_IDS) expect(pressables.find((p) => p.testID === id)?.style, `${mode} ${id}`).toMatchObject({ outlineWidth: 2, outlineColor: th.accent, minHeight: 32 });
+      }
+    } finally {
+      pointer.pressed = false;
+      focus.all = false;
+    }
+    const { html } = sentence('ios', 'en', 'light');
+    expect(html).toContain(`<div data-bg="${light.accentTint}"><span data-color="${light.onAccentTint}">every 2 days</span></div>`);
+    expect(pressables.find((p) => p.testID === 'sentence-name')?.style).not.toHaveProperty('outlineColor');
+  });
+  it('opens the form on an error the sentence has no blank for, and sends the event from the one Create (app/editor.tsx)', () => {
+    // A unit, a date or a reminder's time can only be wrong after a visit to the form, which a static render cannot
+    // make: the screen's own code says where such an error goes.
+    const screen = readFileSync(fileURLToPath(new URL('../../app/editor.tsx', import.meta.url)), 'utf8');
+    expect(screen).toMatch(/if \(variant === 'conversation' && first && !SENTENCE_ERRORS\.includes\(first\)\) setVariant\('form'\);/);
+    expect(screen).toMatch(/const \[experiment\] = useState\(\(\) => !existing && editorVariant\(\) === 'conversation'\);/);
+    expect(screen.split("track('create_activity'")).toHaveLength(2);
+    expect(screen).toMatch(/track\('create_activity', \{[^}]*\beditor_variant: variant \}\)/);
+    expect(screen.split('appStore.upsertActivity(next)')).toHaveLength(2); // one way to save
+    expect(screen).toMatch(/<SentenceEditor draft=\{draft\} lang=\{lang\} patch=\{patch\} patchFreq=\{patchFreq\} error=\{err\(\.\.\.SENTENCE_ERRORS\)\} \/>/);
+  });
+
+  describe('the picker a blank opens', () => {
+    /** A blank's picker for `draft`, with what it asks the editor to change kept in `changes`. */
+    const changes = { patch: [] as Partial<Activity>[], freq: [] as ((f: FrequencyRule) => FrequencyRule)[] };
+    afterEach(() => {
+      changes.patch = [];
+      changes.freq = [];
+    });
+    const picker = (blank: Blank, draft: Activity, os: 'ios' | 'android', lang: Lang) =>
+      render(() => createElement(BlankFields, { blank, draft, lang, patch: (p: Partial<Activity>) => { changes.patch.push(p); }, patchFreq: (fn: (f: FrequencyRule) => FrequencyRule) => { changes.freq.push(fn); } }), os, lang);
+    const draft = (over: Partial<Activity> = {}, freq: Partial<FrequencyRule> = {}): Activity => {
+      const d = newDraft('d', today());
+      return { ...d, name: 'Run 5 km', ...over, freq: { ...d.freq, ...freq } };
+    };
+    /** What the last change asked of the frequency, applied to `rule`. */
+    const applied = (rule: FrequencyRule) => changes.freq.at(-1)?.(rule);
+    /** The weekdays as a screen reader hears them, Sunday first: "Monday", "Lunes". */
+    const weekdayNamesOf = (lang: Lang) => weekdayNames(lang).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        const say = (key: string) => t(key, undefined, lang);
+        it(`asks for the name and the minimum in fields of the form's lengths, and offers the minimum the name brings (${os}, ${lang})`, () => {
+          const name = picker('name', draft(), os, lang).html;
+          expect(name).toMatch(new RegExp(`<input aria-label="${say('editor.name')}" data-value="Run 5 km" data-placeholder="${say('editor.namePlaceholder')}" data-max-length="30"`));
+          const minimal = picker('minimal', draft(), os, lang);
+          expect(minimal.html).toMatch(new RegExp(`<input aria-label="${say('editor.minimal')}" data-value="" data-placeholder="${say('editor.minimalPlaceholder')}" data-max-length="40"`));
+          expect(minimal.text).toContain(say('editor.minimalHelp'));
+          press(t('editor.minimalSuggestion', { text: say('editor.minimalSuggestRun') }, lang));
+          expect(changes.patch).toEqual([{ minimal: say('editor.minimalSuggestRun') }]);
+          // Once it has one, nothing more is offered.
+          picker('minimal', draft({ minimal: 'Stretch' }), os, lang);
+          expect(pressables).toEqual([]);
+          // The form's own fields, for the same draft: the same lengths.
+          route.params = { name: 'Run 5 km' };
+          const form = render(Editor, os, lang).html;
+          expect(form).toMatch(new RegExp(`aria-label="${say('editor.name')}" data-value="Run 5 km"[^>]*data-max-length="30"`));
+          expect(form).toMatch(new RegExp(`data-placeholder="${say('editor.minimalPlaceholder')}" data-max-length="40"`));
+        });
+        it(`offers the form's presets for the frequency, and the stepper or the weekdays of the one chosen (${os}, ${lang})`, () => {
+          const everyOther = draft();
+          const { html } = picker('frequency', everyOther, os, lang);
+          expect(pressables.filter((p) => p.testID?.startsWith('sentence-freq-')).map((p) => [p.testID, p.label])).toEqual(PRESET_IDS.map((id) => [`sentence-freq-${id}`, say(`presets.${id}`)]));
+          expect(html).toMatch(new RegExp(`<button aria-label="${say('presets.everyOtherDay')}" role="button" aria-selected="true"`));
+          for (const id of PRESET_IDS) {
+            press(say(`presets.${id}`));
+            expect(applied(everyOther.freq), id).toEqual(applyPreset(everyOther.freq, id, { cycleSteps: localizedCycleSteps(lang) }));
+          }
+          // Every N days: the form's stepper, 1 to 30.
+          press(`${say('editor.days')} +`);
+          expect(applied(everyOther.freq)).toMatchObject({ type: 'everyN', n: 3 });
+          picker('frequency', draft({}, { n: 30 }), os, lang);
+          expect(pressables.find((p) => p.label === `${say('editor.days')} +`)?.disabled).toBe(true);
+          picker('frequency', draft({}, { n: 1 }), os, lang);
+          expect(pressables.find((p) => p.label === `${say('editor.days')} −`)?.disabled).toBe(true);
+          // Fixed days: the form's weekdays, named in full for a screen reader.
+          const mwf = draft({}, { type: 'weekdays', days: [1, 3, 5] });
+          picker('frequency', mwf, os, lang);
+          const days = weekdayNamesOf(lang);
+          expect(pressables.filter((p) => days.includes(p.label)).map((p) => p.label)).toEqual([1, 2, 3, 4, 5, 6, 0].map((d) => days[d]));
+          press(days[2]);
+          expect(applied(mwf.freq)).toEqual(toggleWeekday(mwf.freq, 2));
+          // Times a week: 1 to 7, and the days are the user's to pick.
+          const weekly = draft({}, { type: 'perWeek', times: 7 });
+          expect(picker('frequency', weekly, os, lang).text).toContain(say('editor.youChoose'));
+          expect(pressables.find((p) => p.label === `${say('editor.timesPerWeek')} +`)?.disabled).toBe(true);
+          press(`${say('editor.timesPerWeek')} −`);
+          expect(applied(weekly.freq)).toMatchObject({ type: 'perWeek', times: 6 });
+          // A cycle is the one its preset brings: its steps are written and moved in the form.
+          const cycle = draft({}, { type: 'cycle', steps: localizedCycleSteps(lang) });
+          expect(picker('frequency', cycle, os, lang).text).toContain(`${freqLabel(cycle.freq, lang)}. ${say('conversation.cycleSteps')}`);
+        });
+        it(`asks what happens on a missed day in the form's words, for every N days and for a cycle (${os}, ${lang})`, () => {
+          const everyOther = draft();
+          const sheet = picker('anchor', everyOther, os, lang);
+          expect(sheet.text).toContain(`${say('anchor.calendarTitle')} ${say('anchor.relativeTitle')}`);
+          expect(sheet.html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('anchor.calendarTitle')}</span>`));
+          press(say('anchor.relativeTitle'));
+          expect(applied(everyOther.freq)).toEqual({ ...everyOther.freq, anchor: 'relative' });
+          // The help under them is the form's, for the same draft.
+          route.params = { name: 'Run 5 km' };
+          const form = render(Editor, os, lang).text;
+          const help = `${t('anchor.calendarBody', { b: 3, c: 5 }, lang)} ${say('editor.anchorHelpNew')}`;
+          expect(form).toContain(help);
+          expect(sheet.text).toContain(help);
+          const waits = picker('anchor', draft({}, { type: 'cycle', anchor: 'relative', steps: localizedCycleSteps(lang) }), os, lang);
+          expect(waits.text).toContain(`${say('anchor.cycleCalendarTitle')} ${say('anchor.cycleRelativeTitle')} ${say('anchor.cycleRelativeBody')}`);
+          expect(waits.html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('anchor.cycleRelativeTitle')}</span>`));
+        });
+      }
+    }
+    it('names its sheet after the blank, as the form names the field', () => {
+      expect(BLANKS.map((b) => t(BLANK_LABEL[b], undefined, 'es'))).toEqual(['Nombre', 'Frecuencia', 'Si un día no lo haces', 'Versión mínima']);
+    });
   });
 });

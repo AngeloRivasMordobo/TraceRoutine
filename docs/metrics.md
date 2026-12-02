@@ -28,7 +28,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 |---|---|---|
 | `onboarding_completed` | none | Onboarding finished with "Start": the first event of an installation |
 | `onboarding_skipped` | none | Onboarding left with "Skip" |
-| `create_activity` | `type`, `anchor`, `first_activity` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity |
+| `create_activity` | `type`, `anchor`, `first_activity`, `editor_variant` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity, `editor_variant` the editor it was created in: `form`, or `conversation`, the sentence editor of an experiment no store build shows yet (TR-98) |
 | `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends) |
 | `minimum` | `type`, `source` | The same for the minimum version, which Today logs with no sheet |
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
@@ -51,6 +51,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 - **Computed**: a PostHog funnel by week of the first step. Step 1: `onboarding_completed` or `onboarding_skipped`, first time. Step 2: `create_activity` with `type` other than `daily`. Conversion window: 24 hours.
 - **Target**: 40 % or more (plan §12). **Alert**: under 30 % ([Alerts](#alerts)).
 - `type` is the rule's type, so a rule of another type that is due every day (every 1 day, all seven weekdays, 7 times a week) counts as not daily; the event does not carry the days. The guided first activity preselects "Every other day" (TR-71), so `first_activity` splits the activation it brought from the rest.
+- **By editor (TR-98)**: `editor_variant` splits the same funnel between the form and the conversational editor ("I want to meditate every 2 days, counting from the last time", each blank a picker), which is an experiment: its flag is off in every store build (`src/store/experiments.ts`), so until it is turned on for people every `create_activity` says `form`. The property is the editor on screen when Create was tapped: someone who opened the sentence and switched to the form counts as `form`. The experiment was also to compare the time to save; no event carries a duration, so that part waits for one.
 
 ### Retention: D1, D7 and D30
 

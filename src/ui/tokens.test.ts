@@ -10,11 +10,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CellState } from '../engine';
 import { LANGS, t } from '../i18n';
 import en from '../i18n/en.json';
-import type { CellLook } from './tokens';
+import { CELL_STYLES, type CellStyle } from './appearance';
+import type { CellLook, Theme } from './tokens';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine } = await import('./tokens');
+const { ACTIVITY_COLOR_KEYS, accentRamp, activityColor, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine, withAppearance } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -329,11 +330,254 @@ describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () =>
     expect(cellLook('skip', activityColors.sky, dark).fill).toBe(neutral[900]);
     for (const th of [dark, light]) {
       const hue = th.hues.teal;
-      expect(cellLook('done', hue, th)).toEqual({ fill: hue, line: 'transparent', half: false, dash: null, ink: th.onAccent });
+      expect(cellLook('done', hue, th)).toEqual({ fill: hue, line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, ink: th.onAccent, round: false });
       expect(cellLook('min', hue, th)).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: true, dash: null });
       for (const s of ['pending', 'future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: false, dash: null });
       for (const s of ['flex', 'flex-future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.08), line: 'transparent', half: false, dash: null });
       expect(cellLook('skip', hue, th)).toMatchObject({ fill: th.surface2, line: 'transparent', half: false });
+    }
+  });
+});
+
+describe("the three cell styles of Settings → Appearance (TR-98)", () => {
+  const STATES = Object.keys(en.states) as CellState[];
+  /** Each theme with each of its hues, and the meter's, which the legend draws its swatches in. */
+  const GROUNDS: [Theme, string, string][] = [dark, light].flatMap((th) => [...Object.entries(th.hues), ['meter', th.meter]].map(([name, hue]): [Theme, string, string] => [th, name, hue]));
+  /** A colour as it shows on the ground: an rgba() tint settles on it. */
+  const settled = (colour: string, th: Theme) => {
+    const m = colour.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+    return m ? mix(th.bg, `#${m.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`, Number(m[4])) : colour === 'transparent' ? th.bg : colour;
+  };
+
+  /**
+   * A day as builds 1.0.0 and 1.0.1 drew it, before the styles: the function `cellLook` was, kept here word for word.
+   * `Cell` drew its line 1 point wide, solid, round a square with rounded corners.
+   */
+  function before(state: CellState, hue: string, th: Theme) {
+    const look = { fill: 'transparent', line: 'transparent', half: false, dash: null as string | null, ink: th.muted };
+    switch (state) {
+      case 'done':
+        return { ...look, fill: hue, ink: th.onAccent };
+      case 'min':
+        return { ...look, fill: rgba(hue, 0.14), half: true, ink: th.text };
+      case 'skip':
+        return { ...look, fill: th.surface2, dash: th.faint };
+      case 'pending':
+      case 'future':
+        return { ...look, fill: rgba(hue, 0.14), ink: hue };
+      case 'missed':
+        return { ...look, line: th.missedLine };
+      case 'flex':
+      case 'flex-future':
+        return { ...look, fill: rgba(hue, 0.08), ink: hue };
+      default:
+        return { ...look, line: rgba(th.line, 0.55) };
+    }
+  }
+
+  it('offers them in the order of the canvas: A filled, B outlined, C dots, and both themes start filled', () => {
+    expect(CELL_STYLES).toEqual(['filled', 'outlined', 'dots']);
+    expect([dark.cellStyle, light.cellStyle]).toEqual(['filled', 'filled']);
+  });
+  it('draws the filled style, which nobody has to choose, exactly as before the styles: every state, hue and theme', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      for (const state of STATES) {
+        const was = { ...before(state, hue, th), lineWidth: 1, dashed: false, round: false };
+        expect(cellLook(state, hue, th), `${th.name} ${name} ${state}`).toEqual(was);
+        expect(cellLook(state, hue, th, 'filled'), `${th.name} ${name} ${state}`).toEqual(was);
+      }
+    }
+  });
+  it('draws the dots style as the filled one in circles, and nothing else changes (canvas 1d)', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      for (const state of STATES) expect(cellLook(state, hue, th, 'dots'), `${th.name} ${name} ${state}`).toEqual({ ...cellLook(state, hue, th, 'filled'), round: true });
+    }
+  });
+  it("draws the outlined style as the canvas's card 1c: every day an outline, a done day filled in, the minimum dashed", () => {
+    for (const [th, name, hue] of GROUNDS) {
+      const look = (state: CellState) => cellLook(state, hue, th, 'outlined');
+      const at = `${th.name} ${name}`;
+      // Done: the hue's line at 1.5 over the hue at 38 %. The minimum: the same line dashed, and no fill.
+      expect(look('done'), at).toMatchObject({ fill: rgba(hue, 0.38), line: hue, lineWidth: 1.5, dashed: false });
+      expect(look('min'), at).toMatchObject({ fill: 'transparent', line: hue, lineWidth: 1.5, dashed: true });
+      // Skipped: the card's neutral outline (neutral-800 on the dark ground), with the dash of TR-123.
+      expect(look('skip'), at).toMatchObject({ fill: 'transparent', line: th.line, lineWidth: 1.5, dashed: false, dash: th.faint });
+      // A day to do and an available one: the hue's line at 1 point, the canvas's 45 % on the dark ground.
+      for (const state of ['pending', 'future', 'flex', 'flex-future'] as const) {
+        expect(look(state), `${at} ${state}`).toMatchObject({ fill: 'transparent', line: rgba(hue, th.name === 'dark' ? 0.45 : 0.75), lineWidth: 1, dashed: false, ink: hue });
+      }
+      // A missed day and an off day, which the canvas's card does not tell apart from style A's.
+      expect(look('missed'), at).toMatchObject({ fill: 'transparent', line: th.missedLine, lineWidth: 1 });
+      expect(look('none'), at).toMatchObject({ fill: 'transparent', line: rgba(th.line, 0.55), lineWidth: 1 });
+      for (const state of STATES) {
+        expect(look(state), `${at} ${state}`).toMatchObject({ half: false, round: false }); // squares, and no half: the minimum is its dashes
+        if (state !== 'skip') expect(look(state).dash, `${at} ${state}`).toBeNull();
+      }
+    }
+    expect(cellLook('skip', activityColors.amber, dark, 'outlined').line).toBe(neutral[800]); // the card's #3f424d
+  });
+
+  /**
+   * The states one row of Month can show (`cellState`, src/engine/consistency.ts): a "times a week" activity shows
+   * available days where the others show days due, today's pending one and missed ones.
+   */
+  const ROWS: CellState[][] = [
+    ['done', 'min', 'skip', 'pending', 'future', 'missed', 'none'],
+    ['done', 'min', 'skip', 'flex', 'flex-future', 'none'],
+  ];
+  /** What a day shows without any colour: a fill or none, a line or none and whether it is dashed, the half, the dash, today's ring. */
+  const shape = (state: CellState, look: CellLook) =>
+    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', dashed: look.dashed, half: look.half, dash: !!look.dash, ring: state === 'pending' });
+  /** How strongly a line reads on the ground. */
+  const onGround = (line: string, th: Theme) => contrast(settled(line, th), th.bg);
+  /**
+   * TR-123's rule for two states of a row: they differ by a shape; or, drawn alike, they carry one word; or two fills
+   * read at 3:1 against each other; or, of two outlines, one is seen, at 3:1 on the ground, and the other is a hairline
+   * under 1.5:1.
+   */
+  function toldApart(a: CellState, b: CellState, hue: string, th: Theme, style: CellStyle): boolean {
+    const [x, y] = [cellLook(a, hue, th, style), cellLook(b, hue, th, style)];
+    if (shape(a, x) !== shape(b, y)) return true;
+    if (x.fill === y.fill && x.line === y.line) return LANGS.every((lang) => t(`states.${a}`, undefined, lang) === t(`states.${b}`, undefined, lang));
+    if (x.fill !== 'transparent') return contrast(settled(x.fill, th), settled(y.fill, th)) >= 3;
+    const [strong, weak] = [x.line, y.line].map((line) => onGround(line, th)).sort((p, q) => q - p);
+    return strong >= 3 && weak < 1.5;
+  }
+  /** The pairs of a row the rule does not tell apart, as "a / b". */
+  const untold = (hue: string, th: Theme, style: CellStyle) =>
+    ROWS.flatMap((states) => states.flatMap((a, i) => states.slice(i + 1).filter((b) => !toldApart(a, b, hue, th, style)).map((b) => `${a} / ${b}`)));
+
+  /**
+   * Where the canvas is kept although TR-123's rule asks for more: the outlined style draws a day to do, and an
+   * available one, as the hue's line at 45 %, which on the dark ground is neither a line that is seen (3:1) nor a
+   * hairline (under 1.5:1). So next to an off day's hairline it is told apart by less than the rule asks, and next to
+   * a missed day's line, as strong or stronger, by its colour and by the side of today it is on. The light theme,
+   * which the canvas does not draw, takes the hue at 75 %: an off day is told apart there, a missed one still is not.
+   */
+  const CANVAS_KEPT: Record<CellStyle, Record<Theme['name'], string[]>> = {
+    filled: { dark: [], light: [] },
+    dots: { dark: [], light: [] },
+    outlined: { dark: ['future / missed', 'future / none', 'flex / none', 'flex-future / none'], light: ['future / missed'] },
+  };
+
+  for (const style of CELL_STYLES) {
+    it(`tells every two states of a row apart by a shape or by a contrast that can be seen, but for the pairs the canvas keeps (${style})`, () => {
+      for (const [th, name, hue] of GROUNDS) expect(untold(hue, th, style), `${th.name} ${name}`).toEqual(CANVAS_KEPT[style][th.name]);
+    });
+  }
+  it('keeps the rule whole in the filled and the dots styles, and lists every pair the outlined one falls short on', () => {
+    expect([CANVAS_KEPT.filled, CANVAS_KEPT.dots]).toEqual([{ dark: [], light: [] }, { dark: [], light: [] }]);
+    // Each one is a day to do, or available, against another empty outline: no other pair of the style is listed.
+    for (const pair of Object.values(CANVAS_KEPT.outlined).flat()) expect(pair).toMatch(/^(future|flex|flex-future) \/ (missed|none)$/);
+  });
+  it("in the outlined style, still reads a day to do well apart from an off day's hairline on the dark ground, and at 3:1 on the light one", () => {
+    for (const [th, name, hue] of GROUNDS) {
+      const [due, off] = (['future', 'none'] as const).map((state) => onGround(cellLook(state, hue, th, 'outlined').line, th));
+      expect(off, `${th.name} ${name}`).toBeLessThan(1.5);
+      // The canvas's 45 % on the dark ground: 2.2 to 2.7:1, a line 1.6 times as strong as the hairline or more.
+      expect(due, `${th.name} ${name}`).toBeGreaterThanOrEqual(th.name === 'dark' ? 2.2 : 3);
+      expect(contrast(settled(cellLook('future', hue, th, 'outlined').line, th), settled(cellLook('none', hue, th, 'outlined').line, th)), `${th.name} ${name}`).toBeGreaterThanOrEqual(1.6);
+      expect(cellLook('flex', hue, th, 'outlined')).toEqual(cellLook('future', hue, th, 'outlined'));
+    }
+  });
+  it('in the outlined style, draws a missed day in its neutral line at 3:1 and a day to do in its hue, so the two differ by colour', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      const [due, missed] = (['future', 'missed'] as const).map((state) => cellLook(state, hue, th, 'outlined').line);
+      expect(missed, `${th.name} ${name}`).toBe(th.missedLine);
+      expect(onGround(missed, th), `${th.name} ${name}`).toBeGreaterThanOrEqual(3);
+      expect(due, `${th.name} ${name}`).toBe(rgba(hue, th.name === 'dark' ? 0.45 : 0.75));
+    }
+  });
+  it('in the outlined style, draws the lines that say a day was logged at 3:1 on the ground: done, the minimum, and a skipped day\'s dash', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      for (const state of ['done', 'min'] as const) expect(onGround(cellLook(state, hue, th, 'outlined').line, th), `${th.name} ${name} ${state}`).toBeGreaterThanOrEqual(3);
+      // A skipped day has no grey under its dash here: the dash lies on the ground.
+      expect(onGround(cellLook('skip', hue, th, 'outlined').dash ?? th.bg, th), `${th.name} ${name}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('reads a letter drawn in a day at 4.5:1 on what it lies on, in the outlined style too', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      for (const state of ['done', 'min', 'pending', 'future', 'flex', 'flex-future'] as const) {
+        const look = cellLook(state, hue, th, 'outlined');
+        expect(contrast(look.ink, settled(look.fill, th)), `${th.name} ${name} ${state}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+  it('rings a focused day at 3:1 on what the ring lies on in every style: on the outlined done day, in the text colour', () => {
+    for (const [th, name, hue] of GROUNDS) {
+      for (const style of CELL_STYLES) {
+        for (const state of STATES) {
+          const ring = cellFocusRing(th, state === 'done', style).outlineColor;
+          expect(contrast(ring, settled(cellLook(state, hue, th, style).fill, th)), `${style} ${th.name} ${name} ${state}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+      // The accent read at 2.4 to 3.2:1 on the hue at 38 %, and the ink of a solid hue at 2:1.
+      expect(cellFocusRing(th, true, 'outlined').outlineColor).toBe(th.text);
+      expect(cellFocusRing(th, true, 'dots')).toEqual(cellFocusRing(th, true, 'filled'));
+      expect(cellFocusRing(th, false, 'outlined')).toEqual(focusRing(th, true));
+    }
+  });
+  it('rides on the theme: a theme with a style draws it, and the default theme is the very theme it was', () => {
+    for (const th of [dark, light]) {
+      expect(withAppearance(th, { cellStyle: 'filled' })).toBe(th); // nothing chosen: not even a new object
+      for (const style of ['outlined', 'dots'] as const) {
+        const styled = withAppearance(th, { cellStyle: style });
+        expect(styled).toEqual({ ...th, cellStyle: style }); // every colour as it was
+        expect(th.cellStyle).toBe('filled'); // and the theme it came from untouched
+        for (const state of STATES) expect(cellLook(state, th.hues.sky, styled), `${style} ${state}`).toEqual(cellLook(state, th.hues.sky, th, style));
+        expect(cellFocusRing(styled, true)).toEqual(cellFocusRing(th, true, style));
+      }
+    }
+  });
+});
+
+describe('one colour for every activity: the canvas\'s "mono" (TR-98)', () => {
+  /** What an activity may hold as its colour: the four of the palette, the three stored before it, and anything else. */
+  const STORED = [...ACTIVITY_COLOR_KEYS, 'coral', 'mint', 'rose', 'neon', ''];
+
+  it('draws each activity in its own colour until someone chooses otherwise, as before', () => {
+    for (const th of [dark, light]) {
+      expect(th.mono).toBe(false);
+      for (const key of ACTIVITY_COLOR_KEYS) expect(activityColor(key, th), key).toBe(th.hues[key]);
+      expect(['coral', 'mint', 'rose', 'neon'].map((key) => activityColor(key, th))).toEqual([th.hues.amber, th.hues.teal, th.hues.accent, th.hues.accent]);
+    }
+  });
+  it("draws every activity in the theme's accent hue, the canvas's #968ae0 on the dark ground, whatever colour it keeps", () => {
+    for (const th of [dark, light]) {
+      const mono = withAppearance(th, { accentMode: 'mono' });
+      for (const key of STORED) expect(activityColor(key, mono), `${th.name} ${key}`).toBe(th.hues.accent);
+    }
+    expect(activityColor('amber', withAppearance(dark, { accentMode: 'mono' }))).toBe('#968ae0');
+  });
+  it('keeps the four hues on the theme, which the editor still offers, and every other colour of it', () => {
+    for (const th of [dark, light]) {
+      const mono = withAppearance(th, { accentMode: 'mono' });
+      expect(mono).toEqual({ ...th, mono: true });
+      expect(mono.hues).toBe(th.hues);
+      expect(th.mono).toBe(false); // the theme it came from, untouched
+    }
+  });
+  it('is one of the four hues, so every contrast rule on a hue holds for it: 4.5:1 on the ground and a card, and the ink on it', () => {
+    for (const th of [dark, light]) {
+      const hue = activityColor('sky', withAppearance(th, { accentMode: 'mono' }));
+      expect(Object.values(th.hues)).toContain(hue);
+      for (const ground of [th.bg, th.surface]) expect(contrast(hue, ground), th.name).toBeGreaterThanOrEqual(4.5); // a row's number, a tag
+      expect(contrast(th.onAccent, hue), th.name).toBeGreaterThanOrEqual(4.5); // a done check, a done day
+      // A Today row logged or pointed out: the text on the hue at 6 % and at 12 % over the ground.
+      for (const tint of [0.06, 0.12]) expect(contrast(th.text, mix(th.bg, hue, tint)), th.name).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(th.onHalf, mix(th.bg, hue, 0.06)), th.name).toBeGreaterThanOrEqual(3); // a minimum day's check
+    }
+  });
+  it('goes with the cell style on the theme, each chosen on its own, and the defaults are the very theme', () => {
+    for (const th of [dark, light]) {
+      expect(withAppearance(th, { cellStyle: 'filled', accentMode: 'activity' })).toBe(th);
+      expect(withAppearance(th, {})).toBe(th);
+      expect(withAppearance(th, { cellStyle: 'dots', accentMode: 'mono' })).toEqual({ ...th, cellStyle: 'dots', mono: true });
+      expect(withAppearance(th, { cellStyle: 'outlined' })).toEqual({ ...th, cellStyle: 'outlined' });
+      // Choosing one back leaves the other as it is.
+      const both = withAppearance(th, { cellStyle: 'dots', accentMode: 'mono' });
+      expect(withAppearance(both, { accentMode: 'activity' })).toEqual({ ...th, cellStyle: 'dots' });
+      expect(withAppearance(both, { cellStyle: 'filled' })).toEqual({ ...th, mono: true });
     }
   });
 });

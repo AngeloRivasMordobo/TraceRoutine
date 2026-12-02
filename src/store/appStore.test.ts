@@ -394,6 +394,95 @@ describe('the tab the app reopens on (TR-146)', () => {
   });
 });
 
+describe('the appearance choices of Settings (TR-98)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const chosen = { cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' } as const;
+  const defaults = { cellStyle: 'filled', todayLayout: 'list', accentMode: 'activity' } as const;
+  const choose = async () => {
+    appStore.setCellStyle(chosen.cellStyle);
+    appStore.setTodayLayout(chosen.todayLayout);
+    appStore.setAccentMode(chosen.accentMode);
+    await settle();
+  };
+
+  it('start as the app drew before they existed: filled cells, the list, a colour per activity', () => {
+    expect(appStore.getState()).toMatchObject(defaults);
+    expect(device.saved).not.toHaveProperty('cellStyle'); // nothing is saved until someone chooses
+  });
+  it('are saved as they change, each under its own key, and are there at the next launch', async () => {
+    device.settingWrites = [];
+    await choose();
+    expect(appStore.getState()).toMatchObject(chosen);
+    expect(device.settingWrites).toEqual(['cellStyle', 'todayLayout', 'accentMode']);
+    expect(device.saved).toMatchObject(chosen);
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject(chosen);
+  });
+  it('tell the screens, and change no activity, log or other setting', async () => {
+    const walk = { ...newDraft('walk', appStore.getState().today), name: 'Walk' };
+    appStore.upsertActivity(walk);
+    await appStore.setLog('walk', appStore.getState().today, 'min', { value: 3, note: 'slow' });
+    const before = appStore.getState();
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    await choose();
+    stop();
+    expect(heard).toHaveBeenCalledTimes(3);
+    const after = appStore.getState();
+    expect(after).toMatchObject(chosen);
+    /** Everything the store holds but the three choices. */
+    const others = (s: object) => Object.fromEntries(Object.entries(s).filter(([key]) => !(key in chosen)));
+    expect(others(after)).toEqual(others(before));
+    expect(after.activities).toBe(before.activities); // the very same data, never rewritten
+    expect(after.logs).toBe(before.logs);
+  });
+  it('start as the default for a saved value this build does not know', async () => {
+    device.saved = { cellStyle: 'hexagons', todayLayout: 'blocks', accentMode: 'rainbow' };
+    await bootstrapStore(false);
+    expect(appStore.getState()).toMatchObject({ cellStyle: 'filled', todayLayout: 'blocks', accentMode: 'activity' });
+  });
+  it('go in a backup, as the theme does', async () => {
+    expect(appStore.snapshot().settings).toMatchObject({ themeMode: 'dark', ...defaults }); // an install that never chose
+    await choose();
+    appStore.setThemeMode('light');
+    expect(appStore.snapshot().settings).toMatchObject({ themeMode: 'light', ...chosen });
+  });
+  it("stay as this phone has them through a backup restored with Replace, whatever the backup holds, as the theme does", async () => {
+    await choose();
+    appStore.setThemeMode('light');
+    await settle();
+    device.imported = undefined;
+    // A backup made with other choices: an import brings activities and logs, never settings.
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { themeMode: 'dark', cellStyle: 'outlined', todayLayout: 'list', accentMode: 'activity' } }, 'replace');
+    expect(device.imported).toMatchObject({ themeMode: 'light', ...chosen }); // written back in the import's one write, after its wipe
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+  });
+  it('stay through a Merge, which writes no setting', async () => {
+    await choose();
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { cellStyle: 'outlined' } }, 'merge');
+    expect(device.imported).toEqual({});
+    await bootstrapStore(false);
+    expect(appStore.getState()).toMatchObject(chosen);
+  });
+  it('go with Delete all data as the theme goes: on screen until the app is closed, the defaults from the next launch', async () => {
+    await choose();
+    appStore.setThemeMode('light');
+    await settle();
+    await appStore.clearAll();
+    // "Activities, logs and settings will be deleted": the settings table is emptied, the theme's row and these with it.
+    for (const key of ['themeMode', 'cellStyle', 'todayLayout', 'accentMode']) expect(device.saved, key).not.toHaveProperty(key);
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject({ themeMode: 'dark', ...defaults });
+  });
+});
+
 describe('bringing an activity back from the archive', () => {
   beforeEach(async () => {
     device.saved = {};

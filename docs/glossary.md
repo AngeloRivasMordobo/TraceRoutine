@@ -13,4 +13,6 @@ The same seven state words everywhere: Today, the grid, the legend, the sheets, 
 | `flex` | disponible | available | Flexible rule ("3 times a week"): the day is available, not required. |
 | `none` | no toca | off day | Not due. A faint hairline, well under a missed day's outline. Off days never hurt you. |
 
+The drawings above are the default cell style's, "Filled". Settings → Appearance offers two more (TR-98), and the words stay the same in all three: "Dots" draws each state as a circle, and "Outlined" draws a done day as a firm outline over a wash of its colour, the minimum as a dashed outline, and a skipped day as a neutral outline with its dash. `cellLook` in `src/ui/tokens.ts` draws the three.
+
 Rules for copy: verbs match from start to finish ("Create activity" → "Activity created"); never "anchored" or "relative" on screen (say "follows the calendar" / "counts from the last time"); when the user misses, say when the next one is due, never "streak lost".
