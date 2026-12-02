@@ -258,7 +258,11 @@
     "dayTitle": "Mood and sleep · {date}",
     "dayLabel": "Mood and sleep, {date}: {value}",
     "dayEmpty": "nothing logged",
-    "tipFuture": "{date} is still to come"
+    "tipFuture": "{date} is still to come",
+    "statsSleep": "On days you sleep {hours} h or more you complete {high}%; with less, {low}%.",
+    "statsSleepLabel": "On days you sleep {hours} hours or more you complete {high}%; with less, {low}%.",
+    "statsMood": "On days you log a good or very good mood you complete {high}%; on low or very low ones, {low}%.",
+    "statsFoot": "From the last {days} days, over what was due on each. It says what happened, not why."
   },
   "settings": {
     "title": "Settings",

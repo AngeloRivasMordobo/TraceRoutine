@@ -258,7 +258,11 @@
     "dayTitle": "Ánimo y sueño · {date}",
     "dayLabel": "Ánimo y sueño, {date}: {value}",
     "dayEmpty": "sin registro",
-    "tipFuture": "El {date} aún no ha llegado"
+    "tipFuture": "El {date} aún no ha llegado",
+    "statsSleep": "Los días que duermes {hours} h o más cumples el {high}%; con menos, el {low}%.",
+    "statsSleepLabel": "Los días que duermes {hours} horas o más cumples el {high}%; con menos, el {low}%.",
+    "statsMood": "Los días que registras un ánimo bueno o muy bueno cumples el {high}%; con uno bajo o muy bajo, el {low}%.",
+    "statsFoot": "De los últimos {days} días, sobre lo que tocaba en cada uno. Dice lo que pasó, no por qué."
   },
   "settings": {
     "title": "Ajustes",

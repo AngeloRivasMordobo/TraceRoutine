@@ -3154,6 +3154,8 @@ describe('Mood and sleep (TR-95)', () => {
           const on = draw();
           expect(on.Today).not.toBe(before.Today);
           expect(on.Month).not.toBe(before.Month);
+          expect(on.Stats).not.toBe(before.Stats);
+          expect(on.Stats).toContain(title(lang)); // enough days for Stats' card
           appStore.setWellness(false);
           expect(Object.keys(notes())).toHaveLength(30); // what was logged stays stored
           expect(draw()).toEqual(before);
@@ -3396,6 +3398,101 @@ describe('Mood and sleep (TR-95)', () => {
       expect(text).toContain(t('today.emptyTitle', undefined, 'en'));
       expect(text).not.toContain(title('en'));
       for (const a of kept) appStore.upsertActivity(a);
+    });
+  });
+
+  describe('in Stats', () => {
+    // 8 hours and a good mood on the even days ago, 6 hours and a low mood on the odd ones. Walk, due every day since
+    // 1 August, was done on each of the 13 even days ago, and on 4 of the 13 odd ones; Plants was due yesterday, an
+    // odd day ago, and was not done. So 13 of 13 on the days of more sleep, and 4 of 14 on the days of less.
+    const walkDone = [...Array.from({ length: 13 }, (_, i) => 2 * (i + 1)), 1, 3, 5, 7];
+    const logDays = async (count: number, what: (daysAgo: number) => { mood?: 1 | 2 | 3 | 4 | 5 | null; sleepHours?: number | null }) => {
+      for (let n = 1; n <= count; n++) await appStore.setDailyNote(addDays(TODAY, -n), what(n));
+    };
+    const both = (n: number) => ({ mood: n % 2 ? (2 as const) : (4 as const), sleepHours: n % 2 ? 6 : 8 });
+    const sleepLine = (lang: Lang, high: number, low: number) => t('wellness.statsSleep', { hours: 7, high, low }, lang);
+    const moodLine = (lang: Lang, high: number, low: number) => t('wellness.statsMood', { high, low }, lang);
+    const foot = (lang: Lang) => t('wellness.statsFoot', { days: 90 }, lang);
+    beforeAll(() => { for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), 'done'); });
+    afterAll(() => { for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), null); });
+    beforeEach(() => appStore.setWellness(true));
+
+    it('words the two lines as what happened, with the hours in full for a screen reader', () => {
+      expect(sleepLine('en', 84, 61)).toBe('On days you sleep 7 h or more you complete 84%; with less, 61%.');
+      expect(sleepLine('es', 84, 61)).toBe('Los días que duermes 7 h o más cumples el 84%; con menos, el 61%.');
+      expect(t('wellness.statsSleepLabel', { hours: 7, high: 84, low: 61 }, 'en')).toBe('On days you sleep 7 hours or more you complete 84%; with less, 61%.');
+      expect(t('wellness.statsSleepLabel', { hours: 7, high: 84, low: 61 }, 'es')).toBe('Los días que duermes 7 horas o más cumples el 84%; con menos, el 61%.');
+      expect(moodLine('en', 84, 61)).toBe('On days you log a good or very good mood you complete 84%; on low or very low ones, 61%.');
+      expect(moodLine('es', 84, 61)).toBe('Los días que registras un ánimo bueno o muy bueno cumples el 84%; con uno bajo o muy bajo, el 61%.');
+      // No advice and no cause, in either language: what happened, and that it is not a why.
+      for (const lang of LANGS) {
+        expect(`${sleepLine(lang, 84, 61)} ${moodLine(lang, 84, 61)}`).not.toMatch(/should|try|better|because|causes?|helps?|deber|intenta|mejor|porque|causa|ayuda/i);
+        expect(foot(lang)).toBe(lang === 'es' ? 'De los últimos 90 días, sobre lo que tocaba en cada uno. Dice lo que pasó, no por qué.' : 'From the last 90 days, over what was due on each. It says what happened, not why.');
+      }
+    });
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`says what was completed on the days of 7 hours or more and with less, and by mood, last on the screen (${os}, ${lang})`, async () => {
+          await logDays(30, both);
+          const { html, text } = render(Stats, os, lang);
+          expect(text.endsWith(`${t('stats.trendNow', undefined, lang)} ${title(lang)} ${sleepLine(lang, 100, 29)} ${moodLine(lang, 100, 29)} ${foot(lang)}`)).toBe(true);
+          expect(html).toContain(`aria-label="${t('wellness.statsSleepLabel', { hours: 7, high: 100, low: 29 }, lang)}"`);
+        });
+      }
+    }
+    it('says nothing until 21 days have their hours of sleep', async () => {
+      await logDays(20, both);
+      expect(render(Stats, 'ios', 'en').text).not.toContain(title('en'));
+      await appStore.setDailyNote(addDays(TODAY, -21), both(21));
+      // 10 of 10 after 8 hours; after 6, Walk on 4 of 11 days and Plants not on its one: 4 of 12.
+      expect(render(Stats, 'ios', 'en').text).toContain(sleepLine('en', 100, 33));
+    });
+    it('says nothing while every night is long, or every one short: there is no other group to set it against', async () => {
+      await logDays(30, () => ({ sleepHours: 8 }));
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await logDays(30, () => ({ sleepHours: 5 }));
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await logDays(6, () => ({ sleepHours: 9 })); // six long nights are not a week of them yet
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await appStore.setDailyNote(addDays(TODAY, -7), { sleepHours: 9 });
+      expect(render(Stats, 'android', 'en').text).toContain(title('en'));
+    });
+    it('shows the line that has its days and not the other', async () => {
+      await logDays(30, (n) => ({ sleepHours: n % 2 ? 6 : 8 }));
+      await logDays(12, (n) => ({ mood: n % 2 ? 1 : 5 }));
+      const sleepOnly = render(Stats, 'ios', 'en').text;
+      expect(sleepOnly).toContain(sleepLine('en', 100, 29));
+      expect(sleepOnly).not.toContain('good or very good mood');
+      await clearNotes();
+      await logDays(30, (n) => ({ mood: n % 2 ? 1 : 5 }));
+      await logDays(12, (n) => ({ sleepHours: n % 2 ? 6 : 8 }));
+      const moodOnly = render(Stats, 'ios', 'en').text;
+      expect(moodOnly).toContain(moodLine('en', 100, 29));
+      expect(moodOnly).not.toContain('you sleep');
+      // The middle face is in neither group: with it on every day there is nothing to say about the mood.
+      await clearNotes();
+      await logDays(30, () => ({ mood: 3 }));
+      expect(render(Stats, 'ios', 'en').text).not.toContain(title('en'));
+    });
+    it('leaves archived activities out of its numbers, and reads every other one whichever row is picked', async () => {
+      await logDays(30, both);
+      // Done every day, then archived: counted, it would lift "with less" from 29% to 63%.
+      appStore.upsertActivity({ ...newDraft('old', '2026-08-01'), name: 'Old', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: TODAY });
+      for (let n = 1; n <= 26; n++) appStore.setLog('old', addDays(TODAY, -n), 'done');
+      expect(render(Stats, 'ios', 'en').text).toContain(sleepLine('en', 100, 29));
+      route.params = { y: '2026', m: '8', activity: 'plants', at: '1' }; // Stats opened on Plants alone
+      const picked = render(Stats, 'ios', 'en');
+      expect(picked.html).toContain('aria-selected="true"');
+      expect(picked.text).toContain(sleepLine('en', 100, 29));
+      appStore.deleteActivity('old');
+    });
+    it('waits, as the rest of Stats does, for a week of logs', async () => {
+      await logDays(30, both);
+      for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), null);
+      const { text } = render(Stats, 'android', 'es');
+      expect(text).toContain(t('stats.tooEarly', undefined, 'es'));
+      expect(text).not.toContain(title('es'));
+      for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), 'done');
     });
   });
 
