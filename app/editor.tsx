@@ -346,6 +346,9 @@ export default function EditorScreen() {
               <Swatch key={k} hue={th.hues[k]} name={t(`colors.${k}`)} on={draft.color === k} hitSlop={swatchSlop(i, ACTIVITY_COLOR_KEYS.length)} onPress={() => patch({ color: k })} />
             ))}
           </View>
+          {/* With Settings → Appearance → Colors on one colour, the colour picked here is kept but drawn nowhere else:
+              say so, and where to bring the colours back (TR-98). */}
+          {th.mono && <Help>{t('editor.colorMono', { choice: t('settings.accentActivity'), where: `${t('tabs.settings')} → ${t('settings.appearance')} → ${t('settings.accentMode')}` })}</Help>}
 
           <FieldLabel>{t('editor.record')}</FieldLabel>
           <Seg<RecordType>

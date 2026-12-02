@@ -15,7 +15,7 @@ import type { CellLook, Theme } from './tokens';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { accentRamp, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine, withAppearance } = await import('./tokens');
+const { ACTIVITY_COLOR_KEYS, accentRamp, activityColor, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine, withAppearance } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -527,6 +527,57 @@ describe("the three cell styles of Settings → Appearance (TR-98)", () => {
         for (const state of STATES) expect(cellLook(state, th.hues.sky, styled), `${style} ${state}`).toEqual(cellLook(state, th.hues.sky, th, style));
         expect(cellFocusRing(styled, true)).toEqual(cellFocusRing(th, true, style));
       }
+    }
+  });
+});
+
+describe('one colour for every activity: the canvas\'s "mono" (TR-98)', () => {
+  /** What an activity may hold as its colour: the four of the palette, the three stored before it, and anything else. */
+  const STORED = [...ACTIVITY_COLOR_KEYS, 'coral', 'mint', 'rose', 'neon', ''];
+
+  it('draws each activity in its own colour until someone chooses otherwise, as before', () => {
+    for (const th of [dark, light]) {
+      expect(th.mono).toBe(false);
+      for (const key of ACTIVITY_COLOR_KEYS) expect(activityColor(key, th), key).toBe(th.hues[key]);
+      expect(['coral', 'mint', 'rose', 'neon'].map((key) => activityColor(key, th))).toEqual([th.hues.amber, th.hues.teal, th.hues.accent, th.hues.accent]);
+    }
+  });
+  it("draws every activity in the theme's accent hue, the canvas's #968ae0 on the dark ground, whatever colour it keeps", () => {
+    for (const th of [dark, light]) {
+      const mono = withAppearance(th, { accentMode: 'mono' });
+      for (const key of STORED) expect(activityColor(key, mono), `${th.name} ${key}`).toBe(th.hues.accent);
+    }
+    expect(activityColor('amber', withAppearance(dark, { accentMode: 'mono' }))).toBe('#968ae0');
+  });
+  it('keeps the four hues on the theme, which the editor still offers, and every other colour of it', () => {
+    for (const th of [dark, light]) {
+      const mono = withAppearance(th, { accentMode: 'mono' });
+      expect(mono).toEqual({ ...th, mono: true });
+      expect(mono.hues).toBe(th.hues);
+      expect(th.mono).toBe(false); // the theme it came from, untouched
+    }
+  });
+  it('is one of the four hues, so every contrast rule on a hue holds for it: 4.5:1 on the ground and a card, and the ink on it', () => {
+    for (const th of [dark, light]) {
+      const hue = activityColor('sky', withAppearance(th, { accentMode: 'mono' }));
+      expect(Object.values(th.hues)).toContain(hue);
+      for (const ground of [th.bg, th.surface]) expect(contrast(hue, ground), th.name).toBeGreaterThanOrEqual(4.5); // a row's number, a tag
+      expect(contrast(th.onAccent, hue), th.name).toBeGreaterThanOrEqual(4.5); // a done check, a done day
+      // A Today row logged or pointed out: the text on the hue at 6 % and at 12 % over the ground.
+      for (const tint of [0.06, 0.12]) expect(contrast(th.text, mix(th.bg, hue, tint)), th.name).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(th.onHalf, mix(th.bg, hue, 0.06)), th.name).toBeGreaterThanOrEqual(3); // a minimum day's check
+    }
+  });
+  it('goes with the cell style on the theme, each chosen on its own, and the defaults are the very theme', () => {
+    for (const th of [dark, light]) {
+      expect(withAppearance(th, { cellStyle: 'filled', accentMode: 'activity' })).toBe(th);
+      expect(withAppearance(th, {})).toBe(th);
+      expect(withAppearance(th, { cellStyle: 'dots', accentMode: 'mono' })).toEqual({ ...th, cellStyle: 'dots', mono: true });
+      expect(withAppearance(th, { cellStyle: 'outlined' })).toEqual({ ...th, cellStyle: 'outlined' });
+      // Choosing one back leaves the other as it is.
+      const both = withAppearance(th, { cellStyle: 'dots', accentMode: 'mono' });
+      expect(withAppearance(both, { accentMode: 'activity' })).toEqual({ ...th, cellStyle: 'dots' });
+      expect(withAppearance(both, { cellStyle: 'filled' })).toEqual({ ...th, mono: true });
     }
   });
 });

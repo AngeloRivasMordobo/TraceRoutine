@@ -26,7 +26,7 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
-import { CELL_STYLES, type CellStyle } from '../ui/appearance';
+import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, cellLook, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -206,7 +206,7 @@ let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
-const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; children?: ReactNode }>;
+const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; accentMode?: AccentMode; children?: ReactNode }>;
 
 /**
  * What the screen shows on `os`, in `lang` (and in the theme `mode`, dark by default as in the app). The theme carries
@@ -216,8 +216,8 @@ function render(screen: ComponentType, os: 'ios' | 'android', lang: Lang, mode: 
   resetStubs();
   platform.OS = os;
   appStore.setLang(lang);
-  const { cellStyle } = appStore.getState();
-  const html = renderToStaticMarkup(createElement(Themed, { mode, cellStyle }, createElement(screen)));
+  const { cellStyle, accentMode } = appStore.getState();
+  const html = renderToStaticMarkup(createElement(Themed, { mode, cellStyle, accentMode }, createElement(screen)));
   return { html, text: visibleText(html) };
 }
 
@@ -3155,5 +3155,110 @@ describe("Month in the cell style Settings → Appearance chose (TR-98)", () => 
     const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
     expect(layout).toMatch(/const cellStyle = useAppStore\(\(s\) => s\.cellStyle\);/);
     expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\bcellStyle=\{cellStyle\}/);
+  });
+});
+
+describe('Every activity in one colour, when Settings → Appearance says so (TR-98)', () => {
+  // The canvas's "mono": every activity drawn in Nocturne's accent, whatever colour it keeps. The choice rides on the
+  // theme, and every screen asks activityColor (src/ui/tokens.ts), so Today, Month, Stats and Settings follow it.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    appStore.upsertActivity({ ...newDraft('tea', '2026-08-10'), name: 'Tea', color: 'amber', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-10'), name: 'Swim', color: 'teal', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('old', '2026-08-10'), name: 'Old', color: 'sky', reminder: null, archived: true, archivedOn: '2026-08-20' });
+    for (let day = 10; day <= 27; day++) appStore.setLog('tea', `2026-08-${day}`, 'done');
+    appStore.setLog('swim', '2026-08-27', 'min');
+  });
+  afterEach(() => {
+    appStore.setAccentMode('activity');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  /** Whether the markup draws anything in `hue`: the colour itself, or a tint of it. */
+  const draws = (html: string, hue: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16));
+    return html.includes(`"${hue}"`) || html.includes(`rgba(${r}, ${g}, ${b},`);
+  };
+  const SCREENS = { Today: () => Today, Month: () => Month, Stats: () => Stats, Settings: () => Settings } as const;
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws Today, Month, Stats and Settings in the accent alone, with the words and the controls they had (${os}, ${lang})`, () => {
+        for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+          for (const [name, screen] of Object.entries(SCREENS)) {
+            const own = render(screen(), os, lang, mode);
+            const ownLabels = pressables.map((p) => p.label);
+            // Each in its own colour, as before: Tea's amber on every screen that draws it.
+            if (name !== 'Settings') expect(draws(own.html, th.hues.amber), `${name} ${mode}`).toBe(true);
+            appStore.setAccentMode('mono');
+            const mono = render(screen(), os, lang, mode);
+            for (const hue of [th.hues.amber, th.hues.teal, th.hues.sky]) expect(draws(mono.html, hue), `${name} ${mode} ${hue}`).toBe(false);
+            if (name !== 'Settings') expect(draws(mono.html, th.hues.accent), `${name} ${mode}`).toBe(true);
+            expect(mono.text, `${name} ${mode}`).toBe(own.text);
+            expect(pressables.map((p) => p.label), `${name} ${mode}`).toEqual(ownLabels);
+            appStore.setAccentMode('activity');
+          }
+        }
+      });
+    }
+  }
+  it("fills Today's done check, colours its tag and fills Month's done days in the accent, in both themes", () => {
+    appStore.setAccentMode('mono');
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const today = render(Today, 'ios', 'en', mode).html;
+      expect(today).toContain(`data-color="${th.hues.accent}">${t('states.done', undefined, 'en')}</span>`);
+      expect(today).toContain(`data-bg="${th.hues.accent}"`); // Tea's check, done
+      expect(today).toContain(`data-bg="${mix(th.bg, th.hues.accent, 0.06)}"`); // its row, the hue at 6 %
+      const month = render(Month, 'android', 'en', mode).html;
+      // Tea's 18 done days and the legend's swatch on the dark ground, where the meter is the same accent-500.
+      expect(month.split(`data-bg="${th.hues.accent}"`).length - 1).toBeGreaterThanOrEqual(18);
+      expect(month).toContain(`data-color="${th.hues.accent}">100%</span>`);
+    }
+  });
+  it('draws the dimmed grid of a Month with no activity in the accent too (TR-73)', () => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    const cellsOf = (html: string, hue: string) => html.split(`data-bg="${hue}"`).length - 1;
+    const own = render(Month, 'ios', 'en').html;
+    expect([activityColors.sky, activityColors.amber, activityColors.teal].map((hue) => cellsOf(own, hue))).toEqual([31, 31, 31]);
+    appStore.setAccentMode('mono');
+    const mono = render(Month, 'ios', 'en').html;
+    expect([activityColors.sky, activityColors.amber, activityColors.teal, activityColors.accent].map((hue) => cellsOf(mono, hue))).toEqual([0, 0, 0, 93]);
+  });
+  for (const lang of LANGS) {
+    it(`still offers the four colours in the editor, and says there where to bring them back (${lang})`, () => {
+      const note = t('editor.colorMono', { choice: t('settings.accentActivity', undefined, lang), where: `${t('tabs.settings', undefined, lang)} → ${t('settings.appearance', undefined, lang)} → ${t('settings.accentMode', undefined, lang)}` }, lang);
+      expect(note).not.toMatch(/\{\w+\}/);
+      const own = render(Editor, 'ios', lang);
+      expect(own.text).not.toContain(note);
+      appStore.setAccentMode('mono');
+      for (const os of ['ios', 'android'] as const) {
+        const mono = render(Editor, os, lang);
+        expect(mono.text, os).toContain(note);
+        // The swatches keep their own hues: the colour is the activity's, and comes back with the setting.
+        for (const hue of Object.values(dark.hues)) expect(mono.html, `${os} ${hue}`).toContain(`data-bg="${hue}"`);
+        expect(pressables.filter((p) => p.label.startsWith(t('editor.chooseColor', { name: '' }, lang)))).toHaveLength(4);
+      }
+    });
+  }
+  it("says it in the product's words, in both languages, with the labels Settings shows", () => {
+    expect(t('editor.colorMono', { choice: 'Per activity', where: 'Settings → Appearance → Colors' }, 'en')).toBe('Every activity is drawn in one color now. To see this one, choose “Per activity” in Settings → Appearance → Colors.');
+    expect(t('editor.colorMono', { choice: 'Por actividad', where: 'Ajustes → Apariencia → Colores' }, 'es')).toBe('Ahora todas las actividades se dibujan en un solo color. Para ver este, elige «Por actividad» en Ajustes → Apariencia → Colores.');
+  });
+  it("leaves the onboarding's two circles in the canvas's sky, which is no activity's colour", () => {
+    appStore.setAccentMode('mono');
+    expect(render(Onboarding, 'ios', 'en').html).toContain(`data-bg="${activityColors.sky}"`);
+  });
+  it("hands the store's choice to the theme in the root layout (app/_layout.tsx)", () => {
+    const layout = readFileSync(fileURLToPath(new URL('../../app/_layout.tsx', import.meta.url)), 'utf8');
+    expect(layout).toMatch(/const accentMode = useAppStore\(\(s\) => s\.accentMode\);/);
+    expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\baccentMode=\{accentMode\}/);
   });
 });

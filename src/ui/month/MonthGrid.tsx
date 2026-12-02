@@ -174,7 +174,7 @@ function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct:
   );
 }
 
-/** The rows of the dimmed grid: the canvas's first three activity hues, in the theme's own versions. */
+/** The rows of the dimmed grid: the canvas's first three activity hues, in the theme's own versions, or all in one colour when Settings says so (TR-98). */
 const GHOST_HUES = ['sky', 'amber', 'teal'] as const;
 const NO_LOGS: LogLookup = () => null;
 
@@ -194,7 +194,7 @@ export function EmptyMonthGrid({ y, m }: { y: number; m: number }) {
         <View key={hue} style={styles.cells}>
           {days.map((d, i) => (
             <View key={d.day} style={{ marginRight: gapAfter(i) }}>
-              <Cell state="done" color={th.hues[hue]} size={size} />
+              <Cell state="done" color={activityColor(hue, th)} size={size} />
             </View>
           ))}
         </View>

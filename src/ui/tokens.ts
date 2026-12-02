@@ -9,7 +9,7 @@
 
 import { Platform } from 'react-native';
 import type { CellState } from '../engine';
-import type { CellStyle } from './appearance';
+import type { AccentMode, CellStyle } from './appearance';
 
 export const neutral = {
   100: '#f3f5fe',
@@ -53,8 +53,13 @@ export const ACTIVITY_COLOR_KEYS = Object.keys(activityColors) as ActivityColor[
 /** Colors stored before the palette moved to the design's four; kept so old activities still render. */
 const LEGACY_COLORS: Record<string, ActivityColor> = { coral: 'amber', mint: 'teal', rose: 'accent' };
 
-/** The hue for a stored `Activity.color` in the theme `th`, resolving legacy names. Falls back to the accent. */
+/**
+ * The hue for a stored `Activity.color` in the theme `th`, resolving legacy names. Falls back to the accent. With
+ * Settings → Appearance → Colors set to one colour (`th.mono`, the canvas's "mono", TR-98) every activity is drawn in
+ * the theme's accent hue, whatever colour it keeps: the colour is stored as before and comes back with the setting.
+ */
 export function activityColor(key: string, th: Theme): string {
+  if (th.mono) return th.hues.accent;
   return th.hues[(key in activityColors ? key : LEGACY_COLORS[key] ?? 'accent') as ActivityColor];
 }
 
@@ -145,6 +150,11 @@ export interface Theme {
    * or C, dots. It rides on the theme so that every cell follows the choice wherever it is drawn: `cellLook` reads it.
    */
   cellStyle: CellStyle;
+  /**
+   * Every activity drawn in one colour, the accent hue of `hues`, rather than each in its own (TR-98): the canvas's
+   * "mono". `activityColor` reads it. `hues` stays whole, since the editor still offers the four to pick from.
+   */
+  mono: boolean;
 }
 
 export const dark: Theme = {
@@ -185,6 +195,7 @@ export const dark: Theme = {
   section: '#262a60',
   sectionGlow: '#353b80',
   cellStyle: 'filled',
+  mono: false,
 };
 
 export const light: Theme = {
@@ -231,14 +242,16 @@ export const light: Theme = {
   section: accentRamp[100],
   sectionGlow: accentRamp[200],
   cellStyle: 'filled',
+  mono: false,
 };
 
 /**
  * A theme drawn with the appearance choices of Settings (TR-98, src/ui/appearance.ts). With the defaults it is the
  * theme itself, the very same object, so nothing is drawn differently until someone chooses.
  */
-export function withAppearance(th: Theme, { cellStyle }: { cellStyle: CellStyle }): Theme {
-  return cellStyle === th.cellStyle ? th : { ...th, cellStyle };
+export function withAppearance(th: Theme, { cellStyle = th.cellStyle, accentMode }: { cellStyle?: CellStyle; accentMode?: AccentMode }): Theme {
+  const mono = accentMode === undefined ? th.mono : accentMode === 'mono';
+  return cellStyle === th.cellStyle && mono === th.mono ? th : { ...th, cellStyle, mono };
 }
 
 /** 0.7× density: base unit 2.8 px (2.8, 5.6, 8.4, 11.2, 16.8, 22.4). */
