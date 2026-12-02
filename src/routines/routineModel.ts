@@ -101,8 +101,48 @@ export function withStepMinutes(routine: Routine, activityId: string, minutes: n
   return { ...routine, stepMinutes: kept === null ? rest : { ...rest, [activityId]: kept } };
 }
 
+/** A routine with `activityId` as its last step, or as it is when that activity is a step already. */
+export function withStep(routine: Routine, activityId: string): Routine {
+  return routine.activityIds.includes(activityId) ? routine : { ...routine, activityIds: [...routine.activityIds, activityId] };
+}
+
+/** A routine with that step, and its timer, taken out. */
+export function withoutStep(routine: Routine, activityId: string): Routine {
+  if (!routine.activityIds.includes(activityId)) return routine;
+  return { ...withStepMinutes(routine, activityId, null), activityIds: routine.activityIds.filter((id) => id !== activityId) };
+}
+
+/** A routine with the step at `from` moved to `to` (`moveItem`); each step keeps its timer. */
+export function withStepMoved(routine: Routine, from: number, to: number): Routine {
+  const activityIds = moveItem(routine.activityIds, from, to);
+  return activityIds === routine.activityIds ? routine : { ...routine, activityIds: [...activityIds] };
+}
+
 /** The minutes of a step's timer, or null when it has none. */
 export const minutesOfStep = (routine: Routine, activityId: string): number | null => stepMinutesOf(routine.stepMinutes?.[activityId]);
+
+/** What keeps a draft from being saved: no name, no step. */
+export type RoutineError = 'name' | 'steps';
+/** Each error's text, as an i18n key. */
+export const ROUTINE_ERROR_TEXT: Record<RoutineError, string> = { name: 'routines.errName', steps: 'routines.errSteps' };
+
+/** The errors of a draft, in the order of its form. */
+export function routineErrors(draft: Routine): RoutineError[] {
+  const errors: RoutineError[] = [];
+  if (!draft.name.trim()) errors.push('name');
+  if (!draft.activityIds.length) errors.push('steps');
+  return errors;
+}
+
+/**
+ * A routine as its list names it: how many steps it runs and the minutes of their timers, an archived activity left
+ * out while it is archived, as a run passes it over.
+ */
+export function routineTotals(routine: Routine, activities: readonly Activity[]): { steps: number; minutes: number } {
+  const running = new Set(activities.filter((a) => !a.archived).map((a) => a.id));
+  const ids = routine.activityIds.filter((id) => running.has(id));
+  return { steps: ids.length, minutes: ids.reduce((sum, id) => sum + (minutesOfStep(routine, id) ?? 0), 0) };
+}
 
 /** One step of a routine as its run offers it today. */
 export interface RunStep {

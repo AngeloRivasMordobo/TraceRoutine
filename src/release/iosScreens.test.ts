@@ -13,6 +13,7 @@ import { toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
+import { withoutStep, withStep, withStepMinutes, withStepMoved, type Routine } from '../routines/routineModel';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -24,6 +25,8 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
+import { ReorderRows } from '../ui/ReorderRows';
+import { RoutineForm } from '../ui/routines/RoutineForm';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -3004,5 +3007,386 @@ describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () 
     expect(text).toContain('Read 0 times –');
     expect(text).not.toContain('avg');
     expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
+  });
+});
+
+describe('Routines (TR-94)', () => {
+  // A Wednesday. Water is a check, Stretch is logged in minutes, Read in pages; Gym is due Monday, Wednesday and Friday,
+  // Piano on Tuesdays and Thursdays, so not today. Morning runs Water, Stretch (5 min) and Read (20 min).
+  const DAY = '2026-12-02';
+  let Routines: ComponentType;
+  let RoutineScreen: ComponentType;
+  const add = (id: string, name: string, extra: Partial<Activity> = {}) =>
+    appStore.upsertActivity({ ...newDraft(id, '2026-11-01'), name, reminder: null, freq: { type: 'daily' }, ...extra });
+  const morning: Routine = { id: 'morning', name: 'Morning', activityIds: ['water', 'stretch', 'read'], stepMinutes: { stretch: 5, read: 20 } };
+  const routines = () => appStore.getState().routines;
+  /** Nothing logged, no routine, the five activities as they start. */
+  const reset = () => {
+    for (const r of routines()) appStore.deleteRoutine(r.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    add('water', 'Water');
+    add('stretch', 'Stretch', { record: 'minutes' });
+    add('read', 'Read', { record: 'amount', unit: 'pages' });
+    add('gym', 'Gym', { freq: { type: 'weekdays', days: [1, 3, 5] } });
+    add('piano', 'Piano', { freq: { type: 'weekdays', days: [2, 4] } });
+  };
+  /** The style of the last control drawn labelled `label`. */
+  const styleOf = (label: string) => [...pressables].reverse().find((p) => p.label === label)?.style;
+  const labels = () => pressables.map((p) => p.label);
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${DAY}T07:00:00`));
+    appStore.refreshToday();
+    Routines = (await import('../../app/routines')).default;
+    RoutineScreen = (await import('../../app/routine')).default;
+  });
+  afterAll(() => {
+    for (const r of routines()) appStore.deleteRoutine(r.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(reset);
+  afterEach(() => {
+    hideToast();
+    pointer.pressed = false;
+    pointer.hovered = false;
+    focus.all = false;
+  });
+
+  describe('in Settings', () => {
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`has a row that opens the list (${os}, ${lang})`, () => {
+          const { text } = render(Settings, os, lang);
+          const row = t('routines.title', undefined, lang);
+          // With the other rows that open something, before the exports.
+          expect(text.indexOf(row)).toBeGreaterThan(text.indexOf(t('settings.morningSummary', undefined, lang)));
+          expect(text.indexOf(row)).toBeLessThan(text.indexOf(t('settings.exportCsv', undefined, lang)));
+          press(row);
+          expect(route.pushed).toEqual(['/routines']);
+          if (os === 'ios') expect(text).not.toMatch(PURCHASE_WORDS);
+        });
+      }
+    }
+  });
+
+  describe('the list', () => {
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`says what a routine is, lists each one with its steps and minutes, and offers a new one (${os}, ${lang})`, () => {
+          appStore.upsertRoutine(morning);
+          appStore.upsertRoutine({ id: 'lift', name: 'Lift', activityIds: ['gym'] });
+          const { text } = render(Routines, os, lang);
+          expect(text).toContain(t('routines.title', undefined, lang));
+          expect(text).toContain(t('routines.intro', undefined, lang));
+          expect(text).toContain(`Morning ${tCount('routines.steps', 3, {}, lang)} · 25 min`);
+          expect(text).toContain(`Lift ${t('routines.stepsOne', undefined, lang)}`);
+          expect(text).toContain(t('routines.orderHelp', undefined, lang));
+          expect(text).not.toMatch(PURCHASE_WORDS);
+          // A screen reader hears the row and what a tap does, and can move it.
+          const row = pressables.find((p) => p.label === `Morning, ${tCount('routines.steps', 3, {}, lang)}, 25 min`);
+          expect(row?.hint).toBe(t('routines.editHint', undefined, lang));
+          expect(row?.actions.map((a) => a.label)).toEqual([t('editor.moveStepLater', undefined, lang)]);
+          press(row!.label);
+          expect(route.pushed).toEqual([{ pathname: '/routine', params: { id: 'morning' } }]);
+          press(t('routines.new', undefined, lang));
+          expect(route.pushed.at(-1)).toBe('/routine');
+        });
+      }
+    }
+    it('moves a routine earlier or later for a screen reader, and a hold lifts it without opening it', () => {
+      appStore.upsertRoutine(morning);
+      appStore.upsertRoutine({ id: 'lift', name: 'Lift', activityIds: ['gym'] });
+      render(Routines, 'ios', 'en');
+      accessibilityAction('Lift, 1 step', 'moveEarlier');
+      expect(routines().map((r) => r.name)).toEqual(['Lift', 'Morning']);
+      render(Routines, 'android', 'en');
+      accessibilityAction('Lift, 1 step', 'moveLater');
+      expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
+      longPress('Lift, 1 step');
+      expect(route.pushed).toEqual([]);
+      expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
+    });
+    it('says how to change the order only when there is more than one, and counts no archived activity among the steps', () => {
+      appStore.upsertRoutine(morning);
+      appStore.setArchived('read', true);
+      const { text } = render(Routines, 'ios', 'en');
+      expect(text).toContain('Morning 2 steps · 5 min');
+      expect(text).not.toContain(t('routines.orderHelp', undefined, 'en'));
+    });
+    it('with no activity to make one of, says to create an activity first, and offers no new routine', () => {
+      for (const a of appStore.getState().activities) appStore.setArchived(a.id, true);
+      for (const lang of LANGS) {
+        const { text } = render(Routines, 'android', lang);
+        expect(text).toContain(t('routines.needActivity', undefined, lang));
+        expect(labels()).not.toContain(t('routines.new', undefined, lang));
+      }
+    });
+    it('goes back to Settings: the screen under it, or Settings in its place after a link', () => {
+      render(Routines, 'ios', 'en');
+      press(t('routines.back', undefined, 'en'));
+      expect(route.backs).toBe(1);
+      route.canGoBack = false;
+      render(Routines, 'android', 'es');
+      press(t('routines.back', undefined, 'es'));
+      expect(route.replaced).toEqual(['/(tabs)/settings']);
+    });
+    it("draws the app's toast, which a save or a delete shows as the form over it closes", () => {
+      showToast('Routine created');
+      expect(render(Routines, 'ios', 'en').text).toContain('Routine created');
+    });
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`shows a row pressed, hovered and focused as a row the canvas gives no state (${mode})`, () => {
+        appStore.upsertRoutine(morning);
+        const row = () => {
+          render(Routines, 'ios', 'en', mode);
+          return styleOf('Morning, 3 steps, 25 min');
+        };
+        expect(row()).toMatchObject({ backgroundColor: undefined, borderBottomColor: th.surface2, minHeight: 44 });
+        pointer.pressed = true;
+        expect(row()?.backgroundColor).toBe(rgba(th.text, 0.14));
+        pointer.pressed = false;
+        pointer.hovered = true;
+        expect(row()?.backgroundColor).toBe(rgba(th.text, 0.07));
+        focus.all = true;
+        expect(row()).toMatchObject({ outlineWidth: 2, outlineColor: th.accent, outlineOffset: -2 });
+      });
+    }
+  });
+
+  describe('a routine being made', () => {
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`opens empty, with the activities it can take, archived ones left out (${os}, ${lang})`, () => {
+          appStore.setArchived('gym', true);
+          const { text, html } = render(RoutineScreen, os, lang);
+          expect(text).toContain(t('routines.new', undefined, lang));
+          expect(text).toContain(t('routines.stepsEmpty', undefined, lang));
+          expect(html).toContain(`data-placeholder="${t('routines.namePlaceholder', undefined, lang)}"`);
+          expect(html).toContain('data-max-length="30"');
+          const adds = labels().filter((l) => l.startsWith(t('routines.addStep', { name: '' }, lang)));
+          expect(adds).toEqual(['Water', 'Stretch', 'Read', 'Piano'].map((name) => t('routines.addStep', { name }, lang)));
+          expect(labels()).toContain(t('routines.create', undefined, lang));
+          expect(labels()).not.toContain(t('routines.delete', undefined, lang));
+          expect(text).not.toMatch(PURCHASE_WORDS);
+        });
+        it(`stops Create at what is missing, tells a screen reader, and saves nothing (${os}, ${lang})`, () => {
+          render(RoutineScreen, os, lang);
+          press(t('routines.create', undefined, lang));
+          expect(announced).toEqual([os === 'ios' ? { message: t('routines.errName', undefined, lang), queue: true } : { message: t('routines.errName', undefined, lang) }]);
+          expect(routines()).toEqual([]);
+          expect(currentToast()).toBeNull();
+          expect(haptics.played).toEqual([]);
+          expect(route.backs).toBe(0);
+        });
+      }
+    }
+    it('goes back with nothing changed, asking nothing', () => {
+      render(RoutineScreen, 'ios', 'en');
+      press(t('editor.cancel', undefined, 'en'));
+      expect(alerts).toEqual([]);
+      expect(route.backs).toBe(1);
+    });
+    it('ends where the keyboard starts on Android, as the activity editor does; on iOS the form insets itself', () => {
+      expect(render(RoutineScreen, 'android', 'en').html).toContain('data-behavior="height"');
+      expect(render(RoutineScreen, 'ios', 'en').html).not.toContain('data-behavior');
+    });
+  });
+
+  describe('a routine being changed', () => {
+    beforeEach(() => {
+      appStore.upsertRoutine(morning);
+      route.params = { id: 'morning' };
+    });
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`opens with its name, its steps in order with their timers, and what it can still take (${os}, ${lang})`, () => {
+          appStore.setArchived('read', true);
+          const { text, html } = render(RoutineScreen, os, lang);
+          expect(text).toContain(t('routines.edit', undefined, lang));
+          expect(html).toContain('data-value="Morning"');
+          const timer = [t('routines.noTimer', undefined, lang), '5 min', t('stats.archived', undefined, lang)];
+          expect(labels().filter((l) => l.startsWith(t('routines.stepLabel', { n: '', name: '', timer: '' }, lang).split(' ')[0]))).toEqual(
+            ['Water', 'Stretch', 'Read'].map((name, i) => t('routines.stepLabel', { n: i + 1, name, timer: timer[i] }, lang)),
+          );
+          expect(text).toContain(`1 Water ${timer[0]}`);
+          expect(text).toContain(`2 Stretch 5 min`);
+          expect(text).toContain(`3 Read ${timer[2]}`); // archived: still a step, and its row says so
+          expect(text).toContain(t('routines.stepsHelp', undefined, lang));
+          expect(labels()).toContain(t('routines.addStep', { name: 'Gym' }, lang));
+          expect(labels()).not.toContain(t('routines.addStep', { name: 'Water' }, lang));
+        });
+        it(`saves, says so in the verb of its button with the feel of a save, and goes back to the list (${os}, ${lang})`, () => {
+          render(RoutineScreen, os, lang);
+          press(t('editor.save', undefined, lang));
+          expect(routines()).toEqual([morning]);
+          expect(currentToast()).toBe(t('editor.saved', undefined, lang));
+          expect(haptics.played).toEqual([FEEL.saved[os]]);
+          expect(route.backs).toBe(1);
+          expect(alerts).toEqual([]);
+        });
+        it(`deletes after asking, keeps its activities, and says so (${os}, ${lang})`, () => {
+          render(RoutineScreen, os, lang);
+          press(t('routines.delete', undefined, lang));
+          expect(alerts.at(-1)).toMatchObject({ title: t('routines.deleteConfirm', { name: 'Morning' }, lang), buttons: [t('editor.cancel', undefined, lang), t('routines.delete', undefined, lang)] });
+          expect(routines()).toEqual([morning]); // not before the answer
+          tapAlert(t('routines.delete', undefined, lang));
+          expect(routines()).toEqual([]);
+          expect(appStore.getState().activities).toHaveLength(5);
+          expect(currentToast()).toBe(t('routines.deleted', undefined, lang));
+          expect(route.backs).toBe(1);
+        });
+      }
+    }
+    it('with nothing under it (a link), leaves for the list', () => {
+      route.canGoBack = false;
+      render(RoutineScreen, 'android', 'en');
+      press(t('editor.save', undefined, 'en'));
+      expect(route.replaced).toEqual(['/routines']);
+    });
+    it('drops a step whose activity was deleted since, and with its last step the routine itself', () => {
+      appStore.deleteActivity('stretch');
+      const { text } = render(RoutineScreen, 'ios', 'en');
+      expect(text).toContain('1 Water No timer');
+      expect(text).toContain('2 Read 20 min');
+      appStore.deleteActivity('water');
+      appStore.deleteActivity('read');
+      expect(routines()).toEqual([]);
+      expect(render(RoutineScreen, 'ios', 'en').text).toContain(t('routines.new', undefined, 'en'));
+    });
+  });
+
+  describe("a routine's form", () => {
+    const calls = { changed: [] as Routine[], opened: [] as (string | null)[], dragging: [] as boolean[], saved: 0, deleted: 0 };
+    const form = { draft: morning, existing: true, shown: [] as ('name' | 'steps')[], openStep: null as string | null };
+    function FormHarness() {
+      return createElement(RoutineForm, {
+        ...form,
+        activities: appStore.getState().activities,
+        scrollEnabled: true,
+        onChange: (next) => calls.changed.push(next),
+        onOpenStep: (id) => calls.opened.push(id),
+        onDragChange: (on) => calls.dragging.push(on),
+        onSave: () => { calls.saved += 1; },
+        onDelete: () => { calls.deleted += 1; },
+      });
+    }
+    afterEach(() => {
+      Object.assign(calls, { changed: [], opened: [], dragging: [], saved: 0, deleted: 0 });
+      Object.assign(form, { draft: morning, existing: true, shown: [], openStep: null });
+    });
+    const step = (n: number, name: string, timer: string, lang: Lang) => t('routines.stepLabel', { n, name, timer }, lang);
+
+    for (const lang of LANGS) {
+      it(`takes an activity as its last step with a tap (${lang})`, () => {
+        render(FormHarness, 'ios', lang);
+        press(t('routines.addStep', { name: 'Gym' }, lang));
+        expect(calls.changed).toEqual([withStep(morning, 'gym')]);
+        expect(calls.changed[0].activityIds).toEqual(['water', 'stretch', 'read', 'gym']);
+      });
+      it(`opens a step with a tap, lifts it with a hold, and moves it earlier or later for a screen reader (${lang})`, () => {
+        render(FormHarness, 'android', lang);
+        const none = t('routines.noTimer', undefined, lang);
+        const earlier = t('editor.moveStepEarlier', undefined, lang);
+        const later = t('editor.moveStepLater', undefined, lang);
+        const actions = (label: string) => pressables.find((p) => p.label === label)?.actions.map((a) => a.label);
+        expect(actions(step(1, 'Water', none, lang))).toEqual([later]);
+        expect(actions(step(2, 'Stretch', '5 min', lang))).toEqual([earlier, later]);
+        expect(actions(step(3, 'Read', '20 min', lang))).toEqual([earlier]);
+        expect(pressables.find((p) => p.label === step(2, 'Stretch', '5 min', lang))?.hint).toBe(t('routines.stepHint', undefined, lang));
+        press(step(2, 'Stretch', '5 min', lang));
+        expect(calls.opened).toEqual(['stretch']);
+        longPress(step(3, 'Read', '20 min', lang));
+        expect(calls.dragging).toEqual([true]);
+        expect(calls.changed).toEqual([]); // a hold changes nothing by itself
+        accessibilityAction(step(3, 'Read', '20 min', lang), 'moveEarlier');
+        accessibilityAction(step(1, 'Water', none, lang), 'moveLater');
+        expect(calls.changed).toEqual([withStepMoved(morning, 2, 1), withStepMoved(morning, 0, 1)]);
+        expect(calls.changed[0].activityIds).toEqual(['water', 'read', 'stretch']);
+      });
+      it(`says each error under its field once Save was tapped, and none before (${lang})`, () => {
+        form.draft = { id: 'new', name: '', activityIds: [] };
+        form.existing = false;
+        const before = render(FormHarness, 'ios', lang).text;
+        expect(before).not.toContain(t('routines.errName', undefined, lang));
+        expect(before).not.toContain(t('routines.errSteps', undefined, lang));
+        form.shown = ['name', 'steps'];
+        const { text, html } = render(FormHarness, 'ios', lang);
+        expect(text).toContain(t('routines.errName', undefined, lang));
+        expect(text).toContain(t('routines.errSteps', undefined, lang));
+        expect(html).toContain(`<span data-color="${dark.danger}">${t('routines.errName', undefined, lang)}</span>`);
+        press(t('routines.create', undefined, lang));
+        expect(calls.saved).toBe(1);
+      });
+      it(`sets a step's timer in its sheet: none, one of the usual ones, or any other minute by minute (${lang})`, () => {
+        form.openStep = 'stretch';
+        const { html, text } = render(FormHarness, 'ios', lang);
+        const none = t('routines.noTimer', undefined, lang);
+        expect(text).toContain(t('routines.timerHelp', undefined, lang));
+        const selected = (label: string) => html.match(/<button [^>]*>/g)?.find((tag) => tag.includes(`aria-label="${label}"`))?.match(/aria-selected="(\w+)"/)?.[1];
+        expect([selected(none), selected('5 min'), selected('10 min')]).toEqual(['false', 'true', 'false']);
+        press('10 min');
+        press(none);
+        press(`${t('routines.timer', undefined, lang)} +`);
+        expect(calls.changed).toEqual([withStepMinutes(morning, 'stretch', 10), withStepMinutes(morning, 'stretch', null), withStepMinutes(morning, 'stretch', 6)]);
+        expect(calls.changed.map((r) => r.stepMinutes)).toEqual([{ stretch: 10, read: 20 }, { read: 20 }, { stretch: 6, read: 20 }]);
+        press(t('app.close', undefined, lang));
+        expect(calls.opened).toEqual([null]);
+      });
+      it(`takes a step out of the routine from its sheet (${lang})`, () => {
+        form.openStep = 'stretch';
+        render(FormHarness, 'android', lang);
+        press(t('routines.removeStep', undefined, lang));
+        expect(calls.changed).toEqual([withoutStep(morning, 'stretch')]);
+        expect(calls.changed[0]).toEqual({ ...morning, activityIds: ['water', 'read'], stepMinutes: { read: 20 } });
+        expect(calls.opened).toEqual([null]);
+      });
+    }
+    it('shows no minute stepper for a step with no timer, and no sheet while none is open', () => {
+      expect(render(FormHarness, 'ios', 'en').html).not.toContain('<dialog');
+      form.openStep = 'water';
+      const { html } = render(FormHarness, 'ios', 'en');
+      expect(html).toContain('<dialog');
+      expect(labels()).not.toContain('Timer +');
+      expect(html.match(/<button [^>]*>/g)?.find((tag) => tag.includes('aria-label="No timer"'))).toContain('aria-selected="true"');
+    });
+    it('says so when every activity is a step already, and offers Delete only for a routine that exists', () => {
+      form.draft = { ...morning, activityIds: ['water', 'stretch', 'read', 'gym', 'piano'] };
+      expect(render(FormHarness, 'ios', 'en').text).toContain(t('routines.allAdded', undefined, 'en'));
+      press(t('routines.delete', undefined, 'en'));
+      expect(calls.deleted).toBe(1);
+      form.existing = false;
+      render(FormHarness, 'ios', 'en');
+      expect(labels()).not.toContain(t('routines.delete', undefined, 'en'));
+    });
+  });
+
+  describe('rows put in order', () => {
+    const calls = { pressed: [] as number[], moved: [] as [number, number][], dragging: [] as boolean[] };
+    function RowsHarness() {
+      return createElement(ReorderRows, {
+        rows: ['One', 'Two', 'Three'].map((label) => ({ key: label, label, content: label })),
+        onPress: (i) => calls.pressed.push(i),
+        onMove: (from, to) => calls.moved.push([from, to]),
+        onDragChange: (on) => calls.dragging.push(on),
+      });
+    }
+    afterEach(() => Object.assign(calls, { pressed: [], moved: [], dragging: [] }));
+
+    it('open with a tap, lift with a hold that opens nothing, and move one place for a screen reader', () => {
+      render(RowsHarness, 'ios', 'en');
+      press('Two');
+      expect(calls.pressed).toEqual([1]);
+      longPress('Three');
+      expect(calls).toEqual({ pressed: [1], moved: [], dragging: [true] });
+      accessibilityAction('Three', 'moveEarlier');
+      accessibilityAction('One', 'moveLater');
+      expect(calls.moved).toEqual([[2, 1], [0, 1]]);
+      expect(() => accessibilityAction('One', 'moveEarlier')).toThrow(); // the first has nowhere earlier to go
+      expect(() => accessibilityAction('Three', 'moveLater')).toThrow();
+    });
   });
 });

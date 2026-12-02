@@ -36,6 +36,7 @@ import { GuitarIcon } from 'phosphor-react-native/src/icons/Guitar';
 import { HandTapIcon } from 'phosphor-react-native/src/icons/HandTap';
 import { HeartIcon } from 'phosphor-react-native/src/icons/Heart';
 import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
+import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
 import { PawPrintIcon } from 'phosphor-react-native/src/icons/PawPrint';
@@ -111,6 +112,8 @@ export const UI = {
   close: XIcon,
   chat: ChatCircleIcon,
   privacy: ShieldCheckIcon,
+  // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings.
+  routine: ListNumbersIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

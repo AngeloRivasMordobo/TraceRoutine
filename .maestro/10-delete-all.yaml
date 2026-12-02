@@ -10,6 +10,10 @@ name: Delete all data
       READY: 26 de agosto
 - tapOn:
     id: tab-settings
+# The last of Settings' rows: one more row above it (Routines, TR-94) can put it under the fold of a short screen.
+- scrollUntilVisible:
+    element:
+      id: settings-delete-all
 - tapOn:
     id: settings-delete-all
 - assertVisible: '¿Borrar todos los datos\?'
@@ -41,6 +45,9 @@ name: Delete all data
       READY: August 26
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-delete-all
 - tapOn:
     id: settings-delete-all
 - assertVisible: 'Delete all data\?'

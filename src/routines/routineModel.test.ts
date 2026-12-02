@@ -6,9 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity, LogLookup, LogState } from '../engine';
 import {
-  clock, currentStep, goBack, goOn, isRunning, leftMs, minutesOfStep, moveItem, NO_TIMER, pauseTimer, ranMs, runOver, runSteps, startRun, startTimer,
-  STEP_MINUTES_MAX, stepMinutesOf, tidyRoutine, tidyRoutines, timedValue, todayEntries, toggleTimer, withoutActivity, withStepMinutes, type Routine,
+  clock, currentStep, goBack, goOn, isRunning, leftMs, minutesOfStep, moveItem, NO_TIMER, pauseTimer, ranMs, ROUTINE_ERROR_TEXT, routineErrors, routineTotals, runOver, runSteps,
+  startRun, startTimer, STEP_MINUTES_MAX, stepMinutesOf, tidyRoutine, tidyRoutines, timedValue, todayEntries, toggleTimer, withoutActivity, withoutStep, withStep, withStepMinutes,
+  withStepMoved, type Routine,
 } from './routineModel';
+import { LANGS, t } from '../i18n';
 
 /** A Wednesday. */
 const TODAY = '2026-12-02';
@@ -84,6 +86,39 @@ describe('the order of steps and of routines', () => {
     expect(withStepMinutes(timed, 'read', null).stepMinutes).toEqual({ stretch: 5, water: 3 });
     expect(withStepMinutes(timed, 'read', 0).stepMinutes).toEqual({ stretch: 5, water: 3 });
     expect(morning.stepMinutes).toEqual({ stretch: 5, read: 20 }); // never changed in place
+  });
+});
+
+describe('a routine being made', () => {
+  it('needs a name and at least one step, and says which is missing first in the order of its form', () => {
+    expect(routineErrors(morning)).toEqual([]);
+    expect(routineErrors({ ...morning, name: '  ' })).toEqual(['name']);
+    expect(routineErrors({ ...morning, activityIds: [] })).toEqual(['steps']);
+    expect(routineErrors({ id: 'new', name: '', activityIds: [] })).toEqual(['name', 'steps']);
+  });
+  it('takes an activity as its last step, once', () => {
+    const more = withStep(morning, 'gym');
+    expect(more.activityIds).toEqual(['water', 'stretch', 'read', 'gym']);
+    expect(withStep(more, 'gym')).toBe(more);
+    expect(morning.activityIds).toEqual(['water', 'stretch', 'read']); // never changed in place
+  });
+  it('lets a step go with its timer, and keeps the others', () => {
+    expect(withoutStep(morning, 'stretch')).toEqual({ ...morning, activityIds: ['water', 'read'], stepMinutes: { read: 20 } });
+    expect(withoutStep(morning, 'gym')).toBe(morning);
+  });
+  it('moves a step, each one keeping its timer', () => {
+    expect(withStepMoved(morning, 2, 0)).toEqual({ ...morning, activityIds: ['read', 'water', 'stretch'] });
+    expect(withStepMoved(morning, 1, 1)).toBe(morning);
+  });
+  it('words each error in both languages', () => {
+    for (const lang of LANGS) for (const key of Object.values(ROUTINE_ERROR_TEXT)) expect(t(key, undefined, lang), `${key} (${lang})`).not.toBe(key);
+    expect(t(ROUTINE_ERROR_TEXT.name, undefined, 'en')).toBe('Give the routine a name.');
+    expect(t(ROUTINE_ERROR_TEXT.steps, undefined, 'es')).toBe('Agrega al menos una actividad.');
+  });
+  it('is named in its list by the steps it runs and the minutes of their timers, an archived activity left out', () => {
+    expect(routineTotals(morning, all)).toEqual({ steps: 3, minutes: 25 });
+    expect(routineTotals(morning, all.map((a) => (a.id === 'read' ? { ...a, archived: true } : a)))).toEqual({ steps: 2, minutes: 5 });
+    expect(routineTotals({ id: 'x', name: 'X', activityIds: ['water'] }, all)).toEqual({ steps: 1, minutes: 0 });
   });
 });
 
