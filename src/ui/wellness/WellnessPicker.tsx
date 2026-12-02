@@ -31,25 +31,30 @@ export function WellnessPicker({ date, ground }: { date: DateKey; ground: string
     haptic.tick();
   };
   return (
-    <View>
+    <View style={styles.picker}>
       {/* The line over each row names what it is and, once logged, what was: "Mood · good", "Hours of sleep · 7.5". */}
-      <Help>{mood === null ? t('wellness.mood') : `${t('wellness.mood')} · ${t(`wellness.moods.${mood}`)}`}</Help>
-      <View style={styles.row}>
-        {MOODS.map((m) => <MoodFace key={m} mood={m} on={mood === m} ground={ground} onPress={() => log({ mood: tapped(mood, m) })} />)}
+      <View>
+        <Help>{mood === null ? t('wellness.mood') : `${t('wellness.mood')} · ${t(`wellness.moods.${mood}`)}`}</Help>
+        <View style={styles.row}>
+          {MOODS.map((m) => <MoodFace key={m} mood={m} on={mood === m} ground={ground} onPress={() => log({ mood: tapped(mood, m) })} />)}
+        </View>
       </View>
-      <Help>{sleep === null ? t('wellness.sleep') : `${t('wellness.sleep')} · ${formatNumber(sleep)}`}</Help>
-      <View style={styles.row}>
-        {SLEEP_OPTIONS.map((h) => (
-          <Chip
-            key={h}
-            testID={sleepId(h)}
-            label={formatNumber(h)}
-            on={sleep === h}
-            accessibilityLabel={t('wellness.sleepOption', { hours: formatNumber(h) })}
-            accessibilityHint={sleep === h ? t('wellness.clearHint') : undefined}
-            onPress={() => log({ sleepHours: tapped(sleep, h) })}
-          />
-        ))}
+      <View>
+        <Help>{sleep === null ? t('wellness.sleep') : `${t('wellness.sleep')} · ${formatNumber(sleep)}`}</Help>
+        <View style={styles.row}>
+          {SLEEP_OPTIONS.map((h) => (
+            <Chip
+              key={h}
+              testID={sleepId(h)}
+              label={formatNumber(h)}
+              on={sleep === h}
+              accessibilityLabel={t('wellness.sleepOption', { hours: formatNumber(h) })}
+              accessibilityHint={sleep === h ? t('wellness.clearHint') : undefined}
+              onPress={() => log({ sleepHours: tapped(sleep, h) })}
+              style={styles.hour}
+            />
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -80,7 +85,12 @@ function MoodFace({ mood, on, ground, onPress }: { mood: Mood; on: boolean; grou
 }
 
 const styles = StyleSheet.create({
+  // The mood and the hours, set apart as a sheet sets its blocks apart.
+  picker: { gap: space[3] },
   // Faces and chips 5.6 apart, as the editor's tiles and the log sheet's chips; the chips wrap onto a second line.
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[3] },
   face: { width: TOUCH, height: TOUCH, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  // "4" alone would be a chip 32 points wide: each hour is at least the touch target across, its number centred, so
+  // the thirteen stand in even columns, seven to a line on most phones (TR-75).
+  hour: { minWidth: TOUCH, alignItems: 'center' },
 });

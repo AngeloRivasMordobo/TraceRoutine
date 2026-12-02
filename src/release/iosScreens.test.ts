@@ -3270,10 +3270,13 @@ describe('Mood and sleep (TR-95)', () => {
       appStore.upsertActivity(walk);
       appStore.upsertActivity(plants);
     });
-    it('takes taps over 44 points on each face, and on each hour halfway to the next line of hours', () => {
+    it('takes taps over 44 points on each face, and on each hour 44 across and halfway to the next line of hours', () => {
       render(Today, 'android', 'en');
       for (const m of MOODS) expect(find(moodLabel(m, 'en'))?.style, String(m)).toMatchObject({ width: 44, height: 44 });
-      for (const h of SLEEP_OPTIONS) expect(find(sleepLabel(h, 'en'))?.hitSlop, String(h)).toEqual({ top: 2.8, bottom: 2.8 });
+      for (const h of SLEEP_OPTIONS) {
+        expect(find(sleepLabel(h, 'en'))?.hitSlop, String(h)).toEqual({ top: 2.8, bottom: 2.8 });
+        expect(find(sleepLabel(h, 'en'))?.style, String(h)).toMatchObject({ minWidth: 44, minHeight: 36 }); // "4" is not a narrower target than "9.5"
+      }
     });
     for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
       it(`draws the chosen face as the editor draws a chosen icon, and a pressed one tinted, in the ${mode} theme`, async () => {
