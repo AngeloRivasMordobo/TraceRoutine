@@ -285,6 +285,30 @@
     "lowestMonth": "Mes más bajo",
     "monthValue": "{month} · {pct}%"
   },
+  "wellness": {
+    "title": "Ánimo y sueño",
+    "settingHelp": "Una fila en Hoy para registrar cada uno con un toque. Nunca cambia tu constancia.",
+    "mood": "Ánimo",
+    "sleep": "Horas de sueño",
+    "moods": {
+      "1": "muy bajo",
+      "2": "bajo",
+      "3": "normal",
+      "4": "bueno",
+      "5": "muy bueno"
+    },
+    "moodOption": "Ánimo: {mood}",
+    "sleepOption": "Sueño: {hours} horas",
+    "clearHint": "Toca otra vez para quitarlo",
+    "dayTitle": "Ánimo y sueño · {date}",
+    "dayLabel": "Ánimo y sueño, {date}: {value}",
+    "dayEmpty": "sin registro",
+    "tipFuture": "El {date} aún no ha llegado",
+    "statsSleep": "Los días que duermes {hours} h o más cumples el {high}%; con menos, el {low}%.",
+    "statsSleepLabel": "Los días que duermes {hours} horas o más cumples el {high}%; con menos, el {low}%.",
+    "statsMood": "Los días que registras un ánimo bueno o muy bueno cumples el {high}%; con uno bajo o muy bajo, el {low}%.",
+    "statsFoot": "De los últimos {days} días, sobre lo que tocaba en cada uno. Dice lo que pasó, no por qué."
+  },
   "settings": {
     "title": "Ajustes",
     "language": "Idioma",

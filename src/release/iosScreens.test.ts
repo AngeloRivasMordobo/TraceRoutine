@@ -11,9 +11,9 @@ import { createElement, Fragment, type ComponentType, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
-import { toBackup } from '../data/backup';
+import { parseBackup, toBackup } from '../data/backup';
 import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule } from '../engine';
-import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
+import { formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { compareActivities, monthExtremes, weeklyValues, yearHeatmap } from '../stats/advancedModel';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
@@ -37,6 +37,8 @@ import { ShareMonthSheet } from '../ui/share/ShareMonthSheet';
 import { ShareYearSheet } from '../ui/share/ShareYearSheet';
 import { templatesFlow } from '../ui/templates/flow';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
+import { WellnessSheet } from '../ui/wellness/WellnessMonthRow';
+import { MOODS, SLEEP_OPTIONS } from '../wellness/dailyNotes';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, cellLook, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
 
@@ -175,8 +177,8 @@ vi.mock('@react-native-community/datetimepicker', () => ({
   default: () => null,
   DateTimePickerAndroid: { open: (options: (typeof picker.opened)[number]) => { picker.opened.push(options); } },
 }));
-/** The file "Import backup" picks, and whether the phone's database refuses its import (TR-66). */
-const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false }));
+/** The file "Import backup" picks, whether the phone's database refuses its import (TR-66), and each file the screens share. */
+const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false, shared: [] as { name: string; text: string }[] }));
 /**
  * The images handed to the share sheet (TR-92), the Svg view they are exported from, a stand-in that answers `png`
  * ('' as iOS answers an image it could not make) and keeps the sizes it was asked for, and whether this install has Pro.
@@ -184,7 +186,7 @@ const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: f
 const shared = vi.hoisted(() => ({ images: [] as { name: string; base64: string }[], png: 'UE5H', asked: [] as unknown[] }));
 const pro = vi.hoisted(() => ({ on: false }));
 vi.mock('../data/files', () => ({
-  shareText: async () => {},
+  shareText: async (name: string, text: string) => { backupFile.shared.push({ name, text }); },
   shareImage: async (name: string, base64: string) => { shared.images.push({ name, base64 }); },
   pickTextFile: async () => backupFile.picked,
 }));
@@ -222,6 +224,7 @@ vi.mock('../data/persistence', async () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async () => {},
+    setDailyNote: async () => {},
     setSetting: async () => {},
     clearAll: async () => {},
     importAll: async () => {
@@ -352,6 +355,53 @@ describe('Importing a backup in Settings (TR-66)', () => {
     press(t('settings.backupImport', undefined, 'en'));
     await settle();
     expect(alerts.map((a) => a.title)).toEqual([t('settings.importError', undefined, 'en')]);
+  });
+});
+
+describe("A day's mood and hours of sleep in Settings' backup (TR-95)", () => {
+  const notes = [{ date: '2026-10-01', mood: 2 as const, sleepHours: 6 }, { date: '2026-10-02', mood: 5 as const, sleepHours: null }];
+  const clear = async () => { for (const date of Object.keys(appStore.getState().dailyNotes)) await appStore.setDailyNote(date, { mood: null, sleepHours: null }); };
+  afterEach(async () => {
+    backupFile.picked = null;
+    backupFile.shared = [];
+    hideToast();
+    await clear();
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`"Save backup (JSON)" writes them into the file, which reads back as it was saved (${os})`, async () => {
+      for (const n of notes) await appStore.setDailyNote(n.date, n);
+      render(Settings, os, 'en');
+      backupFile.shared = [];
+      press(t('settings.backupExport', undefined, 'en'));
+      await settle();
+      expect(backupFile.shared).toHaveLength(1);
+      expect(JSON.parse(backupFile.shared[0].text).dailyNotes).toEqual(notes);
+      const parsed = parseBackup(backupFile.shared[0].text);
+      expect(parsed.ok && parsed.backup.dailyNotes).toEqual(notes);
+    });
+    it(`"Import backup" brings them in with a Merge, a value the phone has kept beside the backup's (${os})`, async () => {
+      await appStore.setDailyNote('2026-10-02', { sleepHours: 8.5 });
+      backupFile.picked = toBackup([], [], {}, notes);
+      render(Settings, os, 'es');
+      press(t('settings.backupImport', undefined, 'es'));
+      await settle();
+      tapAlert(t('settings.importMerge', undefined, 'es'));
+      await settle();
+      expect(appStore.getState().dailyNotes).toEqual({ '2026-10-01': notes[0], '2026-10-02': { date: '2026-10-02', mood: 5, sleepHours: 8.5 } });
+      expect(currentToast()).toBe(t('settings.importDone', undefined, 'es'));
+    });
+  }
+  it('a backup made before them imports as before, and leaves the days on the phone', async () => {
+    await appStore.setDailyNote('2026-10-02', { sleepHours: 8.5 });
+    backupFile.picked = JSON.stringify({ version: 1, exportedAt: '', activities: [], logs: [], settings: {} });
+    render(Settings, 'ios', 'en');
+    press(t('settings.backupImport', undefined, 'en'));
+    await settle();
+    expect(alerts.at(-1)?.body).toBe(t('settings.importPreview', { activities: 0, logs: 0, from: '–', to: '–' }, 'en'));
+    tapAlert(t('settings.importMerge', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().dailyNotes).toEqual({ '2026-10-02': { date: '2026-10-02', mood: null, sleepHours: 8.5 } });
+    expect(currentToast()).toBe(t('settings.importDone', undefined, 'en'));
   });
 });
 
@@ -5085,5 +5135,465 @@ describe('The advanced stats (TR-97)', () => {
       expect(events).toEqual([]);
       expect(appStore.lastShareMonth()).toBeNull();
     });
+  });
+});
+
+describe('Mood and sleep (TR-95)', () => {
+  // Optional, behind a switch in Settings that starts off. With it on, Today ends with five faces and the hours of
+  // sleep from 4 to 10, one tap each, and Month has one more row. Neither is an activity: no count and no number
+  // changes with them, and nothing about them is sent to analytics.
+  const TODAY = '2026-08-27'; // a Thursday
+  const events: unknown[] = [];
+  const notes = () => appStore.getState().dailyNotes;
+  const title = (lang: Lang) => t('wellness.title', undefined, lang);
+  const moodLabel = (mood: number, lang: Lang) => t('wellness.moodOption', { mood: t(`wellness.moods.${mood}`, undefined, lang) }, lang);
+  const sleepLabel = (hours: number, lang: Lang) => t('wellness.sleepOption', { hours: formatNumber(hours, lang) }, lang);
+  const dayLabel = (date: string, value: string, lang: Lang) => t('wellness.dayLabel', { date: formatShortDate(date, lang), value }, lang);
+  const empty = (lang: Lang) => t('wellness.dayEmpty', undefined, lang);
+  const find = (label: string) => pressables.find((p) => p.label === label);
+  const clearNotes = async () => { for (const date of Object.keys(notes())) await appStore.setDailyNote(date, { mood: null, sleepHours: null }); };
+  /** The opening tag of the control labelled `label`. */
+  const tag = (html: string, label: string) => html.match(new RegExp(`<button aria-label="${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`))?.[0] ?? '';
+
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00`));
+    appStore.refreshToday();
+    // Walk is due every day; Plants was due yesterday and is next due on Saturday 29, so Today has a "Coming up".
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', color: 'sky', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('plants', '2026-08-26'), name: 'Plants', reminder: null, freq: { type: 'everyN', n: 3, anchor: 'calendar' } });
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); }, setUserProperties: (props) => { events.push(['properties', props]); } });
+  });
+  afterEach(async () => {
+    appStore.setWellness(false);
+    await clearNotes();
+    hideToast();
+    pointer.pressed = false;
+    events.length = 0;
+  });
+  afterAll(() => {
+    setAnalyticsSink({ track: () => {} });
+    appStore.deleteActivity('walk');
+    appStore.deleteActivity('plants');
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  describe('the switch in Settings', () => {
+    for (const lang of LANGS) {
+      it(`is a switch named in the app's language, off until it is turned on, with what it does under it (${lang})`, () => {
+        const android = render(Settings, 'android', lang);
+        expect(tag(android.html, title(lang))).toContain('role="switch" aria-checked="false"');
+        expect(android.text).toContain(`${title(lang)} ${t('wellness.settingHelp', undefined, lang)}`);
+        expect(render(Settings, 'ios', lang).html).toContain(`<input aria-label="${title(lang)}" data-value="false"`);
+        render(Settings, 'android', lang);
+        press(title(lang));
+        expect(appStore.getState().wellness).toBe(true);
+        expect(tag(render(Settings, 'android', lang).html, title(lang))).toContain('aria-checked="true"');
+        expect(render(Settings, 'ios', lang).html).toContain(`<input aria-label="${title(lang)}" data-value="true"`);
+        render(Settings, 'android', lang);
+        press(title(lang));
+        expect(appStore.getState().wellness).toBe(false);
+      });
+    }
+    it('sits with the other switches, after the morning summary and before the exports, on both platforms', () => {
+      for (const os of ['ios', 'android'] as const) {
+        const { text } = render(Settings, os, 'en');
+        const at = (label: string) => text.indexOf(label);
+        expect(at(t('settings.morningSummary', undefined, 'en')), os).toBeGreaterThan(-1);
+        expect(at(title('en')), os).toBeGreaterThan(at(t('settings.morningSummary', undefined, 'en')));
+        expect(at(title('en')), os).toBeLessThan(at(t('settings.exportCsv', undefined, 'en')));
+      }
+    });
+    it('promises no purchase and says nothing a store listing has to back, on iOS as on Android', () => {
+      for (const lang of LANGS) expect(`${title(lang)} ${t('wellness.settingHelp', undefined, lang)}`).not.toMatch(PURCHASE_WORDS);
+    });
+  });
+
+  describe('with the switch off', () => {
+    /** A month of days logged while it was on: a mood and the hours of sleep on each, and Walk done on most. */
+    const logAMonth = async () => {
+      for (let i = 0; i < 30; i++) {
+        const date = addDays(TODAY, -i);
+        await appStore.setDailyNote(date, { mood: i % 2 ? 2 : 4, sleepHours: i % 2 ? 6 : 8 });
+      }
+    };
+    beforeAll(() => { for (let i = 1; i < 27; i++) if (i % 3) appStore.setLog('walk', addDays(TODAY, -i), 'done'); });
+    afterAll(() => { for (let i = 1; i < 27; i++) appStore.setLog('walk', addDays(TODAY, -i), null); });
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`leaves Today, Month and Stats exactly as they were, whatever was logged while it was on (${os}, ${lang})`, async () => {
+          const screens = { Today, Month, Stats };
+          const names = Object.keys(screens) as (keyof typeof screens)[];
+          const draw = () => Object.fromEntries(names.map((name) => [name, render(screens[name], os, lang).html]));
+          const before = draw(); // no day logged, the switch off: the screens as they are without the feature
+          for (const name of names) {
+            for (const words of [title(lang), title(lang).toUpperCase(), t('wellness.mood', undefined, lang), t('wellness.sleep', undefined, lang)]) expect(before[name], `${name}: ${words}`).not.toContain(words);
+          }
+          appStore.setWellness(true);
+          await logAMonth();
+          const on = draw();
+          expect(on.Today).not.toBe(before.Today);
+          expect(on.Month).not.toBe(before.Month);
+          expect(on.Stats).not.toBe(before.Stats);
+          expect(on.Stats).toContain(title(lang)); // enough days for Stats' card
+          appStore.setWellness(false);
+          expect(Object.keys(notes())).toHaveLength(30); // what was logged stays stored
+          expect(draw()).toEqual(before);
+        });
+      }
+    }
+  });
+
+  describe('on Today', () => {
+    beforeEach(() => appStore.setWellness(true));
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`is the last thing on the screen, under "Coming up": five faces and the hours from 4 to 10 (${os}, ${lang})`, () => {
+          const { html, text } = render(Today, os, lang);
+          const comingUp = t('today.comingUp', undefined, lang).toUpperCase();
+          expect(text.indexOf(comingUp)).toBeGreaterThan(-1);
+          expect(text.indexOf(title(lang).toUpperCase())).toBeGreaterThan(text.indexOf(comingUp));
+          const hours = SLEEP_OPTIONS.map((h) => formatNumber(h, lang)).join(' ');
+          expect(hours).toBe(lang === 'es' ? '4 4,5 5 5,5 6 6,5 7 7,5 8 8,5 9 9,5 10' : '4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10');
+          // The faces draw no words: the heading, "Mood", the faces, "Hours of sleep" and the thirteen options end the screen.
+          expect(text.endsWith(`${title(lang).toUpperCase()} ${t('wellness.mood', undefined, lang)} ${t('wellness.sleep', undefined, lang)} ${hours}`)).toBe(true);
+          const labels = pressables.map((p) => p.label);
+          const wanted = [...MOODS.map((m) => moodLabel(m, lang)), ...SLEEP_OPTIONS.map((h) => sleepLabel(h, lang))];
+          expect(labels.slice(-wanted.length)).toEqual(wanted);
+          expect(html).not.toMatch(/\p{Extended_Pictographic}/u); // icons from the app's set, never emoji
+        });
+      }
+    }
+    it('draws each face as a glyph of the icon set, named for a screen reader in each language', () => {
+      glyphs.drawn = [];
+      render(Today, 'ios', 'en');
+      expect(glyphs.drawn.map((g) => g.name).filter((name) => name.startsWith('mood'))).toEqual(['mood1', 'mood2', 'mood3', 'mood4', 'mood5']);
+      expect(MOODS.map((m) => moodLabel(m, 'en'))).toEqual(['Mood: very low', 'Mood: low', 'Mood: okay', 'Mood: good', 'Mood: very good']);
+      expect(MOODS.map((m) => moodLabel(m, 'es'))).toEqual(['Ánimo: muy bajo', 'Ánimo: bajo', 'Ánimo: normal', 'Ánimo: bueno', 'Ánimo: muy bueno']);
+      expect([sleepLabel(4, 'en'), sleepLabel(7.5, 'en'), sleepLabel(7.5, 'es'), sleepLabel(10, 'es')]).toEqual(['Sleep: 4 hours', 'Sleep: 7.5 hours', 'Sueño: 7,5 horas', 'Sueño: 10 horas']);
+    });
+    for (const os of ['ios', 'android'] as const) {
+      it(`logs the mood with one tap and clears it with a second on the chosen face, a light tick each time (${os})`, () => {
+        render(Today, os, 'en');
+        press('Mood: good');
+        expect(notes()).toEqual({ [TODAY]: { date: TODAY, mood: 4, sleepHours: null } });
+        const { html, text } = render(Today, os, 'en');
+        expect(text).toContain('Mood · good Hours of sleep 4');
+        expect(tag(html, 'Mood: good')).toContain('aria-selected="true"');
+        expect(tag(html, 'Mood: okay')).toContain('aria-selected="false"');
+        expect(find('Mood: good')?.hint).toBe('Tap again to clear');
+        expect(find('Mood: okay')?.hint).toBeUndefined();
+        press('Mood: very low'); // another face: one tap changes it
+        expect(notes()[TODAY].mood).toBe(1);
+        render(Today, os, 'en');
+        press('Mood: very low');
+        expect(notes()).toEqual({});
+        expect(render(Today, os, 'en').html).not.toContain('aria-selected="true"');
+        expect(haptics.played).toEqual(Array(3).fill(FEEL.tick[os]));
+      });
+      it(`logs the hours of sleep with one tap and clears them with a second on the chosen one, a light tick each time (${os})`, () => {
+        render(Today, os, 'es');
+        press('Sueño: 7,5 horas');
+        expect(notes()).toEqual({ [TODAY]: { date: TODAY, mood: null, sleepHours: 7.5 } });
+        const { html, text } = render(Today, os, 'es');
+        expect(text).toContain('Ánimo Horas de sueño · 7,5 4 4,5');
+        expect(tag(html, 'Sueño: 7,5 horas')).toContain('aria-selected="true"');
+        expect(find('Sueño: 7,5 horas')?.hint).toBe('Toca otra vez para quitarlo');
+        expect(find('Sueño: 8 horas')?.hint).toBeUndefined();
+        press('Sueño: 7,5 horas');
+        expect(notes()).toEqual({});
+        expect(haptics.played).toEqual(Array(2).fill(FEEL.tick[os]));
+      });
+    }
+    it('keeps the mood and the hours of the same day, each cleared on its own', () => {
+      render(Today, 'ios', 'en');
+      press('Mood: very good');
+      press('Sleep: 9 hours');
+      expect(notes()[TODAY]).toEqual({ date: TODAY, mood: 5, sleepHours: 9 });
+      render(Today, 'ios', 'en');
+      press('Mood: very good');
+      expect(notes()[TODAY]).toEqual({ date: TODAY, mood: null, sleepHours: 9 });
+    });
+    it('never enters what is due, the count of what is done, nor the numbers of Month and Stats', () => {
+      // Walk alone is due today and is not done; it was done on none of the days before.
+      const count = t('today.doneOf', { done: 0, total: 1 }, 'en');
+      /** Month's overall number and Stats' ring, as a screen reader hears them. */
+      const numbers = () => {
+        render(Month, 'ios', 'en');
+        const month = pressables.map((p) => p.label).find((label) => label.startsWith(`${t('month.overall', undefined, 'en')}: `));
+        const stats = render(Stats, 'ios', 'en').html.match(/<span aria-label="([^"]*)"[^>]*>[^<]*<\/span>/)?.[1];
+        return { month, stats };
+      };
+      const before = numbers();
+      expect(before.month).toBe(`${t('month.overall', undefined, 'en')}: 0%`);
+      expect(before.stats).toBeDefined();
+      expect(render(Today, 'ios', 'en').text).toContain(count);
+      press('Mood: good');
+      press('Sleep: 8 hours');
+      expect(notes()[TODAY]).toEqual({ date: TODAY, mood: 4, sleepHours: 8 });
+      expect(render(Today, 'ios', 'en').text).toContain(count);
+      expect(numbers()).toEqual(before);
+      expect(logLookup(appStore.getState().logs)('walk', TODAY)).toBeNull();
+    });
+    it('shows on a day with nothing due, and before any activity exists', () => {
+      const [walk, plants] = ['walk', 'plants'].map((id) => appStore.getState().activities.find((a) => a.id === id)!);
+      const others = appStore.getState().activities.filter((a) => a.id !== 'walk' && a.id !== 'plants');
+      expect(others).toEqual([]); // the other tests leave no activity behind
+      appStore.deleteActivity('walk');
+      expect(render(Today, 'android', 'en').text).toContain(`${t('today.freeDay', undefined, 'en').toUpperCase()}`);
+      expect(find('Mood: okay')).toBeDefined();
+      appStore.deleteActivity('plants');
+      expect(render(Today, 'android', 'en').text).toContain(t('today.emptyTitle', undefined, 'en'));
+      press('Sleep: 6 hours');
+      expect(notes()[TODAY]).toEqual({ date: TODAY, mood: null, sleepHours: 6 });
+      appStore.upsertActivity(walk);
+      appStore.upsertActivity(plants);
+    });
+    it('takes taps over 44 points on each face, and on each hour 44 across and halfway to the next line of hours', () => {
+      render(Today, 'android', 'en');
+      for (const m of MOODS) expect(find(moodLabel(m, 'en'))?.style, String(m)).toMatchObject({ width: 44, height: 44 });
+      for (const h of SLEEP_OPTIONS) {
+        expect(find(sleepLabel(h, 'en'))?.hitSlop, String(h)).toEqual({ top: 2.8, bottom: 2.8 });
+        expect(find(sleepLabel(h, 'en'))?.style, String(h)).toMatchObject({ minWidth: 44, minHeight: 36 }); // "4" is not a narrower target than "9.5"
+      }
+    });
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      it(`draws the chosen face as the editor draws a chosen icon, and a pressed one tinted, in the ${mode} theme`, async () => {
+        await appStore.setDailyNote(TODAY, { mood: 4 });
+        const chosen = mix(th.bg, th.accent, 0.12);
+        const rest = render(Today, 'ios', 'en', mode).html;
+        expect(tag(rest, 'Mood: good')).toContain(`data-bg="${chosen}"`);
+        expect(tag(rest, 'Mood: good')).toContain(`data-border-color="${th.accent}"`);
+        expect(tag(rest, 'Mood: okay')).toContain('data-bg="transparent"');
+        expect(tag(rest, 'Mood: okay')).toContain(`data-border-color="${th.line}"`);
+        pointer.pressed = true;
+        const pressed = render(Today, 'ios', 'en', mode).html;
+        expect(tag(pressed, 'Mood: good')).toContain(`data-bg="${mix(chosen, th.text, 0.14)}"`);
+        expect(tag(pressed, 'Mood: okay')).toContain(`data-bg="${rgba(th.text, 0.14)}"`);
+      });
+    }
+  });
+
+  describe('in Month', () => {
+    beforeEach(() => appStore.setWellness(true));
+    /** The row's days, day 1 first. */
+    const cells = (lang: Lang) => pressables.filter((p) => p.label.startsWith(`${title(lang)}, `));
+    /** The box a day draws: its fill, its line and, on today, its ring. */
+    const box = (html: string, label: string) => html.match(new RegExp(`<button aria-label="${label}"[^>]*><div([^>]*)>`))?.[1] ?? '';
+    const sheet = (date: string, onClose = () => {}) =>
+      function DaySheet() {
+        return createElement(WellnessSheet, { date, onClose });
+      };
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`adds one row under the activities, a day per column, the days with a mood or sleep filled (${os}, ${lang})`, async () => {
+          await appStore.setDailyNote('2026-08-03', { mood: 4 });
+          await appStore.setDailyNote('2026-08-26', { sleepHours: 6.5 });
+          await appStore.setDailyNote(TODAY, { mood: 5, sleepHours: 8 });
+          const { html, text } = render(Month, os, lang);
+          // Under the last activity's row, over the legend: its name, with no frequency and no number.
+          expect(text).toMatch(new RegExp(`Plants .*% ${title(lang)} ${t('states.done', undefined, lang)} `));
+          expect(pressables.some((p) => p.label === title(lang))).toBe(false); // its header takes no tap
+          const days = cells(lang);
+          expect(days).toHaveLength(31);
+          const good = moodLabel(4, lang);
+          expect(days[2].label).toBe(dayLabel('2026-08-03', good, lang));
+          expect(days[25].label).toBe(dayLabel('2026-08-26', sleepLabel(6.5, lang), lang));
+          expect(days[26].label).toBe(dayLabel(TODAY, `${moodLabel(5, lang)}, ${sleepLabel(8, lang)}`, lang));
+          expect(days[0].label).toBe(dayLabel('2026-08-01', empty(lang), lang));
+          expect(days[30].label).toBe(dayLabel('2026-08-31', empty(lang), lang));
+          // A day with either is filled in the sub-line grey; any other is the faint hairline of an off day.
+          expect(box(html, days[2].label)).toContain(`data-bg="${dark.subtle}" data-border-color="transparent"`);
+          expect(box(html, days[25].label)).toContain(`data-bg="${dark.subtle}"`);
+          expect(box(html, days[0].label)).toContain(`data-bg="transparent" data-border-color="${rgba(dark.line, 0.55)}"`);
+          expect(box(html, days[26].label)).toContain(`data-outline-color="${dark.kicker}"`); // today's ring
+          expect(box(html, days[25].label)).not.toContain('data-outline-color');
+        });
+      }
+    }
+    it('takes taps as the days above it do: over each day and the gap after it, never over the next day', () => {
+      render(Month, 'ios', 'en');
+      const sundays = [2, 9, 16, 23, 30];
+      expect(cells('en')).toHaveLength(31);
+      cells('en').forEach((p, i) => {
+        const day = i + 1;
+        expect(p.hitSlop, `Aug ${day}`).toEqual({ top: 6, bottom: 6, left: day === 1 ? 6 : 0, right: day === 31 ? 6 : sundays.includes(day) ? 3.5 : 1.5 });
+      });
+    });
+    for (const lang of LANGS) {
+      it(`says a day to come is still to come, in the toast, and leaves it as it is (${lang})`, () => {
+        render(Month, 'android', lang);
+        const before = appStore.getState();
+        press(dayLabel('2026-08-28', empty(lang), lang));
+        expect(currentToast()).toBe(lang === 'es' ? 'El viernes 28 aún no ha llegado' : 'Friday 28 is still to come');
+        expect(appStore.getState()).toBe(before);
+        hideToast();
+        press(dayLabel(TODAY, empty(lang), lang)); // today opens its sheet: no toast
+        press(dayLabel('2026-08-01', empty(lang), lang));
+        expect(currentToast()).toBeNull();
+        expect(appStore.getState()).toBe(before);
+      });
+    }
+    it('draws its filled days in each theme\'s own sub-line grey', async () => {
+      await appStore.setDailyNote('2026-08-03', { mood: 2 });
+      const { html } = render(Month, 'ios', 'en', 'light');
+      expect(box(html, dayLabel('2026-08-03', moodLabel(2, 'en'), 'en'))).toContain(`data-bg="${light.subtle}"`);
+    });
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`a day's sheet names the day and sets or clears its mood and its sleep, each tap saved with a tick (${os}, ${lang})`, async () => {
+          const day = '2026-08-12';
+          await appStore.setDailyNote(day, { mood: 2 });
+          const { html, text } = render(sheet(day), os, lang);
+          expect(text).toContain(t('wellness.dayTitle', { date: formatShortDate(day, lang) }, lang));
+          expect(text).toContain(`${t('wellness.mood', undefined, lang)} · ${t('wellness.moods.2', undefined, lang)}`);
+          expect(tag(html, moodLabel(2, lang))).toContain('aria-selected="true"');
+          expect(pressables.filter((p) => p.label.startsWith(t('wellness.mood', undefined, lang)) || p.label.startsWith(sleepLabel(4, lang).split(':')[0]))).toHaveLength(18);
+          press(sleepLabel(6.5, lang));
+          expect(notes()).toEqual({ [day]: { date: day, mood: 2, sleepHours: 6.5 } }); // that day, not today
+          press(moodLabel(2, lang)); // the chosen face: cleared
+          expect(notes()[day]).toEqual({ date: day, mood: null, sleepHours: 6.5 });
+          render(sheet(day), os, lang);
+          press(sleepLabel(6.5, lang));
+          expect(notes()).toEqual({});
+          expect(haptics.played).toEqual(Array(3).fill(FEEL.tick[os]));
+        });
+      }
+    }
+    it("the sheet's Done only closes it, and its faces sit on the sheet's surface", async () => {
+      const day = '2026-08-12';
+      await appStore.setDailyNote(day, { mood: 4, sleepHours: 7 });
+      const closed = vi.fn();
+      const { html } = render(sheet(day, closed), 'android', 'en');
+      expect(tag(html, 'Mood: good')).toContain(`data-bg="${mix(dark.surface, dark.accent, 0.12)}"`);
+      const before = appStore.getState();
+      press(t('today.confirm', undefined, 'en'));
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(appStore.getState()).toBe(before);
+      expect(haptics.played).toEqual([]);
+    });
+    it('comes with the grid: with no activity, Month keeps its invitation alone', () => {
+      const kept = ['walk', 'plants'].map((id) => appStore.getState().activities.find((a) => a.id === id)!);
+      for (const a of kept) appStore.deleteActivity(a.id);
+      const { text } = render(Month, 'ios', 'en');
+      expect(text).toContain(t('today.emptyTitle', undefined, 'en'));
+      expect(text).not.toContain(title('en'));
+      for (const a of kept) appStore.upsertActivity(a);
+    });
+  });
+
+  describe('in Stats', () => {
+    // 8 hours and a good mood on the even days ago, 6 hours and a low mood on the odd ones. Walk, due every day since
+    // 1 August, was done on each of the 13 even days ago, and on 4 of the 13 odd ones; Plants was due yesterday, an
+    // odd day ago, and was not done. So 13 of 13 on the days of more sleep, and 4 of 14 on the days of less.
+    const walkDone = [...Array.from({ length: 13 }, (_, i) => 2 * (i + 1)), 1, 3, 5, 7];
+    const logDays = async (count: number, what: (daysAgo: number) => { mood?: 1 | 2 | 3 | 4 | 5 | null; sleepHours?: number | null }) => {
+      for (let n = 1; n <= count; n++) await appStore.setDailyNote(addDays(TODAY, -n), what(n));
+    };
+    const both = (n: number) => ({ mood: n % 2 ? (2 as const) : (4 as const), sleepHours: n % 2 ? 6 : 8 });
+    const sleepLine = (lang: Lang, high: number, low: number) => t('wellness.statsSleep', { hours: 7, high, low }, lang);
+    const moodLine = (lang: Lang, high: number, low: number) => t('wellness.statsMood', { high, low }, lang);
+    const foot = (lang: Lang) => t('wellness.statsFoot', { days: 90 }, lang);
+    beforeAll(() => { for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), 'done'); });
+    afterAll(() => { for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), null); });
+    beforeEach(() => appStore.setWellness(true));
+
+    it('words the two lines as what happened, with the hours in full for a screen reader', () => {
+      expect(sleepLine('en', 84, 61)).toBe('On days you sleep 7 h or more you complete 84%; with less, 61%.');
+      expect(sleepLine('es', 84, 61)).toBe('Los días que duermes 7 h o más cumples el 84%; con menos, el 61%.');
+      expect(t('wellness.statsSleepLabel', { hours: 7, high: 84, low: 61 }, 'en')).toBe('On days you sleep 7 hours or more you complete 84%; with less, 61%.');
+      expect(t('wellness.statsSleepLabel', { hours: 7, high: 84, low: 61 }, 'es')).toBe('Los días que duermes 7 horas o más cumples el 84%; con menos, el 61%.');
+      expect(moodLine('en', 84, 61)).toBe('On days you log a good or very good mood you complete 84%; on low or very low ones, 61%.');
+      expect(moodLine('es', 84, 61)).toBe('Los días que registras un ánimo bueno o muy bueno cumples el 84%; con uno bajo o muy bajo, el 61%.');
+      // No advice and no cause, in either language: what happened, and that it is not a why.
+      for (const lang of LANGS) {
+        expect(`${sleepLine(lang, 84, 61)} ${moodLine(lang, 84, 61)}`).not.toMatch(/should|try|better|because|causes?|helps?|deber|intenta|mejor|porque|causa|ayuda/i);
+        expect(foot(lang)).toBe(lang === 'es' ? 'De los últimos 90 días, sobre lo que tocaba en cada uno. Dice lo que pasó, no por qué.' : 'From the last 90 days, over what was due on each. It says what happened, not why.');
+      }
+    });
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`says what was completed on the days of 7 hours or more and with less, and by mood, last on the screen (${os}, ${lang})`, async () => {
+          await logDays(30, both);
+          const { html, text } = render(Stats, os, lang);
+          expect(text.endsWith(`${t('stats.trendNow', undefined, lang)} ${title(lang)} ${sleepLine(lang, 100, 29)} ${moodLine(lang, 100, 29)} ${foot(lang)}`)).toBe(true);
+          expect(html).toContain(`aria-label="${t('wellness.statsSleepLabel', { hours: 7, high: 100, low: 29 }, lang)}"`);
+        });
+      }
+    }
+    it('says nothing until 21 days have their hours of sleep', async () => {
+      await logDays(20, both);
+      expect(render(Stats, 'ios', 'en').text).not.toContain(title('en'));
+      await appStore.setDailyNote(addDays(TODAY, -21), both(21));
+      // 10 of 10 after 8 hours; after 6, Walk on 4 of 11 days and Plants not on its one: 4 of 12.
+      expect(render(Stats, 'ios', 'en').text).toContain(sleepLine('en', 100, 33));
+    });
+    it('says nothing while every night is long, or every one short: there is no other group to set it against', async () => {
+      await logDays(30, () => ({ sleepHours: 8 }));
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await logDays(30, () => ({ sleepHours: 5 }));
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await logDays(6, () => ({ sleepHours: 9 })); // six long nights are not a week of them yet
+      expect(render(Stats, 'android', 'en').text).not.toContain(title('en'));
+      await appStore.setDailyNote(addDays(TODAY, -7), { sleepHours: 9 });
+      expect(render(Stats, 'android', 'en').text).toContain(title('en'));
+    });
+    it('shows the line that has its days and not the other', async () => {
+      await logDays(30, (n) => ({ sleepHours: n % 2 ? 6 : 8 }));
+      await logDays(12, (n) => ({ mood: n % 2 ? 1 : 5 }));
+      const sleepOnly = render(Stats, 'ios', 'en').text;
+      expect(sleepOnly).toContain(sleepLine('en', 100, 29));
+      expect(sleepOnly).not.toContain('good or very good mood');
+      await clearNotes();
+      await logDays(30, (n) => ({ mood: n % 2 ? 1 : 5 }));
+      await logDays(12, (n) => ({ sleepHours: n % 2 ? 6 : 8 }));
+      const moodOnly = render(Stats, 'ios', 'en').text;
+      expect(moodOnly).toContain(moodLine('en', 100, 29));
+      expect(moodOnly).not.toContain('you sleep');
+      // The middle face is in neither group: with it on every day there is nothing to say about the mood.
+      await clearNotes();
+      await logDays(30, () => ({ mood: 3 }));
+      expect(render(Stats, 'ios', 'en').text).not.toContain(title('en'));
+    });
+    it('leaves archived activities out of its numbers, and reads every other one whichever row is picked', async () => {
+      await logDays(30, both);
+      // Done every day, then archived: counted, it would lift "with less" from 29% to 63%.
+      appStore.upsertActivity({ ...newDraft('old', '2026-08-01'), name: 'Old', reminder: null, freq: { type: 'daily' }, archived: true, archivedOn: TODAY });
+      for (let n = 1; n <= 26; n++) appStore.setLog('old', addDays(TODAY, -n), 'done');
+      expect(render(Stats, 'ios', 'en').text).toContain(sleepLine('en', 100, 29));
+      route.params = { y: '2026', m: '8', activity: 'plants', at: '1' }; // Stats opened on Plants alone
+      const picked = render(Stats, 'ios', 'en');
+      expect(picked.html).toContain('aria-selected="true"');
+      expect(picked.text).toContain(sleepLine('en', 100, 29));
+      appStore.deleteActivity('old');
+    });
+    it('waits, as the rest of Stats does, for a week of logs', async () => {
+      await logDays(30, both);
+      for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), null);
+      const { text } = render(Stats, 'android', 'es');
+      expect(text).toContain(t('stats.tooEarly', undefined, 'es'));
+      expect(text).not.toContain(title('es'));
+      for (const n of walkDone) appStore.setLog('walk', addDays(TODAY, -n), 'done');
+    });
+  });
+
+  it('sends nothing to analytics: not the switch, not a mood, not the hours of sleep, from Today or from Month', async () => {
+    render(Settings, 'android', 'en');
+    press(title('en'));
+    render(Today, 'android', 'en');
+    press('Mood: low');
+    press('Sleep: 5.5 hours');
+    render(() => createElement(WellnessSheet, { date: '2026-08-20', onClose: () => {} }), 'android', 'en');
+    press('Mood: very good');
+    press('Sleep: 10 hours');
+    render(Settings, 'android', 'en');
+    press(title('en'));
+    await settle();
+    expect(Object.keys(notes())).toEqual([TODAY, '2026-08-20']);
+    expect(events).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 # TR-76 · flow 10: Delete all data, from the sample, in Spanish with BORRAR and in English with DELETE. Until the word
-# is typed the button stays disabled; then the app starts over with its onboarding, and Today has nothing.
+# is typed the button stays disabled; then the app starts over with its onboarding, and Today has nothing. The row is
+# the last of Settings' list, under "Mood and sleep" (TR-95) and the rest: the flow scrolls to it before the tap.
 appId: app.traceroutine
 name: Delete all data
 ---
@@ -10,6 +11,9 @@ name: Delete all data
       READY: 26 de agosto
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-delete-all
 - tapOn:
     id: settings-delete-all
 - assertVisible: '¿Borrar todos los datos\?'
@@ -41,6 +45,9 @@ name: Delete all data
       READY: August 26
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-delete-all
 - tapOn:
     id: settings-delete-all
 - assertVisible: 'Delete all data\?'

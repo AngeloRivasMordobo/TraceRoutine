@@ -14,6 +14,7 @@ import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
 import { activityColor, focusRing, font, mix, radius, rgba, space, stateFill, track as trackEm } from '@/src/ui/tokens';
+import { WellnessCard } from '@/src/ui/wellness/WellnessCard';
 
 /** Stats (TR-55 … TR-57): consistency over scheduled days, patterns, 12-week trend. */
 export default function StatsScreen() {
@@ -22,6 +23,7 @@ export default function StatsScreen() {
   const activities = useAppStore((s) => s.activities);
   const lang = useAppStore((s) => s.lang);
   const logs = useAppStore((s) => s.logs);
+  const wellness = useAppStore((s) => s.wellness);
   const L = useLogLookup();
   // Month opens Stats on the month it shows (TR-118), or on one activity of it. The tab stays mounted once opened,
   // so a later request arrives as new params, `at` telling it apart from the one before; the screen takes it up as
@@ -145,6 +147,9 @@ export default function StatsScreen() {
             </View>
 
             {advanced !== 'hidden' && <AdvancedEntry locked={advanced === 'locked'} />}
+            {/* With Settings' "Mood and sleep" on, and enough days logged, what was completed on the days of more
+                sleep and of less (TR-95). It reads every activity in the totals, whichever row is picked. */}
+            {wellness && <WellnessCard activities={counted} />}
           </>
         )}
         <View style={{ height: space[12] }} />

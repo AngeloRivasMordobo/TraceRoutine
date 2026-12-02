@@ -165,6 +165,7 @@ vi.mock('../data/persistence', () => {
       disk.writes.push(`${activityId}|${date}|${state}`);
       disk.rows.push(extra ?? {});
     },
+    setDailyNote: async () => {},
     setSetting: async () => {},
     clearAll: async () => {},
     importAll: async () => {},

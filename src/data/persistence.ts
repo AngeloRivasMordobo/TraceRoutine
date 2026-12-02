@@ -6,7 +6,8 @@ import { Platform } from 'react-native';
 import type { Activity, DateKey, Log, LogState } from '../engine';
 import { migrate } from './driver';
 import { ExpoSqliteDriver } from './sqliteDriver';
-import { ActivityRepository, LogRepository, SettingsRepository, writeImport, type ImportWrite } from './repositories';
+import type { DailyNote } from '../wellness/dailyNotes';
+import { ActivityRepository, DailyNoteRepository, LogRepository, SettingsRepository, writeImport, type ImportWrite } from './repositories';
 
 export type { ImportWrite } from './repositories';
 
@@ -14,6 +15,8 @@ export interface Snapshot {
   activities: Activity[];
   logs: Log[];
   settings: Record<string, string>;
+  /** The days' moods and hours of sleep (TR-95). Left out by a backup made before them: none. */
+  dailyNotes?: DailyNote[];
 }
 
 export interface Persister {
@@ -21,6 +24,8 @@ export interface Persister {
   saveActivity(a: Activity): Promise<void>;
   deleteActivity(id: string): Promise<void>;
   setLog(activityId: string, date: DateKey, state: LogState | null, extra?: Partial<Log>): Promise<void>;
+  /** Saves a day's mood and hours of sleep whole, or removes the day when it has neither (TR-95). */
+  setDailyNote(note: DailyNote): Promise<void>;
   setSetting(key: string, value: string): Promise<void>;
   clearAll(): Promise<void>;
   /** A backup's import, written all at once or, when any part of it is refused, not at all (TR-66). */
@@ -28,25 +33,33 @@ export interface Persister {
 }
 
 export function createMemoryPersister(): Persister {
-  const snap: Snapshot = { activities: [], logs: [], settings: {} };
+  const snap: Required<Snapshot> = { activities: [], logs: [], settings: {}, dailyNotes: [] };
   const saveActivity = (to: Snapshot, a: Activity) => { const i = to.activities.findIndex((x) => x.id === a.id); if (i >= 0) to.activities[i] = a; else to.activities.push(a); };
   const setLog = (to: Snapshot, activityId: string, date: DateKey, state: LogState | null, extra: Partial<Log> = {}) => {
     to.logs = to.logs.filter((l) => !(l.activityId === activityId && l.date === date));
     if (state) to.logs.push({ activityId, date, state, ...extra });
+  };
+  const setDailyNote = (to: Required<Snapshot>, note: DailyNote) => {
+    to.dailyNotes = to.dailyNotes.filter((n) => n.date !== note.date);
+    if (note.mood !== null || note.sleepHours !== null) to.dailyNotes.push(note);
   };
   return {
     async load() { return snap; },
     async saveActivity(a) { saveActivity(snap, a); },
     async deleteActivity(id) { snap.activities = snap.activities.filter((a) => a.id !== id); snap.logs = snap.logs.filter((l) => l.activityId !== id); },
     async setLog(activityId, date, state, extra) { setLog(snap, activityId, date, state, extra); },
+    async setDailyNote(note) { setDailyNote(snap, note); },
     async setSetting(key, value) { snap.settings[key] = value; },
-    async clearAll() { snap.activities = []; snap.logs = []; snap.settings = {}; },
+    async clearAll() { snap.activities = []; snap.logs = []; snap.settings = {}; snap.dailyNotes = []; },
     async importAll(w) {
       // Built on a copy and put in place at the end, as SQLite commits it.
-      const next: Snapshot = w.wipe ? { activities: [], logs: [], settings: {} } : { activities: [...snap.activities], logs: [...snap.logs], settings: { ...snap.settings } };
+      const next: Required<Snapshot> = w.wipe
+        ? { activities: [], logs: [], settings: {}, dailyNotes: [] }
+        : { activities: [...snap.activities], logs: [...snap.logs], settings: { ...snap.settings }, dailyNotes: [...snap.dailyNotes] };
       Object.assign(next.settings, w.settings);
       for (const a of w.activities) saveActivity(next, a);
       for (const l of w.logs) setLog(next, l.activityId, l.date, l.state, l);
+      for (const n of w.dailyNotes ?? []) setDailyNote(next, n);
       Object.assign(snap, next);
     },
   };
@@ -58,6 +71,7 @@ export async function createSqlitePersister(): Promise<Persister> {
   const activities = new ActivityRepository(driver);
   const logs = new LogRepository(driver);
   const settings = new SettingsRepository(driver);
+  const dailyNotes = new DailyNoteRepository(driver);
   // One write at a time on the app's one connection (TR-66). A statement sent while an import's transaction is open
   // runs inside it, so a tick or a delete made during a failed import was rolled back with it, while the screen
   // still showed it. A write now waits until the one before it has finished: committed or rolled back.
@@ -74,11 +88,13 @@ export async function createSqlitePersister(): Promise<Persister> {
         activities: await activities.list({ includeArchived: true }),
         logs: await logs.range('0000-01-01', '9999-12-31'),
         settings: Object.fromEntries(rows.map((r) => [r.key, r.value])),
+        dailyNotes: await dailyNotes.list(),
       };
     },
     saveActivity: (a) => inTurn(() => activities.save(a)),
     deleteActivity: (id) => inTurn(() => activities.delete(id)),
     setLog: (activityId, date, state, extra) => inTurn(() => logs.set(activityId, date, state, extra)),
+    setDailyNote: (note) => inTurn(() => dailyNotes.set(note)),
     setSetting: (key, value) => inTurn(() => settings.set(key, value)),
     clearAll: () => inTurn(() => settings.clearAll()),
     importAll: (w) => inTurn(() => writeImport(driver, w)),

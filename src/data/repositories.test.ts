@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../engine/types';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
-import { ActivityRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
+import { ActivityRepository, DailyNoteRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
 import { MIGRATIONS, SCHEMA_VERSION } from './schema';
 import { templateActivities, TEMPLATES } from '../templates';
 
@@ -43,8 +43,8 @@ describe.skipIf(!sqlite)('SQLite schema and activities', () => {
   it('creates a new database at the current version, with the archive day (TR-115)', async () => {
     const db = open();
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(2);
-    expect(await version(db)).toBe(2);
+    expect(SCHEMA_VERSION).toBe(3);
+    expect(await version(db)).toBe(3);
     expect(await columns(db, 'activities')).toContain('archived_on');
   });
   it("brings build 1.0.0's database to the current version, keeping what it had, and does it once", async () => {
@@ -146,5 +146,130 @@ describe.skipIf(!sqlite)("a template's activities written into SQLite at once (T
       expect(read.freq, a.name).toMatchObject({ type: a.freq.type, n: a.freq.n, times: a.freq.times, days: a.freq.days, anchor: a.freq.anchor });
       expect(read.freq.steps?.map((st) => [st.label, !!st.rest]), a.name).toEqual(a.freq.steps?.map((st) => [st.label, !!st.rest]));
     }
+  });
+});
+
+describe.skipIf(!sqlite)("a day's mood and hours of sleep in SQLite (TR-95)", () => {
+  /** The migration that adds the table, found by what it creates, whatever number it carries. */
+  const adds = MIGRATIONS.find((m) => m.statements.some((sql) => sql.includes('daily_notes')))!;
+  /** A database as the build before mood and sleep left it, with an activity and one of its logs. */
+  async function databaseBefore(): Promise<SqlDriver> {
+    const db = open();
+    await migrate(db, MIGRATIONS.filter((m) => m.version < adds.version));
+    await new ActivityRepository(db).save(run);
+    await new LogRepository(db).set('run', '2026-10-02', 'done', { value: 5, note: 'easy' });
+    return db;
+  }
+  const tables = async (db: SqlDriver) => (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((t) => t.name);
+  const day = (date: string, mood: 1 | 2 | 3 | 4 | 5 | null, sleepHours: number | null) => ({ date, mood, sleepHours });
+
+  it('has a version of its own, each migration one after the one before it', () => {
+    // Its number is free to change (it only creates its table), as long as the list stays in order with no gap.
+    expect(MIGRATIONS.map((m) => m.version)).toEqual(MIGRATIONS.map((_, i) => i + 1));
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(adds.version);
+  });
+  it('gives a new database the table, with a day, a mood and the hours of sleep', async () => {
+    const db = open();
+    await migrate(db);
+    expect(await columns(db, 'daily_notes')).toEqual(['date', 'mood', 'sleep_hours']);
+    expect(await new DailyNoteRepository(db).list()).toEqual([]);
+  });
+  it('brings the database of the build before to it once, keeping what it had', async () => {
+    const db = await databaseBefore();
+    expect(await tables(db)).not.toContain('daily_notes');
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await tables(db)).toContain('daily_notes');
+    expect(await new ActivityRepository(db).get('run')).toMatchObject({ id: 'run', start: '2026-10-01' });
+    expect(await new LogRepository(db).range('2026-10-01', '2026-10-31')).toMatchObject([{ activityId: 'run', date: '2026-10-02', state: 'done', value: 5, note: 'easy' }]);
+    await new DailyNoteRepository(db).set(day('2026-10-02', 4, 7.5));
+    expect(await migrate(db)).toBe(SCHEMA_VERSION); // the next launch changes nothing
+    expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-02', 4, 7.5)]);
+  });
+  it("brings build 1.0.0's database all the way, in one launch", async () => {
+    const db = await databaseOf100();
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await tables(db)).toContain('daily_notes');
+    expect(await new ActivityRepository(db).get('old')).toMatchObject({ archived: true, archivedOn: null });
+  });
+  it('leaves the database as it was when the migration fails halfway, so the next launch can run it again', async () => {
+    const db = await databaseBefore();
+    const broken = [...MIGRATIONS.filter((m) => m.version < adds.version), { version: adds.version, statements: [...adds.statements, 'NOT SQL'] }];
+    await expect(migrate(db, broken)).rejects.toThrow();
+    expect(await version(db)).toBe(adds.version - 1);
+    expect(await tables(db)).not.toContain('daily_notes');
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await tables(db)).toContain('daily_notes');
+  });
+  it('keeps one row per day, written whole, and no row for a day with neither', async () => {
+    const db = open();
+    await migrate(db);
+    const notes = new DailyNoteRepository(db);
+    await notes.set(day('2026-10-03', 5, null));
+    await notes.set(day('2026-10-01', null, 6.5));
+    await notes.set(day('2026-10-03', 5, 8)); // the hours of sleep, logged after the mood
+    expect(await notes.list()).toEqual([day('2026-10-01', null, 6.5), day('2026-10-03', 5, 8)]);
+    await notes.set(day('2026-10-03', null, 8)); // the mood cleared
+    expect(await notes.list()).toEqual([day('2026-10-01', null, 6.5), day('2026-10-03', null, 8)]);
+    await notes.set(day('2026-10-03', null, null));
+    expect(await notes.list()).toEqual([day('2026-10-01', null, 6.5)]);
+  });
+  it('refuses a mood that is not one of the five faces and hours no day has', async () => {
+    const db = open();
+    await migrate(db);
+    const notes = new DailyNoteRepository(db);
+    for (const bad of [{ date: '2026-10-01', mood: 6, sleepHours: null }, { date: '2026-10-01', mood: 0, sleepHours: null }, { date: '2026-10-01', mood: null, sleepHours: 25 }, { date: '2026-10-01', mood: null, sleepHours: -1 }]) {
+      await expect(notes.set(bad as never), JSON.stringify(bad)).rejects.toThrow(/CHECK constraint failed/);
+    }
+    expect(await notes.list()).toEqual([]);
+  });
+  it('goes with Delete all data, and has nothing to do with an activity being deleted', async () => {
+    const db = open();
+    await migrate(db);
+    await new ActivityRepository(db).save(run);
+    const notes = new DailyNoteRepository(db);
+    await notes.set(day('2026-10-02', 3, 7));
+    await new ActivityRepository(db).delete('run');
+    expect(await notes.list()).toEqual([day('2026-10-02', 3, 7)]);
+    await new SettingsRepository(db).clearAll();
+    expect(await notes.list()).toEqual([]);
+  });
+
+  describe('in a backup', () => {
+    async function phone(): Promise<SqlDriver> {
+      const db = open();
+      await migrate(db);
+      await new ActivityRepository(db).save(run);
+      await new DailyNoteRepository(db).set(day('2026-10-01', 2, 6));
+      return db;
+    }
+    const noIcon = { ...run, id: 'noIcon', icon: undefined } as unknown as Activity;
+
+    it('is written in the same transaction as the rest: a Replace takes the days on the phone away and writes the backup\'s', async () => {
+      const db = await phone();
+      await writeImport(db, { wipe: true, settings: {}, activities: [run], logs: [], dailyNotes: [day('2026-10-05', 4, null), day('2026-10-06', null, 9)] });
+      expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-05', 4, null), day('2026-10-06', null, 9)]);
+    });
+    it('a Merge writes its days over the same days and leaves the others', async () => {
+      const db = await phone();
+      await writeImport(db, { wipe: false, settings: {}, activities: [], logs: [], dailyNotes: [day('2026-10-01', 5, 6), day('2026-10-02', 1, null)] });
+      expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-01', 5, 6), day('2026-10-02', 1, null)]);
+    });
+    it('an import with none, as a backup made before them, still goes in: a Merge leaves the days, a Replace wipes them', async () => {
+      const db = await phone();
+      await writeImport(db, { wipe: false, settings: {}, activities: [], logs: [] });
+      expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-01', 2, 6)]);
+      await writeImport(db, { wipe: true, settings: {}, activities: [], logs: [] });
+      expect(await new DailyNoteRepository(db).list()).toEqual([]);
+    });
+    it('is rolled back with the rest when SQLite refuses any part: the days on the phone stay, none of the backup\'s is written', async () => {
+      const db = await phone();
+      // The days are written last, after an activity SQLite refuses.
+      await expect(writeImport(db, { wipe: true, settings: {}, activities: [noIcon], logs: [], dailyNotes: [day('2026-10-05', 4, null)] })).rejects.toThrow(/NOT NULL/);
+      expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-01', 2, 6)]);
+      // And a day SQLite refuses takes the wipe and the activities back with it.
+      await expect(writeImport(db, { wipe: true, settings: {}, activities: [{ ...run, id: 'walk' }], logs: [], dailyNotes: [day('2026-10-05', 4, null), { date: '2026-10-06', mood: 9, sleepHours: null } as never] })).rejects.toThrow(/CHECK constraint failed/);
+      expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-01', 2, 6)]);
+      expect((await new ActivityRepository(db).list()).map((a) => a.id)).toEqual(['run']);
+    });
   });
 });

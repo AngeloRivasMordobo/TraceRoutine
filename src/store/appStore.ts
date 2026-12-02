@@ -3,7 +3,7 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_GRACE_DAYS, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
@@ -13,6 +13,7 @@ import { setAnalyticsOptOut } from '../analytics';
 import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
+import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
@@ -37,6 +38,10 @@ export interface AppState extends Appearance {
   activities: Activity[];
   /** `${activityId}|${date}` → log */
   logs: Record<string, Log>;
+  /** Settings' "Mood and sleep" (TR-95), off by default: with it off, Today, Month and Stats show nothing of them. */
+  wellness: boolean;
+  /** The days' moods and hours of sleep, by day (TR-95). Kept while the switch is off. Never changed in place. */
+  dailyNotes: Record<DateKey, DailyNote>;
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -57,6 +62,8 @@ let state: AppState = {
   today: todayKey(),
   activities: [],
   logs: {},
+  wellness: false,
+  dailyNotes: {},
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -108,6 +115,8 @@ function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedI
   return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);
 }
 
+const byDay = (notes: readonly DailyNote[]): Record<DateKey, DailyNote> => Object.fromEntries(notes.map((n) => [n.date, n]));
+
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
 export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
   persister = await createPersister();
@@ -148,6 +157,8 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     streakGrace: readGrace(snap.settings.streakGrace),
     activities,
     logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+    wellness: snap.settings.wellness === '1',
+    dailyNotes: byDay(snap.dailyNotes ?? []),
   });
 }
 
@@ -223,6 +234,8 @@ export const appStore = {
       streakGrace: DEFAULT_GRACE_DAYS,
       activities,
       logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+      wellness: false,
+      dailyNotes: {},
     });
   },
   setLang(lang: Lang) {
@@ -317,6 +330,27 @@ export const appStore = {
     appStore.setLog(activityId, date, next, isHit(next) && prev?.value != null ? { value: prev.value } : {});
     return next;
   },
+  /** Settings' "Mood and sleep" switch (TR-95). Turning it off hides the row on Today, the row in Month and Stats' card; what was logged stays stored. */
+  setWellness(wellness: boolean) {
+    emit({ wellness });
+    void persister.setSetting('wellness', wellness ? '1' : '0');
+  },
+  /**
+   * A day's mood, its hours of sleep, or both (TR-95): `change` names what a tap sets, null clearing it, and the rest
+   * of the day stays. A day left with neither has no note. A day to come cannot be logged. It is no log of an
+   * activity: nothing that is due, done or counted reads it. Resolves once the database has it.
+   */
+  setDailyNote(date: DateKey, change: NoteChange): Promise<void> {
+    if (isBefore(state.today, date)) return Promise.resolve();
+    const prev = state.dailyNotes[date];
+    const next = changeNote(prev, date, change);
+    if (!prev && !next) return Promise.resolve();
+    const dailyNotes = { ...state.dailyNotes };
+    if (next) dailyNotes[date] = next;
+    else delete dailyNotes[date];
+    emit({ dailyNotes });
+    return persister.setDailyNote(next ?? { date, mood: null, sleepHours: null });
+  },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);
     const activities = i >= 0 ? state.activities.map((x) => (x.id === a.id ? a : x)) : [...state.activities, a];
@@ -404,6 +438,7 @@ export const appStore = {
         streaks: state.streaks ? '1' : '0',
         streakGrace: String(state.streakGrace),
       },
+      dailyNotes: Object.values(state.dailyNotes),
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -424,6 +459,9 @@ export const appStore = {
     for (const a of incoming) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
+    // The days' moods and hours of sleep (TR-95), in the same write: on a Merge a value the backup has wins and one
+    // only the phone has stays; a Replace takes the phone's away with the rest. A backup made before them has none.
+    const { notes: dailyNotes, written } = mergeNotes(mode === 'merge' ? state.dailyNotes : {}, snap.dailyNotes ?? []);
     // The wipe takes the settings table with it; write back what this session still shows, so the next
     // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
     const keep: Record<string, string> = mode === 'replace' ? {
@@ -437,12 +475,13 @@ export const appStore = {
       analyticsOptOut: state.analyticsOptOut ? '1' : '0',
       streaks: state.streaks ? '1' : '0',
       streakGrace: String(state.streakGrace),
+      wellness: state.wellness ? '1' : '0',
       seeded: '1',
       lastTab,
       ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
-    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
-    emit({ activities: [...byId.values()], logs });
+    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written });
+    emit({ activities: [...byId.values()], logs, dailyNotes });
     return archived;
   },
   /**
@@ -461,7 +500,8 @@ export const appStore = {
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
-    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS });
+    // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it (TR-95).
+    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
   },
 };
 
@@ -491,6 +531,11 @@ export function useLogLookup(): LogLookup {
 
 export function useLog(activityId: string, date: DateKey): Log | null {
   return useAppStore((s) => s.logs[logKey(activityId, date)] ?? null);
+}
+
+/** The mood and hours of sleep of `date`, or null for a day with neither (TR-95). */
+export function useDailyNote(date: DateKey): DailyNote | null {
+  return useAppStore((s) => s.dailyNotes[date] ?? null);
 }
 
 export function useActivity(id: string | undefined): Activity | undefined {
