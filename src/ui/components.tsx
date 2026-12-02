@@ -3,8 +3,9 @@
  * Every color comes from the theme; every size from the tokens.
  */
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { t } from '../i18n';
 import { UIIcon, type UIIconKey } from './icons';
 import { useReduceMotion } from './motion';
 import { usePressState } from './states';
@@ -76,11 +77,11 @@ export function Button({ label, variant = 'primary', tone = 'accent', icon, glyp
  * A control that is only words (Unarchive, Skip, Not now): in `color` at rest, the accent text hovered or pressed, as
  * the canvas hovers Settings' rows (TR-150).
  */
-export function TextLink({ label, color, onPress, style, hitSlop, testID }: { label: string; color: string; onPress: () => void; style?: StyleProp<ViewStyle>; hitSlop?: PressableProps['hitSlop']; testID?: string }) {
+export function TextLink({ label, color, onPress, style, hitSlop, testID, accessibilityLabel }: { label: string; color: string; onPress: () => void; style?: StyleProp<ViewStyle>; hitSlop?: PressableProps['hitSlop']; testID?: string; accessibilityLabel?: string }) {
   const th = useTheme();
   const ui = usePressState();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" hitSlop={hitSlop} {...ui.handlers} style={[style, ui.focused && focusRing(th)]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} hitSlop={hitSlop} {...ui.handlers} style={[style, ui.focused && focusRing(th)]}>
       <Text style={[styles.link, { color: stateInk(th, color, ui) }]}>{label}</Text>
     </Pressable>
   );
@@ -91,12 +92,12 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
   return <View style={[styles.card, { backgroundColor: th.surface, borderColor: th.line }, style]}>{children}</View>;
 }
 
-export function Tag({ label, tone = 'neutral' }: { label: string; tone?: 'accent' | 'neutral' | 'outline' }) {
+export function Tag({ label, tone = 'neutral', style }: { label: string; tone?: 'accent' | 'neutral' | 'outline'; style?: StyleProp<ViewStyle> }) {
   const th = useTheme();
   const bg = tone === 'accent' ? th.accentTint : tone === 'neutral' ? th.surface2 : 'transparent';
   const color = tone === 'accent' ? th.accentTagText : tone === 'neutral' ? th.text : th.accent;
   return (
-    <View style={[styles.tag, { backgroundColor: bg, borderColor: tone === 'outline' ? th.accent : 'transparent' }]}>
+    <View style={[styles.tag, { backgroundColor: bg, borderColor: tone === 'outline' ? th.accent : 'transparent' }, style]}>
       <Text style={[styles.tagLabel, { color }]}>{label}</Text>
     </View>
   );
@@ -178,36 +179,62 @@ export function Ring({ pct, size = 104, stroke = 7, radius: radius_, children }:
   );
 }
 
+/** One option of a Seg: its test id is for the end-to-end flows and changes nothing on screen. */
+interface SegChoice<T extends string> {
+  value: T;
+  label: string;
+  /** A small label after the option's words: the "Pro" of an option that needs TraceRoutine Pro (src/store/entitlements.ts). */
+  tag?: string;
+  /** What a screen reader adds after the option's name: where a tap leads when it is not to the option itself. */
+  hint?: string;
+  testID?: string;
+}
+
+/**
+ * Nocturne's segmented control. With `tabs` its options are the tabs of a screen (the new-activity screen's "New" and
+ * "Templates", TR-93): they look the same, and a screen reader names them tabs instead of choices. iOS has no tab
+ * role for a view, so there each is named as the tab bar names its own, "New, tab, 1 of 2", in the app's language
+ * (app/(tabs)/_layout.tsx); TalkBack says the role itself.
+ */
 export function Seg<T extends string>({
   options,
   value,
   onChange,
+  tabs,
 }: {
-  options: { value: T; label: string }[];
+  options: SegChoice<T>[];
   value: T;
   onChange: (v: T) => void;
+  tabs?: boolean;
 }) {
   const th = useTheme();
   return (
-    <View style={[styles.seg, { borderColor: th.line }]} accessibilityRole="radiogroup">
-      {options.map((o, i) => (
-        <SegOption key={o.value} label={o.label} on={o.value === value} first={i === 0} onPress={() => onChange(o.value)} />
-      ))}
+    <View style={[styles.seg, { borderColor: th.line }]} accessibilityRole={tabs ? 'tablist' : 'radiogroup'}>
+      {options.map((o, i) => {
+        const said = o.tag ? `${o.label}, ${o.tag}` : o.label;
+        const name = tabs && Platform.OS === 'ios' ? t('tabs.named', { name: said, n: i + 1, count: options.length }) : o.tag ? said : undefined;
+        return <SegOption key={o.value} label={o.label} name={name} tag={o.tag} hint={o.hint} testID={o.testID} role={tabs ? 'tab' : 'radio'} on={o.value === value} first={i === 0} onPress={() => onChange(o.value)} />;
+      })}
     </View>
   );
 }
 
 /**
  * One option of a Seg: the chosen one on the accent tint. Hovered and pressed each takes the secondary tints, the chosen
- * one's mixed into its accent tint (TR-150), and the focus ring inside.
+ * one's mixed into its accent tint (TR-150), and the focus ring inside. A tagged option draws its tag beside its words,
+ * and a screen reader hears both ("Templates, Pro"): `name` is what it says when that is more than the words drawn.
  */
-function SegOption({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) {
+function SegOption({ label, name, tag, hint, testID, role, on, first, onPress }: { label: string; name?: string; tag?: string; hint?: string; testID?: string; role: 'radio' | 'tab'; on: boolean; first: boolean; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
   const ground = on ? th.accentTint : undefined;
+  const words = <Text style={[styles.segLabel, { color: on ? th.onAccentTint : th.muted }]}>{label}</Text>;
   return (
     <Pressable
-      accessibilityRole="radio"
+      testID={testID}
+      accessibilityRole={role}
+      accessibilityLabel={name}
+      accessibilityHint={hint}
       accessibilityState={{ selected: on }}
       onPress={onPress}
       {...ui.handlers}
@@ -217,7 +244,14 @@ function SegOption({ label, on, first, onPress }: { label: string; on: boolean; 
         { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground },
         ui.focused && focusRing(th, true),
       ]}>
-      <Text style={[styles.segLabel, { color: on ? th.onAccentTint : th.muted }]}>{label}</Text>
+      {tag ? (
+        <View style={styles.segTagged}>
+          {words}
+          <Tag label={tag} tone="accent" style={styles.segTag} />
+        </View>
+      ) : (
+        words
+      )}
     </Pressable>
   );
 }
@@ -299,4 +333,6 @@ const styles = StyleSheet.create({
   segItem: { flex: 1, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space[2] },
   segDivider: { borderLeftWidth: 1 },
   segLabel: { fontFamily: font.medium, fontSize: font.size.label },
+  segTagged: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  segTag: { alignSelf: 'center' },
 });

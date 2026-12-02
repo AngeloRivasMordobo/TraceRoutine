@@ -550,6 +550,54 @@
     "asForm": "Formulario",
     "cycleSteps": "Para cambiar los pasos, usa el formulario."
   },
+  "templates": {
+    "tabNew": "Nueva",
+    "tabTemplates": "Plantillas",
+    "pro": "Pro",
+    "proHint": "Abre Ajustes",
+    "intro": "Cada una crea sus actividades con la frecuencia ya puesta. Puedes cambiarlas antes de guardar.",
+    "count": "{n} actividades",
+    "countOne": "1 actividad",
+    "all": "Todas las plantillas",
+    "reviewHelp": "Quita las que no quieras, o abre una para cambiarla antes de guardar.",
+    "editNamed": "Editar {name}",
+    "create": "Crear {n} actividades",
+    "created": "{n} actividades creadas — ya están en tu cuadrícula",
+    "done": "Listo",
+    "fit": "Solo caben {n} de estas {total}: puede haber {limit} actividades activas a la vez. Quita algunas para continuar.",
+    "fitOne": "Solo cabe 1 de estas {total}: puede haber {limit} actividades activas a la vez. Quita algunas para continuar.",
+    "fitNone": "No cabe ninguna: puede haber {limit} actividades activas a la vez. Para añadirlas, archiva primero una que ya no uses (su historial se conserva).",
+    "fitNoneOne": "No cabe: puede haber {limit} actividades activas a la vez. Para añadirla, archiva primero una que ya no uses (su historial se conserva).",
+    "items": {
+      "pushPullLegs": {
+        "name": "Empuje / Jalón / Pierna",
+        "about": "Un ciclo con día de descanso. Espera a que hagas cada paso."
+      },
+      "skincare": {
+        "name": "Cuidado de la piel",
+        "about": "Retinol día por medio y limpieza todos los días.",
+        "retinol": "Retinol",
+        "cleanse": "Limpieza"
+      },
+      "treatment": {
+        "name": "Tratamiento día por medio",
+        "about": "Sigue el calendario y tiene fecha de fin."
+      },
+      "morning": {
+        "name": "Rutina de la mañana",
+        "about": "Agua, estirar y unos minutos de lectura, todos los días.",
+        "water": "Tomar agua",
+        "stretch": "Estirar",
+        "read": "Leer 10 minutos"
+      },
+      "study": {
+        "name": "Estudio",
+        "about": "Estudiar unas veces por semana, los días que elijas, y repasar en días fijos.",
+        "study": "Estudiar",
+        "review": "Repasar"
+      }
+    }
+  },
   "notFound": {
     "body": "Esta pantalla no existe.",
     "goToday": "Ir a Hoy"

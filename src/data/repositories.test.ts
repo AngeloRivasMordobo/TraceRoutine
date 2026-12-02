@@ -8,6 +8,7 @@ import type { Activity } from '../engine/types';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { ActivityRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
 import { MIGRATIONS, SCHEMA_VERSION } from './schema';
+import { templateActivities, TEMPLATES } from '../templates';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
@@ -124,5 +125,26 @@ describe.skipIf(!sqlite)('a backup written into SQLite (TR-66)', () => {
     expect(await contents(db)).toEqual(before);
     await writeImport(db, { wipe: false, settings: {}, activities: [walk], logs: [] }); // no transaction was left open
     expect((await contents(db)).activities).toEqual(['run', 'walk']);
+  });
+});
+
+describe.skipIf(!sqlite)("a template's activities written into SQLite at once (TR-93)", () => {
+  it('come back as they were created, each template in its order, after the activities the phone had', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save(run);
+    let n = 0;
+    const made = TEMPLATES.map((tpl) => templateActivities(tpl, { today: '2026-12-02', lang: 'es', newId: () => `t${++n}` }));
+    // One write per template, as appStore.createActivities sends it: several rows in the same second.
+    for (const list of made) await writeImport(db, { wipe: false, settings: {}, activities: list, logs: [] });
+    const back = await activities.list();
+    expect(back.map((a) => a.id)).toEqual(['run', ...made.flat().map((a) => a.id)]);
+    for (const a of made.flat()) {
+      const read = back.find((b) => b.id === a.id)!;
+      expect(read, a.name).toMatchObject({ name: a.name, icon: a.icon, color: a.color, record: a.record, start: a.start, end: a.end, reminder: a.reminder, archived: false, archivedOn: null });
+      expect(read.freq, a.name).toMatchObject({ type: a.freq.type, n: a.freq.n, times: a.freq.times, days: a.freq.days, anchor: a.freq.anchor });
+      expect(read.freq.steps?.map((st) => [st.label, !!st.rest]), a.name).toEqual(a.freq.steps?.map((st) => [st.label, !!st.rest]));
+    }
   });
 });

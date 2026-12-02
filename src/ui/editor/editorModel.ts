@@ -127,6 +127,20 @@ export function holdBack(editor: { isFocused(): boolean; canGoBack(): boolean },
 }
 
 /**
+ * The listener the editor gives Android's back button while it shows a step of its own inside the screen: a
+ * template's review, or the form of one of its activities (TR-93). Back goes one step back, as the editor's arrow does
+ * there, and the press is kept (true), so the screen stays. With another screen over the editor the press is that
+ * screen's (false).
+ */
+export function holdStep(editor: { isFocused(): boolean }, back: () => void): () => boolean {
+  return () => {
+    if (!editor.isFocused()) return false;
+    back();
+    return true;
+  };
+}
+
+/**
  * Where an editor with nothing under it belongs, where Discard leaves it for (TR-159): the first activity's, the
  * screen that opened it; any other, the tabs, which open on Today.
  */

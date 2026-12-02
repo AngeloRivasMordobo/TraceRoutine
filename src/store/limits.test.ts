@@ -14,6 +14,7 @@ import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, i
 const NOT_AN_UPSELL: Record<string, string> = {
   'today.freeDay': '"Free day" / "Día libre": a day with nothing due',
   'today.confirm': '"Listo" is the Spanish "Done" button',
+  'templates.done': '"Listo" is the Spanish "Done" button, under a template\'s activity in the editor',
   'stats.tooEarly': '"Aún es pronto": too early to tell',
   'stats.tooEarlyPatterns': '"Aún es pronto": too early to tell',
 };

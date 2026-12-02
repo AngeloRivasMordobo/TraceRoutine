@@ -324,6 +324,23 @@ export const appStore = {
     void persister.saveActivity(a);
   },
   /**
+   * Several new activities at once, as a template creates them (TR-93): all of them, or none (false) when the limit
+   * of active activities has no place for every one, counted as each is added (`passesActiveLimit`). The screens
+   * change once, so the reminders are planned once, and the database takes them in one write, all or none, in their
+   * order (`importAll`, TR-66), as a backup's activities go in.
+   */
+  createActivities(list: readonly Activity[]): boolean {
+    if (!list.length) return false;
+    let activities = state.activities;
+    for (const a of list) {
+      if (passesActiveLimit(activities, a, state.today)) return false;
+      activities = [...activities.filter((x) => x.id !== a.id), a];
+    }
+    emit({ activities });
+    void persister.importAll({ wipe: false, settings: {}, activities: [...list], logs: [] });
+    return true;
+  },
+  /**
    * Archive an activity or bring it back. Bringing one back when the active limit is already reached
    * changes nothing and returns false, so the caller can say why; archiving always succeeds.
    * Archiving keeps the day (`archivedOn`), where the stats end its history (TR-115); bringing it back clears it,

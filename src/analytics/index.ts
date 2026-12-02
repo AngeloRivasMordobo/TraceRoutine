@@ -17,7 +17,7 @@ export interface Sink {
 
 /** Only these property keys leave the app. Anything else is dropped. */
 export const ALLOWED_PROPS: Record<EventName, readonly string[]> = {
-  create_activity: ['type', 'anchor', 'first_activity', 'editor_variant'],
+  create_activity: ['type', 'anchor', 'first_activity', 'editor_variant', 'template'],
   complete: ['type', 'source'],
   minimum: ['type', 'source'],
   skip: ['reason'],

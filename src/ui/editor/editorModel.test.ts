@@ -5,7 +5,7 @@ import { activePreset, addDays, applyPreset, eachDay, isDue, monthRange, simulat
 import { DEFAULT_CYCLE_STEPS, defaultRule } from '../../engine/presets';
 import { LANGS, localizedCycleSteps, t, tCount } from '../../i18n';
 import { buildMonthGrid } from '../month/gridModel';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, editorHome, ERROR_ORDER, firstError, holdBack, holdUnsaved, isValidTime, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, stepDrag, stepDropIndex, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, dateToTime, DRAFT_ERROR_TEXT, editorHome, ERROR_ORDER, firstError, holdBack, holdStep, holdUnsaved, isValidTime, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, stepDrag, stepDropIndex, timeToDate, toggleWeekday, validateDraft, withType } from './editorModel';
 
 const TODAY = '2026-08-27';
 
@@ -175,6 +175,34 @@ describe('editor model', () => {
       expect(screen, why).toMatch(/const close = \(\) => \(router\.canGoBack\(\) \? dismiss\(\) : leaveHome\(\)\);/);
       expect(screen, why).toMatch(/const cancel = \(\) => \(touched \? askDiscard\(close\) : close\(\)\);/);
       expect(screen, why).toMatch(/<Button variant="icon" icon="back" [^>]*label=\{t\('editor\.cancel'\)\} onPress=\{cancel\} \/>/);
+    });
+  });
+  describe("Android's back inside a template's review or the form of one of its activities (TR-93)", () => {
+    // Both are steps inside the editor's screen, so the navigator's back would close the whole screen, review and all.
+    it('goes one step back and keeps the press, so the screen stays', () => {
+      let stepped = 0;
+      expect(holdStep({ isFocused: () => true }, () => { stepped += 1; })()).toBe(true);
+      expect(stepped).toBe(1);
+    });
+    it('leaves the press alone while the editor is not the screen on top, read as back is pressed', () => {
+      let stepped = 0;
+      let focused = false;
+      const listener = holdStep({ isFocused: () => focused }, () => { stepped += 1; });
+      expect(listener()).toBe(false);
+      expect(stepped).toBe(0);
+      focused = true;
+      expect(listener()).toBe(true);
+    });
+    it('is what the editor gives Android\'s back there, after the listener for unsaved changes, so it hears the press first', () => {
+      const screen = readFileSync(fileURLToPath(new URL('../../../app/editor.tsx', import.meta.url)), 'utf8');
+      const why = "app/editor.tsx listens to Android's back while a template is reviewed or one of its activities is in the form (TR-93): find where it does now and update this test";
+      expect(screen, why).toMatch(/const stepBack = part \? leavePart : review && pane === 'templates' \? leaveReview : null;/);
+      expect(screen, why).toMatch(/if \(Platform\.OS !== 'android' \|\| !stepBack\) return;\s*const back = BackHandler\.addEventListener\('hardwareBackPress', holdStep\(navigation, stepBack\)\);\s*return \(\) => back\.remove\(\);\s*\}, \[navigation, stepBack, touched\]\);/);
+      // React Native asks the listener added last first: this one is added after the one that asks about unsaved changes.
+      expect(screen.indexOf('holdStep(navigation, stepBack)'), why).toBeGreaterThan(screen.indexOf('holdBack(navigation, () => askDiscard(leaveHome))'));
+      // The steps back themselves: each asks first only when it has changes to lose.
+      expect(screen, why).toMatch(/const leavePart = useCallback\(\(\) => \(partTouched \? askDiscard\(templatesFlow\.drop\) : templatesFlow\.drop\(\)\), \[partTouched, askDiscard\]\);/);
+      expect(screen, why).toMatch(/const leaveReview = useCallback\(\(\) => \(reviewEdited \? askDiscard\(templatesFlow\.close\) : templatesFlow\.close\(\)\), \[reviewEdited, askDiscard\]\);/);
     });
   });
   it('has a message for every error, in both languages (an invalid start showed the key "editor.errStart")', () => {
