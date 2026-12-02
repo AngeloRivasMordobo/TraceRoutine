@@ -19,7 +19,7 @@ vi.mock('../qa', () => ({
 }));
 
 const LINK = 'traceroutine://qa/seed?today=2026-08-26&lang=es';
-const SEED: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample' };
+const SEED: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample', pro: false };
 
 /** A new run of the app: the links, the seeds and app/+native-intent.tsx as they load, the app opened from its icon. */
 async function launch() {
@@ -66,8 +66,11 @@ afterEach(() => { qa.build = false; });
 describe('reading the QA link (TR-76)', () => {
   it('reads the day, the language and what the app holds, the sample unless the link says otherwise', () => {
     expect(readQaSeed(LINK)).toEqual(SEED);
-    expect(readQaSeed('traceroutine://qa/seed?today=2026-12-31&lang=en&data=empty')).toEqual({ today: '2026-12-31', lang: 'en', data: 'empty' });
-    expect(readQaSeed('traceroutine://qa/seed?data=first-launch&lang=es&today=2027-01-01')).toEqual({ today: '2027-01-01', lang: 'es', data: 'first-launch' });
+    expect(readQaSeed('traceroutine://qa/seed?today=2026-12-31&lang=en&data=empty')).toEqual({ today: '2026-12-31', lang: 'en', data: 'empty', pro: false });
+    // Pro is on only for pro=1, until the app is relaunched (src/store/entitlements.ts).
+    expect(readQaSeed('traceroutine://qa/seed?today=2026-12-31&lang=en&pro=1')).toEqual({ today: '2026-12-31', lang: 'en', data: 'sample', pro: true });
+    expect(readQaSeed('traceroutine://qa/seed?today=2026-12-31&lang=en&pro=yes')?.pro).toBe(false);
+    expect(readQaSeed('traceroutine://qa/seed?data=first-launch&lang=es&today=2027-01-01')).toEqual({ today: '2027-01-01', lang: 'es', data: 'first-launch', pro: false });
   });
   it('reads it with two slashes or three, a trailing slash, in capitals, escaped and with parameters it does not use', () => {
     for (const url of [
@@ -157,7 +160,7 @@ describe('the QA link in a QA build (TR-76)', () => {
     await settled();
     const { applied } = store(app); // app/_layout.tsx, once the store has loaded
     await settled();
-    expect(applied).toEqual([{ today: '2026-08-26', lang: 'en', data: 'first-launch' }]);
+    expect(applied).toEqual([{ today: '2026-08-26', lang: 'en', data: 'first-launch', pro: false }]);
   });
   it('at launch, wins over the tab the app was left on, as any link that names a screen does (TR-146)', async () => {
     const app = await launch();
@@ -176,7 +179,7 @@ describe('the QA link in a QA build (TR-76)', () => {
     const { applied } = store(app);
     expect(await first).toBe('/');
     expect(await second).toBe('/');
-    expect(applied).toEqual([{ today: '2026-09-01', lang: 'en', data: 'empty' }]);
+    expect(applied).toEqual([{ today: '2026-09-01', lang: 'en', data: 'empty', pro: false }]);
   });
   it('applies each seed in turn once the store has loaded, and stops when the store takes its side back', async () => {
     const app = await launch();

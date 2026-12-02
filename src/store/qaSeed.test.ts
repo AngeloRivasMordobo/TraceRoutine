@@ -68,7 +68,7 @@ vi.mock('expo-notifications', () => ({
   },
 }));
 
-const SAMPLE: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample' };
+const SAMPLE: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample', pro: false };
 /** The clock of every test: a Saturday in November, three months after the seeded day. */
 const NOW = new Date(2026, 10, 28, 7, 0);
 const walk: Activity = { id: 'walk', name: 'Walk', icon: 'run', color: 'sky', record: 'check', start: '2026-11-01', end: null, reminder: '09:00', freq: { type: 'daily' } };
@@ -131,10 +131,10 @@ describe('the QA start in a QA build (TR-76)', () => {
   });
   it('holds nothing with data=empty, and nothing and the onboarding with data=first-launch', async () => {
     const app = await launch();
-    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'en', data: 'empty' });
+    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'en', data: 'empty', pro: false });
     expect(app.appStore.getState()).toMatchObject({ today: '2026-08-26', lang: 'en', onboarded: true, activities: [], logs: {} });
     expect(disk.imports.at(-1)).toEqual({ wipe: true, settings: { lang: 'en', seeded: '1', analyticsOptOut: '0', onboarded: '1' }, activities: [], logs: [] });
-    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'es', data: 'first-launch' });
+    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'es', data: 'first-launch', pro: false });
     expect(app.appStore.getState()).toMatchObject({ today: '2026-08-26', lang: 'es', onboarded: false, activities: [], logs: {} });
     // As on a first launch, nothing says the onboarding was seen.
     expect(disk.imports.at(-1)).toEqual({ wipe: true, settings: { lang: 'es', seeded: '1', analyticsOptOut: '0' }, activities: [], logs: [] });
@@ -193,6 +193,15 @@ describe('the QA start in a QA build (TR-76)', () => {
     expect(app.appStore.pinnedToday()).toBeNull();
     expect(app.appStore.lastTab()).toBe('stats');
   });
+  it('turns Pro on with pro=1, and off again with the next seed without it', async () => {
+    const app = await launch();
+    const { hasPro } = await import('./entitlements');
+    expect(hasPro()).toBe(false);
+    await app.appStore.seedForQa({ ...SAMPLE, pro: true });
+    expect(hasPro()).toBe(true);
+    await app.appStore.seedForQa(SAMPLE);
+    expect(hasPro()).toBe(false);
+  });
 });
 
 describe('the QA start in a store build (TR-76)', () => {
@@ -200,7 +209,8 @@ describe('the QA start in a store build (TR-76)', () => {
     qa.build = false;
     const app = await launch();
     const before = app.appStore.getState();
-    await app.appStore.seedForQa(SAMPLE);
+    await app.appStore.seedForQa({ ...SAMPLE, pro: true });
+    expect((await import('./entitlements')).hasPro()).toBe(false);
     expect(disk.imports).toEqual([]);
     expect(app.appStore.getState()).toBe(before);
     expect(app.appStore.pinnedToday()).toBeNull();

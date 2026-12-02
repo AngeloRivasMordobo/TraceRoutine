@@ -3,7 +3,8 @@
  * first. Only a QA build (src/qa.ts) takes it: app/+native-intent.tsx hands it here, and the store
  * replaces everything with that start (`appStore.seedForQa`) and pins "today" to the link's date until the app is
  * relaunched. `data` says what the app then holds: the sample activities and their logs (`sample`, the default),
- * none (`empty`), or none and the onboarding, as on a first launch (`first-launch`). In any other build the link is
+ * none (`empty`), or none and the onboarding, as on a first launch (`first-launch`). `pro=1` turns Pro on with it
+ * (src/store/entitlements.ts), until the app is relaunched; without it Pro is off. In any other build the link is
  * one like any other the app has no screen for. Pure TypeScript, so app/+native-intent.tsx and Vitest read it
  * without React Native.
  */
@@ -20,6 +21,8 @@ export interface QaSeed {
   today: DateKey;
   lang: Lang;
   data: QaData;
+  /** Whether Pro is on until the app is relaunched (`pro=1`), to test the Pro features before the purchase exists. */
+  pro: boolean;
 }
 
 /** traceroutine://qa/seed, the scheme and the path in any case, with two slashes or three and a trailing slash, then the query. */
@@ -46,7 +49,7 @@ export function readQaSeed(url: string): QaSeed | null {
   const lang = params.get('lang');
   const data = params.get('data') ?? 'sample';
   if (!isValidKey(today) || !isLang(lang) || !(QA_DATA as readonly string[]).includes(data)) return null;
-  return { today, lang, data: data as QaData };
+  return { today, lang, data: data as QaData, pro: params.get('pro') === '1' };
 }
 
 type Apply = (seed: QaSeed) => Promise<void>;
