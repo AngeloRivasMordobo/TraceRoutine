@@ -43,6 +43,8 @@ type Props = {
   /** A view a screen reader skips, with all it holds: Android's and iOS's words for it. */
   importantForAccessibility?: string;
   accessibilityElementsHidden?: boolean;
+  /** How the end-to-end flows find a control (TR-76). */
+  testID?: string;
   style?: unknown;
 };
 
@@ -154,10 +156,11 @@ export const platform = {
 
 /**
  * Every Pressable of the last renders, by its label (or its text), with its hint, its handlers, its style (unpressed,
- * flattened), its hit slop and the screen reader's actions on it.
+ * flattened), its hit slop, the screen reader's actions on it and its test id, when it has one.
  */
 export const pressables: {
   label: string;
+  testID?: string;
   hint?: string;
   onPress?: () => unknown;
   onLongPress?: () => unknown;
@@ -215,8 +218,8 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, accessibilityHint, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), hint: accessibilityHint, onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
+  Pressable: function Pressable({ children, accessibilityLabel, accessibilityHint, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, testID, style }: Props) {
+    pressables.push({ label: accessibilityLabel ?? textOf(children), ...(testID ? { testID } : {}), hint: accessibilityHint, onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
     return createElement(
       'button',
       { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), 'aria-selected': attr(accessibilityState?.selected), ...colours(style) },

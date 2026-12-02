@@ -63,7 +63,12 @@
     "hintClose": "Cerrar pista",
     "skippedUndo": "toca el círculo para deshacer",
     "skippedNext": "el siguiente es {when}",
-    "skippedNextFlex": "el siguiente, cuando tú elijas esta semana"
+    "skippedNextFlex": "el siguiente, cuando tú elijas esta semana",
+    "doneWord": "hechas",
+    "minShort": "Mín",
+    "tileMinimum": "{name}: registrar la mínima",
+    "tileSkip": "{name}: omitir hoy",
+    "hintBlocks": "Toca el círculo para completar · «{min}» para la mínima · «{skip}» para omitir hoy"
   },
   "freq": {
     "daily": "Todos los días",

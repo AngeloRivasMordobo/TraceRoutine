@@ -3262,3 +3262,222 @@ describe('Every activity in one colour, when Settings → Appearance says so (TR
     expect(layout).toMatch(/<ThemeProvider mode=\{themeMode\}[^>]*\baccentMode=\{accentMode\}/);
   });
 });
+
+describe('Today as blocks, when Settings → Appearance says so (TR-98)', () => {
+  // The canvas's "Bloques" (1f): the day's ring over tiles two across, each with its name, its line, its check and the
+  // words "Min" and "Skip". Everything a row does, a tile does, with the same handlers: the list stays the default.
+  const DAY = '2026-08-27';
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${DAY}T12:00:00`)); // a Thursday
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    appStore.upsertActivity({ ...newDraft('tea', '2026-08-10'), name: 'Tea', color: 'amber', minimal: 'One sip', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('read', '2026-08-10'), name: 'Read', color: 'sky', record: 'amount', unit: 'pages', reminder: null, freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('swim', '2026-08-10'), name: 'Swim', color: 'teal', reminder: null, freq: { type: 'perWeek', times: 2 } });
+    // Every 2 days from yesterday: not due today, so it is "Coming up".
+    appStore.upsertActivity({ ...newDraft('later', '2026-08-26'), name: 'Later', reminder: null, freq: { type: 'everyN', n: 2, anchor: 'calendar' } });
+  });
+  afterEach(() => {
+    shapes.on = false;
+    appStore.setTodayLayout('list');
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    vi.restoreAllMocks();
+  });
+  const stateOf = (id: string) => logLookup(appStore.getState().logs)(id, DAY);
+  const blocks = (os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark') => {
+    appStore.setTodayLayout('blocks');
+    return render(Today, os, lang, mode);
+  };
+  const list = (os: 'ios' | 'android', lang: Lang) => {
+    appStore.setTodayLayout('list');
+    return render(Today, os, lang);
+  };
+  /** The tile actions' names for a screen reader, which a row does not have. */
+  const tileActions = (lang: Lang) => ['Tea', 'Read', 'Swim'].flatMap((name) => [t('today.tileMinimum', { name }, lang), t('today.tileSkip', { name }, lang)]);
+  const ring = /<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true"><div><svg>/;
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws the day's ring and a tile per activity due, with the name, the line and the check a row has (${os}, ${lang})`, () => {
+        const row = list(os, lang);
+        const rowControls = pressables.map((p) => ({ label: p.label, hint: p.hint, testID: p.testID, actions: p.actions.map((a) => a.name) }));
+        expect(row.html).not.toMatch(ring);
+        const tile = blocks(os, lang);
+        const tileControls = pressables.map((p) => ({ label: p.label, hint: p.hint, testID: p.testID, actions: p.actions.map((a) => a.name) }));
+        // The ring: how many are done of how many, and the canvas's word under it. A screen reader skips it, since the
+        // line above it says so in words.
+        expect(tile.html).toMatch(ring);
+        expect(tile.text).toContain(`${t('today.doneOf', { done: 0, total: 3 }, lang)} 0 /3 ${t('today.doneWord', undefined, lang)}`);
+        // Every control of the list is there, named as it was, with its test id; a tile adds its two words.
+        const added = tileActions(lang);
+        expect(tileControls.filter((c) => !added.includes(c.label)).sort((a, b) => a.label.localeCompare(b.label))).toEqual([...rowControls].sort((a, b) => a.label.localeCompare(b.label)));
+        expect(tileControls.filter((c) => added.includes(c.label)).map((c) => [c.label, c.testID])).toEqual([
+          [added[0], 'tile-min-tea'], [added[1], 'tile-skip-tea'], [added[2], 'tile-min-read'], [added[3], 'tile-skip-read'], [added[4], 'tile-min-swim'], [added[5], 'tile-skip-swim'],
+        ]);
+        expect(tileControls.filter((c) => c.testID?.startsWith('check-') || c.testID?.startsWith('row-')).map((c) => c.testID)).toEqual(['row-tea', 'check-tea', 'row-read', 'check-read', 'row-swim', 'check-swim']);
+        // The words under each check, as the canvas writes them, and the hint that names them where a row's names its swipe.
+        const [min, skip] = [t('today.minShort', undefined, lang), t('today.skip', undefined, lang)];
+        expect(tile.text.split(` ${min} ${skip}`).length - 1).toBe(3);
+        expect(tile.text).toContain(t('today.hintBlocks', { min, skip }, lang));
+        expect(tile.text).not.toContain(t('today.hint', undefined, lang));
+        expect(row.text).toContain(t('today.hint', undefined, lang));
+        // The line under each name is the row's: the frequency, the week's count, the minimum.
+        expect(tile.text).toContain(`Tea ${freqLabel({ type: 'daily' }, lang)} · ${t('today.minPrefix', { text: 'One sip' }, lang)}`);
+        expect(tile.text).toContain(`Swim ${t('today.thisWeek', { done: 0, times: 2 }, lang)}`);
+        // "Coming up" stays under the tiles.
+        expect(tile.text).toContain(`${t('today.comingUp', undefined, lang).toUpperCase()} Later ${t('dates.tomorrow', undefined, lang)}`);
+      });
+      it(`marks done with a tap on a tile's check, the minimum with a hold or with "Min", and asks how much where a row does (${os}, ${lang})`, () => {
+        const pop = vi.spyOn(reactNativeStub.Animated, 'sequence');
+        blocks(os, lang);
+        press(t('today.markDone', { name: 'Tea' }, lang));
+        expect(stateOf('tea')).toBe('done');
+        blocks(os, lang);
+        press(t('today.undo', { name: 'Tea' }, lang)); // a second tap undoes, quietly
+        expect(stateOf('tea')).toBeNull();
+        blocks(os, lang);
+        longPress(t('today.markDone', { name: 'Tea' }, lang));
+        expect(stateOf('tea')).toBe('min');
+        blocks(os, lang);
+        press(t('today.tileMinimum', { name: 'Swim' }, lang));
+        expect(stateOf('swim')).toBe('min');
+        // Done, the minimum and the minimum again: the canvas's pop and the light haptic each time, and none for the undo.
+        expect(haptics.played).toEqual(Array(3).fill(FEEL.done[os]));
+        expect(pop).toHaveBeenCalledTimes(3);
+        // Read is logged as an amount: its check opens the value sheet, and logs nothing by itself.
+        blocks(os, lang);
+        press(t('today.markDone', { name: 'Read' }, lang));
+        expect(stateOf('read')).toBeNull();
+        // A screen reader finds the minimum and the skip among the check's actions, as on a row.
+        accessibilityAction(t('today.markDone', { name: 'Read' }, lang), 'minimum');
+        expect(stateOf('read')).toBe('min');
+        expect(pressables.find((p) => p.testID === 'check-read')?.actions).toEqual([{ name: 'minimum', label: t('today.didMinimum', undefined, lang) }, { name: 'skip', label: t('today.skip', undefined, lang) }]);
+      });
+    }
+  }
+  it('counts in the ring and the bar what the tiles log', () => {
+    appStore.setLog('tea', DAY, 'done');
+    appStore.setLog('swim', DAY, 'min');
+    appStore.setLog('read', DAY, 'skip');
+    const { text } = blocks('ios', 'en');
+    expect(text).toContain('2 of 3 done 2 /3 done');
+  });
+  it('sends the events a row sends: "complete" for the check and "minimum" for Min, with the frequency type alone', () => {
+    const events: [string, unknown][] = [];
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    try {
+      blocks('android', 'en');
+      press('Tea: mark as done');
+      press('Swim: log the minimum');
+      expect(events).toEqual([['complete', { type: 'daily' }], ['minimum', { type: 'perWeek' }]]);
+    } finally {
+      setAnalyticsSink({ track: () => {} });
+    }
+  });
+  for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+    it(`draws a tile logged, skipped or pointed out as the canvas does, in its colour (${mode})`, () => {
+      shapes.on = true;
+      appStore.setLog('tea', DAY, 'done');
+      appStore.setLog('swim', DAY, 'min');
+      appStore.setLog('read', DAY, 'skip');
+      const { html, text } = blocks('ios', 'en', mode);
+      /** The tile that holds the row control `label`: the view just round it. */
+      const tile = (label: string) => html.match(new RegExp(`<div([^>]*)><button aria-label="${label}"`))?.[1] ?? '';
+      const [amber, teal] = [th.hues.amber, th.hues.teal];
+      // Done and the minimum: the colour at 45 % on the border and at 6 % on the ground.
+      expect(tile('Tea, Every day')).toContain(`data-bg="${mix(th.bg, amber, 0.06)}"`);
+      expect(tile('Tea, Every day')).toContain(`data-border-color="${rgba(amber, 0.45)}"`);
+      expect(tile('Swim, 1 of 2 this week, you choose when')).toContain(`data-border-color="${rgba(teal, 0.45)}"`);
+      expect(tile('Tea, Every day')).toContain('data-border-radius="12"');
+      // The checks: filled, the bottom half, and a skipped one dashed in the faint grey, each 44 across.
+      expect(html).toContain(`data-bg="${amber}" data-border-color="${amber}" data-border-width="1.5" data-border-radius="22"`);
+      expect(html).toContain(`data-bg="transparent" data-border-color="${teal}" data-border-width="1.5" data-border-radius="22"><div data-bg="${teal}"></div>`);
+      expect(html).toContain(`data-bg="transparent" data-border-color="${th.faint}" data-border-width="1.5" data-border-style="dashed" data-border-radius="22"`);
+      // A skipped tile fades as a skipped row does, its line saying when the next one is and how to undo, never cut off.
+      expect(tile('Read, the next one is tomorrow')).toContain(`data-bg="${th.bg}"`);
+      expect(html).toMatch(/<button aria-label="Read, the next one is tomorrow" role="button"[^>]* data-opacity="0.55"/);
+      expect(html).toMatch(/<div data-opacity="0.55"><button aria-label="Read: log the minimum"/); // its two words fade with it
+      expect(html).toMatch(/<span data-color="[^"]+">the next one is tomorrow · tap the circle to undo<\/span>/);
+      expect(text).not.toContain('SKIP'); // no swipe, so no label under the tile
+      // Pointed out by a reminder (TR-152): the whole colour on the border, 12 % of it on the ground, and no other tile.
+      route.params = { focus: 'swim' };
+      const pointed = blocks('android', 'en', mode).html;
+      const pointedTile = pointed.match(/<div([^>]*)><button aria-label="Swim, 1 of 2 this week, you choose when"/)?.[1] ?? '';
+      expect(pointedTile).toContain(`data-bg="${mix(th.bg, teal, 0.12)}"`);
+      expect(pointedTile).toContain(`data-border-color="${teal}"`);
+      expect(pointed.split(`data-bg="${mix(th.bg, teal, 0.12)}"`)).toHaveLength(2);
+    });
+  }
+  it("gives a tile's check the row's 48-point target round its 44-point circle, and each of its two words 44 points and half the tile", () => {
+    blocks('android', 'en');
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).toMatchObject({ width: 48, height: 48, margin: -2, alignSelf: 'center' });
+    const [min, skip] = ['tile-min-tea', 'tile-skip-tea'].map((id) => pressables.find((p) => p.testID === id)?.style);
+    expect(min).toMatchObject({ flex: 1, minHeight: 44, alignItems: 'flex-end' });
+    expect(skip).toMatchObject({ flex: 1, minHeight: 44, alignItems: 'flex-start' });
+    // The list's check stays as TR-130 left it.
+    list('android', 'en');
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).toMatchObject({ width: 48, height: 48, margin: -4 });
+    expect(pressables.find((p) => p.testID === 'check-tea')?.style).not.toHaveProperty('alignSelf');
+  });
+  it('turns the two words the accent text pressed or hovered, rings them under keyboard focus, and tints the tile from its name', () => {
+    pointer.pressed = true;
+    focus.all = true;
+    try {
+      const { html } = blocks('ios', 'en');
+      for (const word of ['Min', 'Skip']) expect(html, word).toContain(`data-color="${dark.accentText}">${word}</span>`);
+      expect(pressables.find((p) => p.testID === 'tile-min-tea')?.style).toMatchObject({ outlineColor: dark.accent, outlineOffset: -2 });
+      expect(html).toContain(`data-bg="${mix(dark.bg, dark.text, 0.14)}"`); // the tile's ground, a secondary control's pressed tint mixed in
+    } finally {
+      pointer.pressed = false;
+      focus.all = false;
+    }
+    const rest = blocks('ios', 'en').html;
+    expect(rest).toContain(`data-color="${dark.subtle}">Min</span>`);
+    expect(rest).toContain(`data-color="${dark.faint}">Skip</span>`);
+  });
+  it('opens the skip sheet from "Skip" and the menu from the name, as a row does (app/(tabs)/index.tsx)', () => {
+    // A static render cannot open a sheet: the screen's own code says which one each control asks for.
+    const screen = readFileSync(fileURLToPath(new URL('../../app/(tabs)/index.tsx', import.meta.url)), 'utf8');
+    expect(screen).toMatch(/<TileAction testID=\{`tile-skip-\$\{a\.id\}`\}[^>]*onPress=\{\(\) => setSheet\('skip'\)\} \/>/);
+    expect(screen).toMatch(/<TileAction testID=\{`tile-min-\$\{a\.id\}`\}[^>]*onPress=\{minimum\} \/>/);
+    // One check and one set of sheets, drawn in the row and in the tile alike.
+    expect(screen.split('testID={`check-${a.id}`}')).toHaveLength(2);
+    expect(screen.split('{checkButton}')).toHaveLength(3);
+    expect(screen.split('{sheets}')).toHaveLength(3);
+    expect(screen.split('testID="row-menu-minimum"')).toHaveLength(2);
+    expect(screen.split("testID={`row-${a.id}`}\n          onPress={() => setSheet('menu')}")).toHaveLength(2); // the tile's name
+  });
+  for (const lang of LANGS) {
+    it(`shows what the list shows when nothing is due: the free day, or the invitation with no activity (${lang})`, () => {
+      for (const id of ['tea', 'read', 'swim']) appStore.deleteActivity(id);
+      const free = list('ios', lang).text;
+      expect(free).toContain(t('today.freeDayBody', undefined, lang));
+      const freeBlocks = blocks('ios', lang);
+      expect(freeBlocks.text).toBe(free);
+      expect(freeBlocks.html).not.toMatch(ring);
+      appStore.deleteActivity('later');
+      const empty = list('android', lang).text;
+      expect(empty).toContain(t('today.emptyTitle', undefined, lang));
+      expect(blocks('android', lang).text).toBe(empty);
+    });
+  }
+  it('lays three tiles out two across, the last one keeping its half of the row', () => {
+    const { html } = blocks('ios', 'en');
+    // A row of tiles is a view holding two of them, or one and an empty half.
+    const names = [...html.matchAll(/<button aria-label="(Tea|Read|Swim), [^"]*"/g)].map((m) => m[1]);
+    expect(names).toEqual(['Tea', 'Read', 'Swim']);
+    expect(html).toContain(`${t('today.skip', undefined, 'en')}</span></button></div></div><div></div></div>`); // Swim's row ends with the empty half
+  });
+  it('says the new words in the product voice, in both languages', () => {
+    expect([t('today.doneWord', undefined, 'en'), t('today.minShort', undefined, 'en'), t('today.tileMinimum', { name: 'Tea' }, 'en'), t('today.tileSkip', { name: 'Tea' }, 'en')]).toEqual(['done', 'Min', 'Tea: log the minimum', 'Tea: skip today']);
+    expect([t('today.doneWord', undefined, 'es'), t('today.minShort', undefined, 'es'), t('today.tileMinimum', { name: 'Té' }, 'es'), t('today.tileSkip', { name: 'Té' }, 'es')]).toEqual(['hechas', 'Mín', 'Té: registrar la mínima', 'Té: omitir hoy']);
+    expect(t('today.hintBlocks', { min: 'Min', skip: 'Skip' }, 'en')).toBe('Tap the circle to complete · “Min” for the minimum · “Skip” to skip today');
+    expect(t('today.hintBlocks', { min: 'Mín', skip: 'Omitir' }, 'es')).toBe('Toca el círculo para completar · «Mín» para la mínima · «Omitir» para omitir hoy');
+  });
+});
