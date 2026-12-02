@@ -27,6 +27,15 @@ case "$platform" in
   android)
     adb install -r android/app/build/outputs/apk/release/app-release.apk || exit 1
     device=
+    # A launcher that stops answering while CI's emulator boots leaves "Pixel Launcher isn't responding" over the
+    # screen, and Maestro then sees that dialog's window, never the app under it (the three critical flows of
+    # 2026-12-02, each stopped at its start). From here on Android shows no such dialog, and one already up is closed.
+    adb shell settings put global hide_error_dialogs 1 || true
+    for _ in 1 2 3 4 5; do
+      adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true
+      sleep 2
+      adb shell dumpsys window 2> /dev/null | grep -q 'Application Not Responding' || break
+    done
     # Android's screenrecord stops after 3 minutes: one recording after another until the flows end.
     touch "$out/.recording"
     (

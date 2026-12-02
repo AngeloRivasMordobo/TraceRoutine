@@ -644,6 +644,14 @@ function walk(commands: Command[], ctx: Context, dir: string, found: Found): Con
         }
         break;
       }
+      // Steps run again from the first if one fails: what they look for is what their commands look for.
+      case 'retry': {
+        const { maxRetries, commands: again } = (arg ?? {}) as { maxRetries?: unknown; commands?: Command[] };
+        if (!Number.isInteger(maxRetries) || (maxRetries as number) < 1 || (maxRetries as number) > 3) found.errors.push(`${step.where}: a retry says how often it tries again, 1 to 3 times (Maestro allows no more)`);
+        if (!again?.length) found.errors.push(`${step.where}: a retry with no commands`);
+        else ctx = { ...walk(again, step, dir, found), where: ctx.where };
+        break;
+      }
       case 'launchApp':
       case 'pressKey':
       case 'back':
@@ -716,10 +724,19 @@ describe('the end-to-end flows (TR-76)', () => {
   });
   it('each start from the QA link, on a fixed day and in a fixed language, the app as just installed', () => {
     const start = readMaestro(join(FLOWS, 'common/start.yaml'));
-    expect(start.commands[0]).toEqual({ launchApp: { clearState: true, permissions: { notifications: 'allow' } } });
-    // The link waits for the app's first screen: Android hands a link that comes during the launch to nobody.
-    expect(start.commands[1]).toEqual({ extendedWaitUntil: { visible: { id: 'onboarding-next' }, timeout: 60000 } });
-    expect(start.commands[2]).toEqual({ runFlow: { file: 'seed.yaml', env: { LINK: '${LINK}', READY: '${READY}' } } });
+    // The link waits for the app's first screen: Android hands a link that comes during the launch to nobody. A
+    // launch that never draws it is made again: CI's emulator sometimes kills the process it has just started.
+    expect(start.commands[0]).toEqual({
+      retry: {
+        maxRetries: 2,
+        commands: [
+          { launchApp: { clearState: true, permissions: { notifications: 'allow' } } },
+          { extendedWaitUntil: { visible: { id: 'onboarding-next' }, timeout: 45000 } },
+        ],
+      },
+    });
+    expect(start.commands[1]).toEqual({ runFlow: { file: 'seed.yaml', env: { LINK: '${LINK}', READY: '${READY}' } } });
+    expect(start.commands).toHaveLength(2);
     const seed = readMaestro(join(FLOWS, 'common/seed.yaml'));
     expect(seed.commands[0]).toEqual({ openLink: '${LINK}' });
     expect(seed.commands.at(-1)).toMatchObject({ extendedWaitUntil: { visible: '${READY}' } });

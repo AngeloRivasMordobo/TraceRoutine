@@ -21,7 +21,9 @@ flows share; Maestro runs them only from the flows (`config.yaml`).
 ## The QA link
 
 Every flow starts the app as just installed (`launchApp` with `clearState`, notifications allowed), waits for the
-onboarding it opens on (a link that comes while the app is still starting reaches nobody on Android) and opens
+onboarding it opens on (a link that comes while the app is still starting reaches nobody on Android; a launch that
+never draws the onboarding is made again, twice at most, since CI's emulator sometimes kills the process it has just
+started) and opens
 
 ```
 traceroutine://qa/seed?today=2026-08-26&lang=es
@@ -59,6 +61,10 @@ keeps a screenshot and its logs in `~/.maestro/tests/` (or in the folder `--debu
 Actions › E2E › Run workflow) all ten on Android and on an iOS simulator. A failure leaves Maestro's report, its
 screenshots and logs, the device's log and a video of the screen as the job's artifacts. The workflow installs
 Maestro's latest release; set `MAESTRO_VERSION` in its `env` to pin one.
+
+On Android the script first tells the emulator to show no "isn't responding" dialog and closes one already up: a
+launcher that stops answering while the emulator boots leaves that dialog over the screen, and Maestro then sees
+the dialog, never the app under it. When every flow fails at its start with the app drawn in the video, look there.
 
 ## Changing a flow
 
