@@ -5520,8 +5520,21 @@ describe('Mood and sleep (TR-95)', () => {
         it(`says what was completed on the days of 7 hours or more and with less, and by mood, last on the screen (${os}, ${lang})`, async () => {
           await logDays(30, both);
           const { html, text } = render(Stats, os, lang);
-          expect(text.endsWith(`${t('stats.trendNow', undefined, lang)} ${title(lang)} ${sleepLine(lang, 100, 29)} ${moodLine(lang, 100, 29)} ${foot(lang)}`)).toBe(true);
+          // Under the trend, the way into the advanced stats where it shows (TR-97): locked on Android without Pro, not
+          // drawn on iOS. The card is last either way.
+          const entry = os === 'android' ? `${t('advanced.title', undefined, lang)} ${t('advanced.entryHelp', undefined, lang)} ${t('advanced.proTag', undefined, lang)} ` : '';
+          expect(text.endsWith(`${t('stats.trendNow', undefined, lang)} ${entry}${title(lang)} ${sleepLine(lang, 100, 29)} ${moodLine(lang, 100, 29)} ${foot(lang)}`)).toBe(true);
           expect(html).toContain(`aria-label="${t('wellness.statsSleepLabel', { hours: 7, high: 100, low: 29 }, lang)}"`);
+        });
+        it(`stays last with Pro, under the entry that opens the advanced stats (${os}, ${lang})`, async () => {
+          await logDays(30, both);
+          pro.on = true;
+          try {
+            const { text } = render(Stats, os, lang);
+            expect(text.endsWith(`${t('stats.trendNow', undefined, lang)} ${t('advanced.title', undefined, lang)} ${t('advanced.entryHelp', undefined, lang)} ${title(lang)} ${sleepLine(lang, 100, 29)} ${moodLine(lang, 100, 29)} ${foot(lang)}`)).toBe(true);
+          } finally {
+            pro.on = false;
+          }
         });
       }
     }
