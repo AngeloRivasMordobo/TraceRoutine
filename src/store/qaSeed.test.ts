@@ -203,6 +203,17 @@ describe('the QA start in a QA build (TR-76)', () => {
     // The wipe takes the saved choices; the seed writes none back, so the next launch starts from the defaults too.
     expect(disk.imports.at(-1)?.settings).toEqual({ lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' });
   });
+  it('opens a new activity in the conversational editor with editor=conversation, and in the form again with the next seed without it (TR-98)', async () => {
+    const app = await launch();
+    const { editorVariant } = await import('./experiments');
+    expect(editorVariant()).toBe('form');
+    await app.appStore.seedForQa({ ...SAMPLE, editor: 'conversation' });
+    expect(editorVariant()).toBe('conversation');
+    // In memory only: nothing about it is written, so a relaunch is the form again.
+    expect(disk.imports.at(-1)?.settings).toEqual({ lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(editorVariant()).toBe('form');
+  });
   it('turns Pro on with pro=1, and off again with the next seed without it', async () => {
     const app = await launch();
     const { hasPro } = await import('./entitlements');
@@ -219,8 +230,9 @@ describe('the QA start in a store build (TR-76)', () => {
     qa.build = false;
     const app = await launch();
     const before = app.appStore.getState();
-    await app.appStore.seedForQa({ ...SAMPLE, pro: true });
+    await app.appStore.seedForQa({ ...SAMPLE, pro: true, editor: 'conversation' });
     expect((await import('./entitlements')).hasPro()).toBe(false);
+    expect((await import('./experiments')).editorVariant()).toBe('form');
     expect(disk.imports).toEqual([]);
     expect(app.appStore.getState()).toBe(before);
     expect(app.appStore.pinnedToday()).toBeNull();

@@ -12,8 +12,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { toBackup } from '../data/backup';
-import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
-import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
+import { addDays, applyPreset, parseKey, PRESET_IDS, weekday, type Activity, type CellState, type FrequencyRule } from '../engine';
+import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
@@ -23,7 +23,9 @@ import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
 import { CycleStepChips } from '../ui/editor/CycleStepChips';
-import { newDraft } from '../ui/editor/editorModel';
+import { newDraft, toggleWeekday } from '../ui/editor/editorModel';
+import { BlankFields } from '../ui/editor/SentenceEditor';
+import { BLANK_LABEL, BLANKS, sentenceText, type Blank } from '../ui/editor/sentenceModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
@@ -151,6 +153,10 @@ vi.mock('../ui/states', async (importOriginal) => {
     useFieldFocus: (...args: Parameters<typeof real.useFieldFocus>) => ({ ...real.useFieldFocus(...args), ...(focus.all ? { focused: true } : {}) }),
   };
 });
+// The editor a new activity opens in (src/store/experiments.ts): the form, as in every store build, unless a case
+// turns the conversational editor's experiment on (TR-98).
+const experiment = vi.hoisted(() => ({ editor: 'form' as 'form' | 'conversation' }));
+vi.mock('../store/experiments', async (importOriginal) => ({ ...(await importOriginal<typeof import('../store/experiments')>()), editorVariant: () => experiment.editor }));
 // Reduce Motion, off as on most phones. A static render reads the setting's server snapshot, which is always off; while
 // `motion.reduce` is set, every screen reads it on (useReduceMotion, src/ui/motion.ts).
 const motion = vi.hoisted(() => ({ reduce: false }));
@@ -3604,5 +3610,281 @@ describe("Settings' Appearance group (TR-98)", () => {
       vi.useRealTimers();
       appStore.refreshToday();
     }
+  });
+});
+
+describe('The conversational editor, where its experiment is on (TR-98)', () => {
+  // The canvas's 1h: the activity as a sentence, each blank a picker. It is behind one flag, off in every store build
+  // (src/store/experiments.ts); here a case turns it on. It fills the editor's own draft, so Create validates and
+  // saves what the form would, and a switch over it goes back to the form.
+  const today = () => appStore.getState().today;
+  const events: [string, unknown][] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  beforeEach(() => { notifications.granted = true; });
+  afterEach(() => {
+    experiment.editor = 'form';
+    events.length = 0;
+    hideToast();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  /** The editor as a new activity opens it with the experiment on. */
+  const sentence = (os: 'ios' | 'android', lang: Lang, mode: ThemeMode = 'dark') => {
+    experiment.editor = 'conversation';
+    return render(Editor, os, lang, mode);
+  };
+  /** The text of a screen with its punctuation back on the word before it, as it reads. */
+  const reads = (text: string) => text.replace(/ ([,.])/g, '$1');
+  const BLANK_IDS = BLANKS.map((b) => `sentence-${b}`);
+
+  it('is off in a store build: a new activity opens in the form, with no switch and no sentence', () => {
+    for (const lang of LANGS) {
+      const { html, text } = render(Editor, 'ios', lang);
+      expect(text).toContain(t('editor.icon', undefined, lang).toUpperCase());
+      // No switch: neither of its two options is a control of the screen ("Form" alone is in "Format YYYY-MM-DD").
+      for (const key of ['conversation.asSentence', 'conversation.asForm']) expect(html, key).not.toMatch(new RegExp(`<button role="radio"[^>]*><span[^>]*>${t(key, undefined, lang)}</span>`));
+      expect(text).not.toContain(t('conversation.asSentence', undefined, lang));
+      expect(pressables.filter((p) => p.testID?.startsWith('sentence-'))).toEqual([]);
+    }
+  });
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`writes a new activity as the canvas's sentence, a blank for the name, the frequency, a missed day and the minimum (${os}, ${lang})`, () => {
+        route.params = { name: 'Meditate' };
+        const { html, text } = sentence(os, lang);
+        const draft = { ...newDraft('x', today()), name: 'Meditate' };
+        expect(reads(text)).toContain(sentenceText(draft, lang));
+        expect(sentenceText(draft, lang)).toBe({
+          en: 'I want to Meditate every 2 days, following the calendar. On a bad day, something small is enough.',
+          es: 'Quiero Meditate cada 2 días, siguiendo el calendario. En un día malo me vale con algo pequeño.',
+        }[lang]);
+        // Each blank is a button named as the form names its field, with what it holds.
+        const say = (key: string) => t(key, undefined, lang);
+        expect(pressables.filter((p) => p.testID && BLANK_IDS.includes(p.testID)).map((p) => [p.testID, p.label])).toEqual([
+          ['sentence-name', `${say('editor.name')}: Meditate`],
+          ['sentence-frequency', `${say('editor.frequency')}: ${say('conversation.freqEveryN').replace('{n}', '2')}`],
+          ['sentence-anchor', `${say('anchor.title')}: ${say('conversation.anchorCalendar')}`],
+          ['sentence-minimal', `${say('editor.minimal')}: ${say('conversation.minimalBlank')}`],
+        ]);
+        // The words between them are for the eye: a screen reader skips them, on both platforms.
+        const first = { en: 'I', es: 'Quiero' }[lang];
+        expect(html).toContain(`<span data-important-for-accessibility="no" data-elements-hidden="true" data-color="${dark.muted}">${first}</span>`);
+        // The canvas's look: the frequency and the missed day on the accent tint, the name in the text colour, an
+        // empty blank in the faint grey.
+        expect(html).toContain(`<div data-bg="${dark.accentTint}"><span data-color="${dark.onAccentTint}">${say('conversation.anchorCalendar')}</span></div>`);
+        expect(html).toContain(`<span data-color="${dark.text}">Meditate</span><div data-bg="${dark.meter}"></div>`);
+        expect(html).toContain(`<span data-color="${dark.faint}">${say('conversation.minimalBlank')}</span><div data-border-color="${dark.subtle}"></div>`);
+        // The switch over it, on the sentence; the canvas's three shortcuts under it, the draft's own lit.
+        expect(html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('conversation.asSentence')}</span></button><button role="radio" aria-selected="false"[^>]*><span[^>]*>${say('conversation.asForm')}</span></button>`));
+        expect(pressables.filter((p) => p.testID?.startsWith('sentence-preset-')).map((p) => [p.testID, p.label])).toEqual([
+          ['sentence-preset-everyOtherDay', say('presets.everyOtherDay')], ['sentence-preset-threePerWeek', say('presets.threePerWeek')], ['sentence-preset-mwf', say('presets.mwf')],
+        ]);
+        expect(html).toMatch(new RegExp(`<button aria-label="${say('presets.everyOtherDay')}" role="button" aria-selected="true"`));
+        // What the plan asks of any editor: the days it is due show before saving. And the one Create.
+        expect(text).toContain(t('editor.preview', { month: monthNames(lang)[parseKey(today()).m - 1].toUpperCase() }, lang));
+        expect(pressables.filter((p) => p.testID === 'editor-save').map((p) => p.label)).toEqual([say('editor.create')]);
+        // The form's own fields are not drawn: they are a switch away.
+        for (const key of ['editor.icon', 'editor.color', 'editor.record', 'editor.starts']) expect(text, key).not.toContain(say(key).toUpperCase());
+        expect(pressables.filter((p) => p.testID?.startsWith('preset-'))).toEqual([]);
+      });
+      it(`saves what the form saves for the same draft, through the same Create, and says which editor it was (${os}, ${lang})`, async () => {
+        for (const preset of PRESET_IDS) {
+          const saved: Record<string, Activity> = {};
+          for (const editor of ['form', 'conversation'] as const) {
+            route.params = { name: 'Stretch', preset, icon: 'run', color: 'teal' };
+            experiment.editor = editor;
+            render(Editor, os, lang);
+            press(t('editor.create', undefined, lang));
+            await settle();
+            const [activity, ...others] = appStore.getState().activities;
+            expect(others, `${preset} ${editor}`).toEqual([]);
+            saved[editor] = activity;
+            expect(currentToast(), `${preset} ${editor}`).toBe(t('editor.created', undefined, lang));
+            expect(route.dismissedTo.at(-1), `${preset} ${editor}`).toBe('/(tabs)/month'); // it lands on Month either way
+            appStore.deleteActivity(activity.id);
+            hideToast();
+          }
+          expect({ ...saved.conversation, id: '' }, preset).toEqual({ ...saved.form, id: '' });
+          expect(saved.form).toMatchObject({ name: 'Stretch', icon: 'run', color: 'teal', freq: { type: applyPreset(newDraft('x', today()).freq, preset).type } });
+        }
+        const created = events.filter(([event]) => event === 'create_activity').map(([, props]) => (props as { editor_variant: string }).editor_variant);
+        expect(created).toEqual(PRESET_IDS.flatMap(() => ['form', 'conversation']));
+        expect(events.find(([event]) => event === 'create_activity')?.[1]).toEqual({ type: 'daily', anchor: 'calendar', first_activity: false, editor_variant: 'form' });
+        expect(haptics.played).toEqual(Array(PRESET_IDS.length * 2).fill(FEEL.saved[os]));
+      });
+      it(`stops at a missing name as the form does: nothing saved, no toast, and a screen reader hears why (${os}, ${lang})`, async () => {
+        sentence(os, lang);
+        expect(pressables.find((p) => p.testID === 'sentence-name')?.label).toBe(`${t('editor.name', undefined, lang)}: ${t('conversation.nameBlank', undefined, lang)}`);
+        press(t('editor.create', undefined, lang));
+        expect(announced).toEqual([{ message: t('editor.errName', undefined, lang), ...(os === 'ios' ? { queue: true } : {}) }]);
+        await settle();
+        expect(appStore.getState().activities).toEqual([]);
+        expect(currentToast()).toBeNull();
+        expect(haptics.played).toEqual([]);
+        expect(events).toEqual([]);
+      });
+    }
+    it(`opens the first activity's editor in the sentence too, and counts its Create as the first activity (${os})`, async () => {
+      route.params = { first: '1', name: 'Train', preset: 'everyOtherDay' };
+      route.canGoBack = false;
+      const { text } = sentence(os, 'en');
+      expect(reads(text)).toContain('I want to Train every 2 days, following the calendar.');
+      press(t('editor.create', undefined, 'en'));
+      await settle();
+      expect(events).toContainEqual(['create_activity', { type: 'everyN', anchor: 'calendar', first_activity: true, editor_variant: 'conversation' }]);
+      expect(route.replaced).toEqual(['/(tabs)/month']);
+    });
+    it(`leaves an edit in the form, with no switch (${os})`, () => {
+      appStore.upsertActivity({ ...newDraft('pen', today()), name: 'Pen' });
+      route.params = { id: 'pen' };
+      const { text } = sentence(os, 'en');
+      expect(text).toContain(t('editor.icon', undefined, 'en').toUpperCase());
+      expect(text).not.toContain(t('conversation.asSentence', undefined, 'en'));
+      expect(pressables.filter((p) => p.testID?.startsWith('sentence-'))).toEqual([]);
+    });
+  }
+  it('reads each frequency the form can set, and asks about a missed day only where the form does', () => {
+    const shown: Record<string, string> = {};
+    for (const preset of PRESET_IDS) {
+      route.params = { name: 'Read', preset };
+      const { text } = sentence('ios', 'en');
+      shown[preset] = reads(text).match(/I want to Read (.*?)\. On a bad day/)?.[1] ?? '';
+      const anchor = pressables.some((p) => p.testID === 'sentence-anchor');
+      expect(anchor, preset).toBe(['everyOtherDay', 'everyN', 'pushPullLegs'].includes(preset));
+    }
+    expect(shown).toEqual({
+      daily: 'every day',
+      everyOtherDay: 'every 2 days, following the calendar',
+      mwf: 'every Monday, Wednesday and Friday',
+      threePerWeek: '3 times a week',
+      everyN: 'every 3 days, following the calendar',
+      weekends: 'every Saturday and Sunday',
+      pushPullLegs: 'in a cycle of Push, Pull, Legs, Rest, which moves on anyway',
+    });
+  });
+  it('takes the looks every control takes: a pressed tint on a pill, the accent text on an underlined blank, the ring under keyboard focus', () => {
+    route.params = { name: 'Meditate' };
+    pointer.pressed = true;
+    focus.all = true;
+    try {
+      for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+        const { html } = sentence('android', 'en', mode);
+        expect(html, mode).toContain(`<div data-bg="${mix(th.accentTint, th.text, 0.14)}"><span data-color="${th.onAccentTint}">every 2 days</span></div>`);
+        expect(html, mode).toContain(`<span data-color="${th.accentText}">Meditate</span>`);
+        for (const id of BLANK_IDS) expect(pressables.find((p) => p.testID === id)?.style, `${mode} ${id}`).toMatchObject({ outlineWidth: 2, outlineColor: th.accent, minHeight: 32 });
+      }
+    } finally {
+      pointer.pressed = false;
+      focus.all = false;
+    }
+    const { html } = sentence('ios', 'en', 'light');
+    expect(html).toContain(`<div data-bg="${light.accentTint}"><span data-color="${light.onAccentTint}">every 2 days</span></div>`);
+    expect(pressables.find((p) => p.testID === 'sentence-name')?.style).not.toHaveProperty('outlineColor');
+  });
+  it('opens the form on an error the sentence has no blank for, and sends the event from the one Create (app/editor.tsx)', () => {
+    // A unit, a date or a reminder's time can only be wrong after a visit to the form, which a static render cannot
+    // make: the screen's own code says where such an error goes.
+    const screen = readFileSync(fileURLToPath(new URL('../../app/editor.tsx', import.meta.url)), 'utf8');
+    expect(screen).toMatch(/if \(variant === 'conversation' && first && !SENTENCE_ERRORS\.includes\(first\)\) setVariant\('form'\);/);
+    expect(screen).toMatch(/const \[experiment\] = useState\(\(\) => !existing && editorVariant\(\) === 'conversation'\);/);
+    expect(screen.split("track('create_activity'")).toHaveLength(2);
+    expect(screen).toMatch(/track\('create_activity', \{[^}]*\beditor_variant: variant \}\)/);
+    expect(screen.split('appStore.upsertActivity(next)')).toHaveLength(2); // one way to save
+    expect(screen).toMatch(/<SentenceEditor draft=\{draft\} lang=\{lang\} patch=\{patch\} patchFreq=\{patchFreq\} error=\{err\(\.\.\.SENTENCE_ERRORS\)\} \/>/);
+  });
+
+  describe('the picker a blank opens', () => {
+    /** A blank's picker for `draft`, with what it asks the editor to change kept in `changes`. */
+    const changes = { patch: [] as Partial<Activity>[], freq: [] as ((f: FrequencyRule) => FrequencyRule)[] };
+    afterEach(() => {
+      changes.patch = [];
+      changes.freq = [];
+    });
+    const picker = (blank: Blank, draft: Activity, os: 'ios' | 'android', lang: Lang) =>
+      render(() => createElement(BlankFields, { blank, draft, lang, patch: (p: Partial<Activity>) => { changes.patch.push(p); }, patchFreq: (fn: (f: FrequencyRule) => FrequencyRule) => { changes.freq.push(fn); } }), os, lang);
+    const draft = (over: Partial<Activity> = {}, freq: Partial<FrequencyRule> = {}): Activity => {
+      const d = newDraft('d', today());
+      return { ...d, name: 'Run 5 km', ...over, freq: { ...d.freq, ...freq } };
+    };
+    /** What the last change asked of the frequency, applied to `rule`. */
+    const applied = (rule: FrequencyRule) => changes.freq.at(-1)?.(rule);
+    /** The weekdays as a screen reader hears them, Sunday first: "Monday", "Lunes". */
+    const weekdayNamesOf = (lang: Lang) => weekdayNames(lang).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
+
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        const say = (key: string) => t(key, undefined, lang);
+        it(`asks for the name and the minimum in fields of the form's lengths, and offers the minimum the name brings (${os}, ${lang})`, () => {
+          const name = picker('name', draft(), os, lang).html;
+          expect(name).toMatch(new RegExp(`<input aria-label="${say('editor.name')}" data-value="Run 5 km" data-placeholder="${say('editor.namePlaceholder')}" data-max-length="30"`));
+          const minimal = picker('minimal', draft(), os, lang);
+          expect(minimal.html).toMatch(new RegExp(`<input aria-label="${say('editor.minimal')}" data-value="" data-placeholder="${say('editor.minimalPlaceholder')}" data-max-length="40"`));
+          expect(minimal.text).toContain(say('editor.minimalHelp'));
+          press(t('editor.minimalSuggestion', { text: say('editor.minimalSuggestRun') }, lang));
+          expect(changes.patch).toEqual([{ minimal: say('editor.minimalSuggestRun') }]);
+          // Once it has one, nothing more is offered.
+          picker('minimal', draft({ minimal: 'Stretch' }), os, lang);
+          expect(pressables).toEqual([]);
+          // The form's own fields, for the same draft: the same lengths.
+          route.params = { name: 'Run 5 km' };
+          const form = render(Editor, os, lang).html;
+          expect(form).toMatch(new RegExp(`aria-label="${say('editor.name')}" data-value="Run 5 km"[^>]*data-max-length="30"`));
+          expect(form).toMatch(new RegExp(`data-placeholder="${say('editor.minimalPlaceholder')}" data-max-length="40"`));
+        });
+        it(`offers the form's presets for the frequency, and the stepper or the weekdays of the one chosen (${os}, ${lang})`, () => {
+          const everyOther = draft();
+          const { html } = picker('frequency', everyOther, os, lang);
+          expect(pressables.filter((p) => p.testID?.startsWith('sentence-freq-')).map((p) => [p.testID, p.label])).toEqual(PRESET_IDS.map((id) => [`sentence-freq-${id}`, say(`presets.${id}`)]));
+          expect(html).toMatch(new RegExp(`<button aria-label="${say('presets.everyOtherDay')}" role="button" aria-selected="true"`));
+          for (const id of PRESET_IDS) {
+            press(say(`presets.${id}`));
+            expect(applied(everyOther.freq), id).toEqual(applyPreset(everyOther.freq, id, { cycleSteps: localizedCycleSteps(lang) }));
+          }
+          // Every N days: the form's stepper, 1 to 30.
+          press(`${say('editor.days')} +`);
+          expect(applied(everyOther.freq)).toMatchObject({ type: 'everyN', n: 3 });
+          picker('frequency', draft({}, { n: 30 }), os, lang);
+          expect(pressables.find((p) => p.label === `${say('editor.days')} +`)?.disabled).toBe(true);
+          picker('frequency', draft({}, { n: 1 }), os, lang);
+          expect(pressables.find((p) => p.label === `${say('editor.days')} −`)?.disabled).toBe(true);
+          // Fixed days: the form's weekdays, named in full for a screen reader.
+          const mwf = draft({}, { type: 'weekdays', days: [1, 3, 5] });
+          picker('frequency', mwf, os, lang);
+          const days = weekdayNamesOf(lang);
+          expect(pressables.filter((p) => days.includes(p.label)).map((p) => p.label)).toEqual([1, 2, 3, 4, 5, 6, 0].map((d) => days[d]));
+          press(days[2]);
+          expect(applied(mwf.freq)).toEqual(toggleWeekday(mwf.freq, 2));
+          // Times a week: 1 to 7, and the days are the user's to pick.
+          const weekly = draft({}, { type: 'perWeek', times: 7 });
+          expect(picker('frequency', weekly, os, lang).text).toContain(say('editor.youChoose'));
+          expect(pressables.find((p) => p.label === `${say('editor.timesPerWeek')} +`)?.disabled).toBe(true);
+          press(`${say('editor.timesPerWeek')} −`);
+          expect(applied(weekly.freq)).toMatchObject({ type: 'perWeek', times: 6 });
+          // A cycle is the one its preset brings: its steps are written and moved in the form.
+          const cycle = draft({}, { type: 'cycle', steps: localizedCycleSteps(lang) });
+          expect(picker('frequency', cycle, os, lang).text).toContain(`${freqLabel(cycle.freq, lang)}. ${say('conversation.cycleSteps')}`);
+        });
+        it(`asks what happens on a missed day in the form's words, for every N days and for a cycle (${os}, ${lang})`, () => {
+          const everyOther = draft();
+          const sheet = picker('anchor', everyOther, os, lang);
+          expect(sheet.text).toContain(`${say('anchor.calendarTitle')} ${say('anchor.relativeTitle')}`);
+          expect(sheet.html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('anchor.calendarTitle')}</span>`));
+          press(say('anchor.relativeTitle'));
+          expect(applied(everyOther.freq)).toEqual({ ...everyOther.freq, anchor: 'relative' });
+          // The help under them is the form's, for the same draft.
+          route.params = { name: 'Run 5 km' };
+          const form = render(Editor, os, lang).text;
+          const help = `${t('anchor.calendarBody', { b: 3, c: 5 }, lang)} ${say('editor.anchorHelpNew')}`;
+          expect(form).toContain(help);
+          expect(sheet.text).toContain(help);
+          const waits = picker('anchor', draft({}, { type: 'cycle', anchor: 'relative', steps: localizedCycleSteps(lang) }), os, lang);
+          expect(waits.text).toContain(`${say('anchor.cycleCalendarTitle')} ${say('anchor.cycleRelativeTitle')} ${say('anchor.cycleRelativeBody')}`);
+          expect(waits.html).toMatch(new RegExp(`<button role="radio" aria-selected="true"[^>]*><span[^>]*>${say('anchor.cycleRelativeTitle')}</span>`));
+        });
+      }
+    }
+    it('names its sheet after the blank, as the form names the field', () => {
+      expect(BLANKS.map((b) => t(BLANK_LABEL[b], undefined, 'es'))).toEqual(['Nombre', 'Frecuencia', 'Si un día no lo haces', 'Versión mínima']);
+    });
   });
 });

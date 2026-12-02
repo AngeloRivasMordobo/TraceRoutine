@@ -15,6 +15,14 @@ describe('analytics without PII (TR-77)', () => {
     // An import the limit of 5 left partly archived says so (TR-163, TR-161); the activities' names never go.
     expect(sanitize('free_limit_reached', { active: 5, source: 'import', names: 'Walk,Read' })).toEqual({ active: 5, source: 'import' });
   });
+  it('lets through which editor an activity was created in, the form or the experiment\'s sentence, and nothing typed there (TR-98)', () => {
+    for (const editor_variant of ['form', 'conversation']) {
+      expect(sanitize('create_activity', { type: 'everyN', anchor: 'relative', first_activity: false, editor_variant, minimal: '3 breaths' })).toEqual({ type: 'everyN', anchor: 'relative', first_activity: false, editor_variant });
+    }
+    expect(sanitize('create_activity', { type: 'daily', editor_variant: 'I want to meditate' })).toEqual({ type: 'daily' });
+    // No other event carries it: it says how an activity was created.
+    expect(sanitize('complete', { type: 'daily', editor_variant: 'form' })).toEqual({ type: 'daily' });
+  });
   it('honors opt-out before reaching the sink', () => {
     const sink: Sink = { track: vi.fn(), setOptOut: vi.fn(), setUserProperties: vi.fn() };
     setAnalyticsSink(sink);

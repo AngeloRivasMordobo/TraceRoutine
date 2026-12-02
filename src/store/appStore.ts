@@ -14,6 +14,7 @@ import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
 import { setProForQa } from './entitlements';
+import { setEditorVariantForQa } from './experiments';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
 
@@ -182,6 +183,7 @@ export const appStore = {
     await persister.importAll({ wipe: true, settings, activities, logs });
     pinnedToday = seed.today;
     setProForQa(seed.pro);
+    setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
     setI18nLang(seed.lang);
     emit({

@@ -485,6 +485,28 @@
     "other": "Something else",
     "skip": "Not now"
   },
+  "conversation": {
+    "sentence": "I want to {name} {frequency}. On a bad day, {minimal} is enough.",
+    "sentenceAnchor": "I want to {name} {frequency}, {anchor}. On a bad day, {minimal} is enough.",
+    "nameBlank": "what?",
+    "minimalBlank": "something small",
+    "freqDaily": "every day",
+    "freqEveryN": "every {n} days",
+    "freqWeekdays": "every {days}",
+    "freqNoDays": "on which days?",
+    "freqPerWeek": "{times} times a week",
+    "freqPerWeekOne": "once a week",
+    "freqCycle": "in a cycle of {steps}",
+    "freqNoSteps": "in a cycle",
+    "and": "and",
+    "anchorCalendar": "following the calendar",
+    "anchorRelative": "counting from the last time",
+    "cycleCalendar": "which moves on anyway",
+    "cycleRelative": "which waits until I do it",
+    "asSentence": "In a sentence",
+    "asForm": "Form",
+    "cycleSteps": "To change the steps, use the form."
+  },
   "notFound": {
     "body": "This screen does not exist.",
     "goToday": "Go to Today"

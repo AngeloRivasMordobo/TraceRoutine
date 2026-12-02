@@ -485,6 +485,28 @@
     "other": "Otra cosa",
     "skip": "Ahora no"
   },
+  "conversation": {
+    "sentence": "Quiero {name} {frequency}. En un día malo me vale con {minimal}.",
+    "sentenceAnchor": "Quiero {name} {frequency}, {anchor}. En un día malo me vale con {minimal}.",
+    "nameBlank": "¿qué?",
+    "minimalBlank": "algo pequeño",
+    "freqDaily": "todos los días",
+    "freqEveryN": "cada {n} días",
+    "freqWeekdays": "cada {days}",
+    "freqNoDays": "¿qué días?",
+    "freqPerWeek": "{times} veces por semana",
+    "freqPerWeekOne": "una vez por semana",
+    "freqCycle": "en un ciclo de {steps}",
+    "freqNoSteps": "en un ciclo",
+    "and": "y",
+    "anchorCalendar": "siguiendo el calendario",
+    "anchorRelative": "contando desde la última vez",
+    "cycleCalendar": "que avanza igual",
+    "cycleRelative": "que espera a que lo haga",
+    "asSentence": "En una frase",
+    "asForm": "Formulario",
+    "cycleSteps": "Para cambiar los pasos, usa el formulario."
+  },
   "notFound": {
     "body": "Esta pantalla no existe.",
     "goToday": "Ir a Hoy"

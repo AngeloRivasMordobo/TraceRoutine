@@ -3,6 +3,7 @@ import { track } from '@/src/analytics';
 import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
+import { editorVariant, type EditorVariant } from '@/src/store/experiments';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
@@ -26,7 +27,10 @@ import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/s
 import { Button, Seg, ToastHost } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
+import { WEEK_ORDER, WeekdayButton } from '@/src/ui/editor/WeekdayButton';
 import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { SentenceEditor } from '@/src/ui/editor/SentenceEditor';
+import { SENTENCE_ERRORS } from '@/src/ui/editor/sentenceModel';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
@@ -38,7 +42,6 @@ import { useTheme } from '@/src/ui/theme';
 import { showToast, tellScreenReader } from '@/src/ui/toast';
 import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, space, stateFill, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
  * iOS: how long after a cycle's step is dropped a pull on the sheet is still put down to the drag. The sheet can take
  * the touch from a drag that runs downwards, and it reports the pull only once the finger lifts.
@@ -101,6 +104,11 @@ export default function EditorScreen() {
   });
   const [touched, setTouched] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  // The conversational editor (TR-98, canvas 1h) is an experiment no store build shows: a new activity opens in it only
+  // where the flag says so (src/store/experiments.ts), under a switch that goes back to the form. The draft is this
+  // screen's whichever of the two shows it, so the switch keeps it, and Create validates and saves it the one way.
+  const [experiment] = useState(() => !existing && editorVariant() === 'conversation');
+  const [variant, setVariant] = useState<EditorVariant>(experiment ? 'conversation' : 'form');
   const [stepInput, setStepInput] = useState('');
   // A cycle's step held to be dragged (TR-137): the form does not scroll under it, and on iOS the sheet holds on.
   const [draggingStep, setDraggingStep] = useState(false);
@@ -245,6 +253,9 @@ export default function EditorScreen() {
       setShowErrors(true);
       // Create sits at the foot of the form: bring the first error into view, with its label above it.
       const first = firstError(errors);
+      // The sentence has a blank for a name and for a frequency. Any other error (a unit, a date, a reminder's time)
+      // is in a field only the form has, so the form opens on it (TR-98).
+      if (variant === 'conversation' && first && !SENTENCE_ERRORS.includes(first)) setVariant('form');
       const y = first ? errorY[first] : undefined;
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: !reduceMotion });
       // VoiceOver and TalkBack stay on the button, and neither the scroll nor the words under the field reach them: they
@@ -262,7 +273,8 @@ export default function EditorScreen() {
     appStore.upsertActivity(next);
     leaving.current = true; // saved: nothing is left to lose, so nothing asks again as the editor closes (TR-158)
     haptic.saved(); // a soft tap as the activity is saved (TR-37)
-    if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1' });
+    // `editor_variant` says which editor it was created in, so the experiment can be read once analytics is on (docs/metrics.md).
+    if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1', editor_variant: variant });
     // A reminder only fires once the system allows notifications: the first time, explain and ask here (TR-58).
     if (draft.reminder) await offerReminders();
     // The same verb from the button to the toast: "Create activity" → "Activity created" (TR-37, TR-132).
@@ -309,12 +321,96 @@ export default function EditorScreen() {
           : summary.next ? ` · ${t('editor.previewNext', { date: formatRelativeDay(summary.next, today) })}` : ''
       }`;
 
+  // The pieces the form and the sentence share (TR-98): the head with its back arrow, the month's preview and Create.
+  const head = (
+    <View style={styles.head}>
+      <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={cancel} />
+      <Text style={[styles.title, { color: th.text }]}>{existing ? t('editor.editTitle') : t('editor.newTitle')}</Text>
+    </View>
+  );
+  const preview = (
+    <View style={[styles.preview, { borderColor: th.line }]}>
+      <View style={styles.previewHead}>
+        <Text style={[styles.previewTitle, { color: th.textSoft }]}>{t('editor.preview', { month: monthName.toUpperCase() })}</Text>
+        {!!previewNote && <Text style={[styles.previewNote, { color: th.subtle }]}>{previewNote}</Text>}
+      </View>
+      <View style={styles.mini}>
+        {WEEK_ORDER.map((d) => <Text key={`h${d}`} maxFontSizeMultiplier={TEXT_SCALE.preview} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
+        {Array.from({ length: offset }).map((_, i) => <View key={`o${i}`} style={styles.miniSlot} />)}
+        {Array.from({ length: daysN }).map((_, i) => {
+          const date = makeKey(pm.y, pm.m, i + 1);
+          const due = summary.dueDays.has(date);
+          const inWin = date >= draft.start && (!draft.end || date <= draft.end);
+          const flex = summary.flexDays.has(date);
+          const isToday = date === today;
+          return (
+            <View key={date} style={styles.miniSlot}>
+              <View
+                style={[
+                  styles.miniCell,
+                  {
+                    borderColor: isToday ? th.accent : 'transparent',
+                    borderWidth: isToday ? 1.5 : 0,
+                    backgroundColor: due ? accentRamp[700] : flex ? mix(th.bg, accentRamp[500], 0.1) : 'transparent',
+                    opacity: inWin ? 1 : 0.3,
+                  },
+                ]}>
+                <Text
+                  maxFontSizeMultiplier={TEXT_SCALE.preview}
+                  style={[
+                    styles.miniText,
+                    { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
+                  ]}>
+                  {summary.letters.get(date) || i + 1}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
+      <View style={styles.previewNav}>
+        <Button variant="icon" icon="back" size={PREVIEW_ARROW} iconSize={13} label={t('month.prev')} hitSlop={PREV_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
+        <Button variant="icon" icon="forward" size={PREVIEW_ARROW} iconSize={13} label={t('month.next')} hitSlop={NEXT_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
+      </View>
+    </View>
+  );
+  // Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31).
+  const createButton = <Button testID="editor-save" label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />;
+  // The experiment's switch between the two editors, over either of them: the draft stays as it is.
+  const variantSwitch = experiment && (
+    <View style={styles.variant}>
+      <Seg<EditorVariant>
+        options={[{ value: 'conversation', label: t('conversation.asSentence') }, { value: 'form', label: t('conversation.asForm') }]}
+        value={variant}
+        onChange={setVariant}
+      />
+    </View>
+  );
+
+  // The sentence in the form's place: the same screen, draft, preview and Create. Its first error is written under it.
+  if (variant === 'conversation') {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
+        {head}
+        <KeyboardFrame>
+          <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {variantSwitch}
+            <SentenceEditor draft={draft} lang={lang} patch={patch} patchFreq={patchFreq} error={err(...SENTENCE_ERRORS)} />
+            {preview}
+            <View style={{ height: space[10] }} />
+            {createButton}
+            <View style={{ height: space[12] }} />
+          </ScrollView>
+          <ToastHost />
+        </KeyboardFrame>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
-      <View style={styles.head}>
-        <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={cancel} />
-        <Text style={[styles.title, { color: th.text }]}>{existing ? t('editor.editTitle') : t('editor.newTitle')}</Text>
-      </View>
+      {head}
       {/* The keyboard never covers the field being typed in (see KeyboardFrame below). */}
       <KeyboardFrame>
         {/* iOS: dragging the form also lowers the keyboard, which otherwise stayed over half the form until return. */}
@@ -325,6 +421,7 @@ export default function EditorScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : undefined}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
+          {variantSwitch}
           <FieldLabel style={{ marginTop: 0 }}>{t('editor.name')}</FieldLabel>
           <Input {...at('name')} testID="editor-name" value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
           <ErrorText>{err('name')}</ErrorText>
@@ -468,51 +565,7 @@ export default function EditorScreen() {
             </>
           )}
 
-          <View style={[styles.preview, { borderColor: th.line }]}>
-            <View style={styles.previewHead}>
-              <Text style={[styles.previewTitle, { color: th.textSoft }]}>{t('editor.preview', { month: monthName.toUpperCase() })}</Text>
-              {!!previewNote && <Text style={[styles.previewNote, { color: th.subtle }]}>{previewNote}</Text>}
-            </View>
-            <View style={styles.mini}>
-              {WEEK_ORDER.map((d) => <Text key={`h${d}`} maxFontSizeMultiplier={TEXT_SCALE.preview} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
-              {Array.from({ length: offset }).map((_, i) => <View key={`o${i}`} style={styles.miniSlot} />)}
-              {Array.from({ length: daysN }).map((_, i) => {
-                const date = makeKey(pm.y, pm.m, i + 1);
-                const due = summary.dueDays.has(date);
-                const inWin = date >= draft.start && (!draft.end || date <= draft.end);
-                const flex = summary.flexDays.has(date);
-                const isToday = date === today;
-                return (
-                  <View key={date} style={styles.miniSlot}>
-                    <View
-                      style={[
-                        styles.miniCell,
-                        {
-                          borderColor: isToday ? th.accent : 'transparent',
-                          borderWidth: isToday ? 1.5 : 0,
-                          backgroundColor: due ? accentRamp[700] : flex ? mix(th.bg, accentRamp[500], 0.1) : 'transparent',
-                          opacity: inWin ? 1 : 0.3,
-                        },
-                      ]}>
-                      <Text
-                        maxFontSizeMultiplier={TEXT_SCALE.preview}
-                        style={[
-                          styles.miniText,
-                          { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
-                        ]}>
-                        {summary.letters.get(date) || i + 1}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-            <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
-            <View style={styles.previewNav}>
-              <Button variant="icon" icon="back" size={PREVIEW_ARROW} iconSize={13} label={t('month.prev')} hitSlop={PREV_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
-              <Button variant="icon" icon="forward" size={PREVIEW_ARROW} iconSize={13} label={t('month.next')} hitSlop={NEXT_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
-            </View>
-          </View>
+          {preview}
           {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}
 
           <View {...at('start', 'endDate', 'end')} style={styles.twoCol}>
@@ -550,8 +603,7 @@ export default function EditorScreen() {
           <ErrorText>{err('time')}</ErrorText>
 
           <View style={{ height: space[10] }} />
-          {/* Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31). */}
-          <Button testID="editor-save" label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
+          {createButton}
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />
@@ -605,22 +657,6 @@ function Swatch({ hue, name, on, hitSlop, onPress }: { hue: string; name: string
 }
 
 /**
- * A weekday of a weekly activity, by its letter; a screen reader hears the day in full (TR-75). Pressed, the tint mixes
- * into its ground: its surface, or the accent of a chosen day, whose line stays the accent.
- */
-function WeekdayButton({ name, letter, on, onPress }: { name: string; letter: string; on: boolean; onPress: () => void }) {
-  const th = useTheme();
-  const ui = usePressState();
-  const ground = on ? th.accent : th.surface;
-  return (
-    <Pressable accessibilityRole="checkbox" accessibilityLabel={name} accessibilityState={{ checked: on }} onPress={onPress} hitSlop={2} {...ui.handlers}
-      style={[styles.dow, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground, borderColor: on ? th.accent : th.line }, ui.focused && focusRing(th)]}>
-      <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letter}</Text>
-    </Pressable>
-  );
-}
-
-/**
  * The frame of the form, so the keyboard never covers the field being typed in.
  * - iOS presents the editor as a page sheet that starts below the status bar. KeyboardAvoidingView measures itself
  *   against its parent, not the screen, so it fell short by that offset and the lower fields (unit, minimum, cycle
@@ -639,6 +675,8 @@ function KeyboardFrame({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   frame: { flex: 1 },
+  /** The experiment's switch, over the form's first label or the sentence. */
+  variant: { marginBottom: space[5] },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[6], paddingVertical: space[4] },
   title: { fontFamily: font.medium, fontSize: font.size.lg },
   body: { padding: space[6] },
@@ -653,8 +691,6 @@ const styles = StyleSheet.create({
   // The canvas marks the chosen colour with a ring set off from the ground by 2 px. Its taps reach 4 further, over 44.
   swatchRing: { width: 37, height: 37, borderRadius: 18.5, borderWidth: 1.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 30, height: 30, borderRadius: 15 },
-  // 40 across, 5.6 apart: their taps reach 2 further, over 44, and never over the next day (TR-75).
-  dow: { width: 40, height: 40, borderRadius: radius.md, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   preview: { marginTop: space[8], borderWidth: 1, borderRadius: radius.md, paddingVertical: space[4], paddingHorizontal: space[5] },
   previewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], marginBottom: space[3] },
   previewTitle: { flexShrink: 1, fontFamily: font.medium, fontSize: font.size.xs },
