@@ -210,6 +210,23 @@
     "tipOff": "Off day on {date}",
     "kicker": "Grid"
   },
+  "share": {
+    "title": "Share month",
+    "square": "Square",
+    "story": "Story",
+    "hideNames": "Hide activity names",
+    "hideNamesHelp": "Icons only: the image won't say what you track.",
+    "share": "Share",
+    "preview": "Preview of the image: {what}",
+    "more": "and {n} more",
+    "failed": "The image couldn't be made. Try again.",
+    "onceNote": "You can share once each calendar month.",
+    "freeNote": "Free plan: you can share once each calendar month.",
+    "limitTitle": "You've already shared this month",
+    "limitBody": "You can share once each calendar month. The next one is from {date}.",
+    "limitProTitle": "You've used this month's free share",
+    "limitProBody": "The free plan shares once each calendar month: the next one is from {date}. TraceRoutine Pro will share as often as you like, when it's ready."
+  },
   "stats": {
     "title": "Your consistency",
     "monthHelp": "Completion over scheduled days — the minimum counts, off days never hurt you.",

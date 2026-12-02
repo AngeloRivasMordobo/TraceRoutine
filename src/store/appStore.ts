@@ -14,6 +14,7 @@ import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
 import { setProForQa } from './entitlements';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
+import { monthOf, readShareMonth } from './shareLimit';
 import { sampleActivities, sampleLogs } from './sample';
 
 export interface AppState {
@@ -61,6 +62,12 @@ let lastTab: TabKey = 'index';
  * memory only. Never set in any other build, where "today" follows the clock.
  */
 let pinnedToday: DateKey | null = null;
+/**
+ * The calendar month ("2026-12") of the last share that counted against the one a month someone without Pro has
+ * (TR-92, src/store/shareLimit.ts), or null. Like `lastTab` it is not in `AppState`: Month reads it as its share
+ * button is tapped, and a change tells no listener.
+ */
+let lastShareMonth: string | null = null;
 
 /** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
 function langSettings(lang: Lang): Record<string, string> {
@@ -110,6 +117,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   }
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
+  lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
   emit({
     ready: true,
     lang,
@@ -180,6 +188,7 @@ export const appStore = {
     pinnedToday = seed.today;
     setProForQa(seed.pro);
     lastTab = 'index';
+    lastShareMonth = null;
     setI18nLang(seed.lang);
     emit({
       today: seed.today,
@@ -220,6 +229,21 @@ export const appStore = {
     if (tab === lastTab) return;
     lastTab = tab;
     void persister.setSetting('lastTab', tab);
+  },
+  /** The month of the last share that counted against the one a month (TR-92), or null: see `markShared`. */
+  lastShareMonth(): string | null {
+    return lastShareMonth;
+  },
+  /**
+   * A month was shared without Pro (TR-92): this calendar month's one share is used. Kept in the settings, through
+   * a backup restored with Replace and through Delete all data, so neither gives the month's share back. No listener
+   * is told.
+   */
+  markShared() {
+    const month = monthOf(state.today);
+    if (month === lastShareMonth) return;
+    lastShareMonth = month;
+    void persister.setSetting('lastShareMonth', month);
   },
   /**
    * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
@@ -337,6 +361,7 @@ export const appStore = {
       analyticsOptOut: state.analyticsOptOut ? '1' : '0',
       seeded: '1',
       lastTab,
+      ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
     emit({ activities: [...byId.values()], logs });
@@ -349,6 +374,8 @@ export const appStore = {
     await persister.setSetting('seeded', '1');
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
+    // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
+    if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
   },

@@ -394,6 +394,59 @@ describe('the tab the app reopens on (TR-146)', () => {
   });
 });
 
+describe("the month's one share without Pro (TR-92)", () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const thisMonth = () => appStore.getState().today.slice(0, 7);
+
+  it('keeps the month of the last share, once the app is closed and opened again', async () => {
+    expect(appStore.lastShareMonth()).toBeNull();
+    appStore.markShared();
+    await settle();
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false); // next launch
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('reads a value that is no month as no share', async () => {
+    device.saved = { lastShareMonth: 'yesterday' };
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBeNull();
+  });
+  it('writes it once a month, and tells no listener, so a share reschedules no reminder', async () => {
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    device.settingWrites = [];
+    appStore.markShared();
+    appStore.markShared();
+    await settle();
+    stop();
+    expect(device.settingWrites).toEqual(['lastShareMonth']);
+    expect(heard).not.toHaveBeenCalled();
+  });
+  it('stays through a backup restored with Replace, in the import\'s one write, and through Delete all data', async () => {
+    appStore.markShared();
+    await settle();
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ lastShareMonth: thisMonth() });
+    await appStore.clearAll();
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('writes no month where none was shared', async () => {
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.imported).not.toHaveProperty('lastShareMonth');
+    await appStore.clearAll();
+    expect(device.saved).not.toHaveProperty('lastShareMonth');
+  });
+});
+
 describe('bringing an activity back from the archive', () => {
   beforeEach(async () => {
     device.saved = {};

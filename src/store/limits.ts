@@ -89,6 +89,10 @@ export const PRO_ONLY_KEYS = [
   'settings.freeLimitBody',
   'settings.freeLimitPro',
   'freq.neverPaid',
+  // Sharing a month (TR-92): the free plan's one share a month, where the app may say "free" and "Pro".
+  'share.freeNote',
+  'share.limitProTitle',
+  'share.limitProBody',
 ] as const;
 
 /**

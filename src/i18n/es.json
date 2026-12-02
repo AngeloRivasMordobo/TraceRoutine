@@ -210,6 +210,23 @@
     "tipOff": "El {date} no toca",
     "kicker": "Cuadrícula"
   },
+  "share": {
+    "title": "Compartir mes",
+    "square": "Cuadrada",
+    "story": "Historia",
+    "hideNames": "Ocultar los nombres de las actividades",
+    "hideNamesHelp": "Solo iconos: la imagen no dirá qué registras.",
+    "share": "Compartir",
+    "preview": "Vista previa de la imagen: {what}",
+    "more": "y {n} más",
+    "failed": "No se pudo crear la imagen. Inténtalo de nuevo.",
+    "onceNote": "Puedes compartir una vez cada mes.",
+    "freeNote": "Plan gratis: puedes compartir una vez cada mes.",
+    "limitTitle": "Ya compartiste este mes",
+    "limitBody": "Puedes compartir una vez cada mes. La próxima, desde el {date}.",
+    "limitProTitle": "Ya usaste el envío gratis de este mes",
+    "limitProBody": "El plan gratis comparte una vez cada mes: la próxima, desde el {date}. TraceRoutine Pro permitirá compartir cuantas veces quieras, cuando esté listo."
+  },
   "stats": {
     "title": "Tu constancia",
     "monthHelp": "Cumplimiento sobre días programados — la mínima cuenta, los días que no tocaban no restan.",
