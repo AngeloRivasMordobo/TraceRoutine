@@ -371,7 +371,7 @@ Como la app es solo para iPhone, **no hay que subir capturas de iPad**.
 - No usar capturas de la versión web: la tipografía, los selectores y la barra de estado no son los de iOS, y Apple pide capturas de la app en uso (guía 2.3.3).
 - El vídeo de vista previa es opcional (el vídeo de 20 s de la cuadrícula de TR-80 puede ir aquí).
 - Ninguna captura debe mostrar Pro, precios ni "próximamente".
-- **Con la 1.0.1 se rehacen las 8**, con el build 1.0.1 y después de la QA en dispositivo (§4), en las dos series (6,9" y 6,3") y en los dos idiomas (`en-US/` y `es-MX/`): `store/app-store/screenshots/README.md` dice qué cambia en cada una. Se sube la serie de 6,3" de `en-US/` con la versión 1.0.1.
+- **Con la 1.0.1 cambian las 8.** Están rehechas desde el 2 de diciembre de 2026, con el código de la 1.0.1 en el simulador de iOS, en las dos series (6,9" y 6,3") y en los dos idiomas (`en-US/` y `es-MX/`): `store/app-store/screenshots/README.md` dice cómo se hicieron y qué cambia en cada una. Se hicieron antes de la QA en dispositivo (§4): si la QA cambia una pantalla, se rehace esa. Se sube la serie de 6,3" de `en-US/` con la versión 1.0.1.
 
 > **Registro**: después de introducir cada campo de esta sección, anotarlo el mismo día en [`store/app-store/APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) (§8.1 del registro: valor exacto, `introducido AAAA-MM-DD · build 1.0.0 (N)` y una línea en su historial) y actualizar `record` en `store/app-store/app-store-declarations.json`. Anotar qué serie y qué tamaño se subieron.
 
@@ -403,6 +403,7 @@ Como la app es solo para iPhone, **no hay que subir capturas de iPad**.
 - [ ] Confirmar la licencia del repositorio: `LICENSE` pasó del MIT de la plantilla de Expo a "todos los derechos reservados" de MORDOBO TECHNOLOGIES LLC. El repositorio es público porque sirve la política en GitHub Pages; decidir si se deja público, se hace privado (y la política se publica en otro sitio) o se elige otra licencia.
 - [ ] Confirmar que la base de datos sigue en la copia de seguridad de iCloud/Google (la política ya lo dice). La otra opción es excluirla, pero entonces restaurar un iPhone no recupera el historial.
 - [ ] Hacer los builds 1.0.1 de iOS y Android (de tienda o de desarrollo: llevan `expo-haptics`, `expo-task-manager` en Android y los iconos nuevos) y la QA del §4, con los pasos 10 a 20 de la ronda del 27 y 28 de noviembre de 2026.
-- [ ] Después de la QA: rehacer las 8 capturas en las dos series y los dos idiomas (§8), y confirmar en un teléfono los fallos 1 y 8 (§4, pasos 11 y 4), que entonces pasan al historial del registro.
+- [x] Las 8 capturas, rehechas en las dos series y los dos idiomas (2 de diciembre de 2026, §8).
+- [ ] Después de la QA: rehacer solo la captura de una pantalla que la QA haya cambiado, y confirmar en un teléfono los fallos 1 y 8 (§4, pasos 11 y 4), que entonces pasan al historial del registro.
 - [ ] Introducir la 1.0.1 en App Store Connect: lo que lista §8.3 de `store/app-store/APP-STORE-CONNECT.md` (el What's New, la descripción sin "Pending first.", las notas con el paso 3 nuevo, las capturas, el build y, si se quiere, la URL de marketing), y anotarlo el mismo día.
 - [ ] En Play Console, con el AAB 1.0.1: lo que lista §4 de `store/google-play/GOOGLE-PLAY-CONSOLE.md` (las notas de la versión, el icono de 512, los permisos en el Explorador de app bundles, el gráfico de funciones y las capturas) y decidir si se introducen la ficha es-419 sin jerga y la ficha en inglés propia de `store/google-play/LISTING.md`.
