@@ -9,7 +9,7 @@ import { createElement, Fragment, type ComponentType, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
-import { toBackup } from '../data/backup';
+import { parseBackup, toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
@@ -159,9 +159,9 @@ vi.mock('@react-native-community/datetimepicker', () => ({
   default: () => null,
   DateTimePickerAndroid: { open: (options: (typeof picker.opened)[number]) => { picker.opened.push(options); } },
 }));
-/** The file "Import backup" picks, and whether the phone's database refuses its import (TR-66). */
-const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false }));
-vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => backupFile.picked }));
+/** The file "Import backup" picks, whether the phone's database refuses its import (TR-66), and each file the screens share. */
+const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false, shared: [] as { name: string; text: string }[] }));
+vi.mock('../data/files', () => ({ shareText: async (name: string, text: string) => { backupFile.shared.push({ name, text }); }, pickTextFile: async () => backupFile.picked }));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
 // moment it loads; no reminder has been tapped.
@@ -183,6 +183,7 @@ vi.mock('../data/persistence', async () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async () => {},
+    setDailyNote: async () => {},
     setSetting: async () => {},
     clearAll: async () => {},
     importAll: async () => {
@@ -307,6 +308,53 @@ describe('Importing a backup in Settings (TR-66)', () => {
     press(t('settings.backupImport', undefined, 'en'));
     await settle();
     expect(alerts.map((a) => a.title)).toEqual([t('settings.importError', undefined, 'en')]);
+  });
+});
+
+describe("A day's mood and hours of sleep in Settings' backup (TR-95)", () => {
+  const notes = [{ date: '2026-10-01', mood: 2 as const, sleepHours: 6 }, { date: '2026-10-02', mood: 5 as const, sleepHours: null }];
+  const clear = async () => { for (const date of Object.keys(appStore.getState().dailyNotes)) await appStore.setDailyNote(date, { mood: null, sleepHours: null }); };
+  afterEach(async () => {
+    backupFile.picked = null;
+    backupFile.shared = [];
+    hideToast();
+    await clear();
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`"Save backup (JSON)" writes them into the file, which reads back as it was saved (${os})`, async () => {
+      for (const n of notes) await appStore.setDailyNote(n.date, n);
+      render(Settings, os, 'en');
+      backupFile.shared = [];
+      press(t('settings.backupExport', undefined, 'en'));
+      await settle();
+      expect(backupFile.shared).toHaveLength(1);
+      expect(JSON.parse(backupFile.shared[0].text).dailyNotes).toEqual(notes);
+      const parsed = parseBackup(backupFile.shared[0].text);
+      expect(parsed.ok && parsed.backup.dailyNotes).toEqual(notes);
+    });
+    it(`"Import backup" brings them in with a Merge, a value the phone has kept beside the backup's (${os})`, async () => {
+      await appStore.setDailyNote('2026-10-02', { sleepHours: 8.5 });
+      backupFile.picked = toBackup([], [], {}, notes);
+      render(Settings, os, 'es');
+      press(t('settings.backupImport', undefined, 'es'));
+      await settle();
+      tapAlert(t('settings.importMerge', undefined, 'es'));
+      await settle();
+      expect(appStore.getState().dailyNotes).toEqual({ '2026-10-01': notes[0], '2026-10-02': { date: '2026-10-02', mood: 5, sleepHours: 8.5 } });
+      expect(currentToast()).toBe(t('settings.importDone', undefined, 'es'));
+    });
+  }
+  it('a backup made before them imports as before, and leaves the days on the phone', async () => {
+    await appStore.setDailyNote('2026-10-02', { sleepHours: 8.5 });
+    backupFile.picked = JSON.stringify({ version: 1, exportedAt: '', activities: [], logs: [], settings: {} });
+    render(Settings, 'ios', 'en');
+    press(t('settings.backupImport', undefined, 'en'));
+    await settle();
+    expect(alerts.at(-1)?.body).toBe(t('settings.importPreview', { activities: 0, logs: 0, from: '–', to: '–' }, 'en'));
+    tapAlert(t('settings.importMerge', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().dailyNotes).toEqual({ '2026-10-02': { date: '2026-10-02', mood: null, sleepHours: 8.5 } });
+    expect(currentToast()).toBe(t('settings.importDone', undefined, 'en'));
   });
 });
 

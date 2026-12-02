@@ -59,6 +59,19 @@ export const MIGRATIONS: Migration[] = [
     version: 2,
     statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT'],
   },
+  {
+    // A day's mood and hours of sleep (TR-95): one row per day that has either, and none for a day with neither.
+    // The table stands on its own, so this migration can take any number after the ones above: its `version` is the
+    // one line to change if another migration takes this number first.
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS daily_notes (
+        date TEXT PRIMARY KEY,
+        mood INTEGER CHECK (mood IS NULL OR mood BETWEEN 1 AND 5),
+        sleep_hours REAL CHECK (sleep_hours IS NULL OR (sleep_hours >= 0 AND sleep_hours <= 24))
+      )`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

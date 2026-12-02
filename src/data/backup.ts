@@ -3,10 +3,23 @@
  */
 import { isValidKey } from '../engine/dates';
 import type { Activity, Log } from '../engine/types';
+import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
 
+/**
+ * Still 1 with the days' moods and hours of sleep (TR-95): they are a field more, which a backup made before them
+ * lacks and a build from before them leaves aside, so each still takes the other's file.
+ */
 export const BACKUP_VERSION = 1;
 
-export interface Backup { version: number; exportedAt: string; activities: Activity[]; logs: Log[]; settings: Record<string, string> }
+export interface Backup {
+  version: number;
+  exportedAt: string;
+  activities: Activity[];
+  logs: Log[];
+  settings: Record<string, string>;
+  /** The days' moods and hours of sleep (TR-95); none in a backup made before them. */
+  dailyNotes: DailyNote[];
+}
 
 const cell = (v: unknown): string => {
   const s = v == null ? '' : String(v);
@@ -26,8 +39,8 @@ export function logsCsv(logs: Log[], nameOf: (id: string) => string): string {
   return BOM + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
-export function toBackup(activities: Activity[], logs: Log[], settings: Record<string, string>, now = new Date()): string {
-  const b: Backup = { version: BACKUP_VERSION, exportedAt: now.toISOString(), activities, logs, settings };
+export function toBackup(activities: Activity[], logs: Log[], settings: Record<string, string>, dailyNotes: DailyNote[] = [], now = new Date()): string {
+  const b: Backup = { version: BACKUP_VERSION, exportedAt: now.toISOString(), activities, logs, settings, dailyNotes };
   return JSON.stringify(b, null, 2);
 }
 
@@ -82,7 +95,19 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   const activities = b.activities;
   const ids = new Set(activities.map((a) => a.id));
   const logs = b.logs.filter((l) => isLog(l, ids));
-  return { ok: true, backup: { version: b.version, exportedAt: b.exportedAt ?? '', activities, logs, settings: b.settings ?? {} } };
+  return { ok: true, backup: { version: b.version, exportedAt: b.exportedAt ?? '', activities, logs, settings: b.settings ?? {}, dailyNotes: dailyNotesOf(b.dailyNotes) } };
+}
+
+/**
+ * A backup's moods and hours of sleep (TR-95): none in a file made before them. A day that does not fit (no real
+ * day, a mood that is not one of the five faces, hours the picker does not offer, or neither of the two) is only left
+ * out, as a log is, and a day the file lists twice keeps its last copy.
+ */
+function dailyNotesOf(raw: unknown): DailyNote[] {
+  if (!Array.isArray(raw)) return [];
+  const byDay = new Map<string, DailyNote>();
+  for (const n of raw) if (isDailyNote(n)) byDay.set(n.date, { date: n.date, mood: n.mood ?? null, sleepHours: n.sleepHours ?? null });
+  return [...byDay.values()];
 }
 
 /** Summary line for the import preview: dates span and counts. */

@@ -35,6 +35,7 @@ vi.mock('../data/persistence', () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async () => {},
+    setDailyNote: async () => {},
     setSetting: async (key, value) => { disk.settings[key] = value; },
     clearAll: async () => {},
     importAll: async (w) => {
@@ -138,6 +139,17 @@ describe('the QA start in a QA build (TR-76)', () => {
     expect(app.appStore.getState()).toMatchObject({ today: '2026-08-26', lang: 'es', onboarded: false, activities: [], logs: {} });
     // As on a first launch, nothing says the onboarding was seen.
     expect(disk.imports.at(-1)).toEqual({ wipe: true, settings: { lang: 'es', seeded: '1', analyticsOptOut: '0' }, activities: [], logs: [] });
+  });
+  it('starts with "Mood and sleep" off and no day logged, as a new install (TR-95)', async () => {
+    const app = await launch();
+    app.appStore.setWellness(true);
+    await app.appStore.setDailyNote('2026-11-27', { mood: 4, sleepHours: 7.5 });
+    expect(app.appStore.getState()).toMatchObject({ wellness: true, dailyNotes: { '2026-11-27': { mood: 4, sleepHours: 7.5 } } });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ wellness: false, dailyNotes: {} });
+    // The one write wipes the days with the rest, and writes no switch back: off, as on a new install.
+    expect(disk.imports.at(-1)).toMatchObject({ wipe: true, settings: { lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' } });
+    expect(disk.imports.at(-1)?.settings).not.toHaveProperty('wellness');
   });
   it('keeps the privacy choice, as Delete all data does, and on iOS the language with the device language it was picked on', async () => {
     disk.settings.analyticsOptOut = '1';

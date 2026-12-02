@@ -1,8 +1,9 @@
 /**
- * Repositories (TR-16): typed access to activities, logs and settings.
+ * Repositories (TR-16): typed access to activities, logs, settings and the days' mood and sleep (TR-95).
  * The engine reads logs through `LogLookup`; `loadLogLookup` builds one from a date range.
  */
 import type { Activity, DateKey, Log, LogLookup, LogState } from '../engine/types';
+import type { DailyNote, Mood } from '../wellness/dailyNotes';
 import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
@@ -115,6 +116,28 @@ export class LogRepository {
   }
 }
 
+interface DailyNoteRow extends Row { date: string; mood: number | null; sleep_hours: number | null }
+
+/** A day's mood and hours of sleep (TR-95): one row per day that has either. */
+export class DailyNoteRepository {
+  constructor(private readonly db: SqlDriver) {}
+
+  /** Saves the day's note whole, or removes the day when it is left with neither a mood nor hours of sleep. */
+  set(note: DailyNote): Promise<void> {
+    if (note.mood === null && note.sleepHours === null) return this.db.run('DELETE FROM daily_notes WHERE date = ?', [note.date]);
+    return this.db.run(
+      `INSERT INTO daily_notes (date, mood, sleep_hours) VALUES (?,?,?)
+       ON CONFLICT(date) DO UPDATE SET mood=excluded.mood, sleep_hours=excluded.sleep_hours`,
+      [note.date, note.mood, note.sleepHours],
+    );
+  }
+
+  async list(): Promise<DailyNote[]> {
+    const rows = await this.db.all<DailyNoteRow>('SELECT date, mood, sleep_hours FROM daily_notes ORDER BY date');
+    return rows.map((r) => ({ date: r.date, mood: r.mood as Mood | null, sleepHours: r.sleep_hours }));
+  }
+}
+
 export class SettingsRepository {
   constructor(private readonly db: SqlDriver) {}
   async get(key: string): Promise<string | null> {
@@ -125,7 +148,7 @@ export class SettingsRepository {
     return this.db.run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
   }
   async clearAll(): Promise<void> {
-    for (const t of ['logs', 'cycle_steps', 'schedules', 'activities', 'settings']) await this.db.run(`DELETE FROM ${t}`);
+    for (const t of ['logs', 'cycle_steps', 'schedules', 'activities', 'daily_notes', 'settings']) await this.db.run(`DELETE FROM ${t}`);
   }
 }
 
@@ -136,6 +159,8 @@ export interface ImportWrite {
   settings: Record<string, string>;
   activities: Activity[];
   logs: Log[];
+  /** The days' moods and hours of sleep to write (TR-95), each day whole. Left out: none. */
+  dailyNotes?: DailyNote[];
 }
 
 /**
@@ -146,12 +171,14 @@ export async function writeImport(db: SqlDriver, w: ImportWrite): Promise<void> 
   const activities = new ActivityRepository(db);
   const logs = new LogRepository(db);
   const settings = new SettingsRepository(db);
+  const dailyNotes = new DailyNoteRepository(db);
   await db.exec('BEGIN');
   try {
     if (w.wipe) await settings.clearAll();
     for (const [key, value] of Object.entries(w.settings)) await settings.set(key, value);
     for (const a of w.activities) await activities.save(a);
     for (const l of w.logs) await logs.set(l.activityId, l.date, l.state, l);
+    for (const n of w.dailyNotes ?? []) await dailyNotes.set(n);
     await db.exec('COMMIT');
   } catch (err) {
     await db.exec('ROLLBACK').catch(() => {});

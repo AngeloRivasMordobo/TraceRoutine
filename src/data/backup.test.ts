@@ -86,3 +86,58 @@ describe('what a backup may hold (TR-66)', () => {
     expect(p.ok && p.backup.logs.map((l) => l.date)).toEqual(['2026-08-02']);
   });
 });
+
+describe("a day's mood and hours of sleep in a backup (TR-95)", () => {
+  const notes = [{ date: '2026-08-03', mood: 4 as const, sleepHours: 7.5 }, { date: '2026-08-04', mood: null, sleepHours: 6 }, { date: '2026-08-05', mood: 1 as const, sleepHours: null }];
+  const file = (extra: Record<string, unknown>) => JSON.stringify({ version: 1, exportedAt: '', activities: [a], logs, settings: {}, ...extra });
+
+  it('are written with the rest and read back as they were', () => {
+    const json = toBackup([a], logs, {}, notes);
+    expect(JSON.parse(json).dailyNotes).toEqual(notes);
+    const parsed = parseBackup(json);
+    expect(parsed.ok && parsed.backup.dailyNotes).toEqual(notes);
+    expect(parsed.ok && parsed.backup.version).toBe(1); // a field more, the same version: an older build still takes the file
+  });
+  it('a backup with none says so, and one made before them still imports, with none', () => {
+    expect(JSON.parse(toBackup([a], logs, {})).dailyNotes).toEqual([]);
+    const old = parseBackup(file({}));
+    expect(old.ok && old.backup.dailyNotes).toEqual([]);
+    expect(old.ok && [old.backup.activities.length, old.backup.logs.length]).toEqual([1, 2]);
+    for (const odd of [null, 'none', { '2026-08-03': 4 }, 7]) {
+      const parsed = parseBackup(file({ dailyNotes: odd }));
+      expect(parsed.ok && parsed.backup.dailyNotes, JSON.stringify(odd)).toEqual([]);
+    }
+  });
+  it('leaves out a day that does not fit, as it leaves out a log, and takes the rest of the file', () => {
+    const parsed = parseBackup(file({
+      dailyNotes: [
+        ...notes,
+        { date: '2026-02-30', mood: 3, sleepHours: 7 }, // no such day
+        { date: 'yesterday', mood: 3 },
+        { date: '2026-08-06', mood: 6, sleepHours: 7 }, // five faces, no sixth
+        { date: '2026-08-07', mood: 2.5 },
+        { date: '2026-08-08', mood: '4' },
+        { date: '2026-08-09', sleepHours: 3.5 }, // the picker starts at 4
+        { date: '2026-08-10', sleepHours: 10.5 }, // and ends at 10
+        { date: '2026-08-11', sleepHours: 7.25 }, // in half hours
+        { date: '2026-08-12', sleepHours: '8' },
+        { date: '2026-08-13', mood: null, sleepHours: null }, // neither
+        { date: '2026-08-14' },
+        { mood: 3, sleepHours: 7 },
+        'good',
+        null,
+        ['2026-08-15', 3, 7],
+      ],
+    }));
+    expect(parsed.ok && parsed.backup.dailyNotes).toEqual(notes);
+    expect(parsed.ok && parsed.backup.logs).toHaveLength(2);
+  });
+  it('reads a day written with only one of the two, and keeps the last copy of a day listed twice', () => {
+    const parsed = parseBackup(file({ dailyNotes: [{ date: '2026-08-03', mood: 2 }, { date: '2026-08-04', sleepHours: 10 }, { date: '2026-08-03', sleepHours: 4 }] }));
+    expect(parsed.ok && parsed.backup.dailyNotes).toEqual([{ date: '2026-08-03', mood: null, sleepHours: 4 }, { date: '2026-08-04', mood: null, sleepHours: 10 }]);
+  });
+  it('carries nothing but the day, the mood and the hours, whatever else a file puts in a day', () => {
+    const parsed = parseBackup(file({ dailyNotes: [{ date: '2026-08-03', mood: 3, sleepHours: 8, note: 'slept badly', weight: 70 }] }));
+    expect(parsed.ok && parsed.backup.dailyNotes).toEqual([{ date: '2026-08-03', mood: 3, sleepHours: 8 }]);
+  });
+});

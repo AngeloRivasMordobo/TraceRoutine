@@ -58,7 +58,7 @@ export default function SettingsScreen() {
   };
   const exportBackup = async () => {
     const snap = appStore.snapshot();
-    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings), 'application/json');
+    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings, snap.dailyNotes), 'application/json');
     track('backup');
   };
   const importBackup = async () => {
