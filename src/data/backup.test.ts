@@ -152,3 +152,25 @@ describe("a day's mood and hours of sleep in a backup (TR-95)", () => {
     expect(parsed.ok && parsed.backup.dailyNotes).toEqual([{ date: '2026-08-03', mood: 3, sleepHours: 8 }]);
   });
 });
+
+describe("a backup of 1.1: the days' mood and sleep and the routines in one file (TR-95, TR-94)", () => {
+  const notes = [{ date: '2026-08-03', mood: 4 as const, sleepHours: 7.5 }, { date: '2026-08-04', mood: null, sleepHours: 6 }];
+  const evening = { id: 'evening', name: 'Evening', activityIds: ['read'], stepMinutes: { read: 20 } };
+  const at = new Date('2026-12-02T08:30:00.000Z');
+
+  it('takes the days, then the routines, then the clock, and reads all of it back', () => {
+    const json = toBackup([a], logs, { lang: 'es' }, notes, [evening], at);
+    expect(JSON.parse(json)).toMatchObject({ version: 1, exportedAt: '2026-12-02T08:30:00.000Z', settings: { lang: 'es' }, dailyNotes: notes, routines: [evening] });
+    const parsed = parseBackup(json);
+    expect(parsed.ok && [parsed.backup.exportedAt, parsed.backup.dailyNotes, parsed.backup.routines]).toEqual(['2026-12-02T08:30:00.000Z', notes, [evening]]);
+    expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length]).toEqual([1, 2]);
+  });
+  it('with one of the two lists brings none of the other, and a backup made before both still imports', () => {
+    const days = parseBackup(toBackup([a], logs, {}, notes));
+    expect(days.ok && [days.backup.dailyNotes, days.backup.routines]).toEqual([notes, []]);
+    const routines = parseBackup(toBackup([a], logs, {}, [], [evening]));
+    expect(routines.ok && [routines.backup.dailyNotes, routines.backup.routines]).toEqual([[], [evening]]);
+    const old = parseBackup(JSON.stringify({ version: 1, exportedAt: '', activities: [a], logs, settings: {} }));
+    expect(old.ok && [old.backup.activities.length, old.backup.dailyNotes, old.backup.routines]).toEqual([1, [], []]);
+  });
+});

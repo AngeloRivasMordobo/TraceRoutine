@@ -6406,3 +6406,145 @@ describe('Routines (TR-94)', () => {
     });
   });
 });
+
+describe('A routine beside the rest of 1.1 (TR-94 with TR-98, TR-95 and TR-97)', () => {
+  // Routines were built on a Today with one layout, a Settings with neither streaks nor "Mood and sleep" and a backup
+  // with no days of mood and sleep. Morning runs Water and Stretch (5 min), both due every day; Piano is due on
+  // Tuesdays and Thursdays, so on this Wednesday it is "Coming up".
+  const DAY = '2026-12-02';
+  const morning: Routine = { id: 'morning', name: 'Morning', activityIds: ['water', 'stretch'], stepMinutes: { stretch: 5 } };
+  const START = { en: 'Start Morning · 2 steps · 5 min', es: 'Empezar Morning · 2 pasos · 5 min' };
+  const HEARD = { en: 'Start Morning, 2 steps, 5 min', es: 'Empezar Morning, 2 pasos, 5 min' };
+  const ring = /<div data-important-for-accessibility="no-hide-descendants" data-elements-hidden="true"><div><svg>/;
+  const add = (id: string, name: string, extra: Partial<Activity> = {}) =>
+    appStore.upsertActivity({ ...newDraft(id, '2026-11-01'), name, reminder: null, freq: { type: 'daily' }, ...extra });
+  const entry = () => pressables.find((p) => p.testID === 'routine-morning');
+
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${DAY}T07:00:00`));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    add('water', 'Water');
+    add('stretch', 'Stretch', { record: 'minutes' });
+    add('piano', 'Piano', { freq: { type: 'weekdays', days: [2, 4] } });
+    appStore.upsertRoutine(morning);
+  });
+  afterEach(async () => {
+    appStore.setTodayLayout('list');
+    appStore.setWellness(false);
+    appStore.setStreaks(false);
+    pro.on = false;
+    for (const date of Object.keys(appStore.getState().dailyNotes)) await appStore.setDailyNote(date, { mood: null, sleepHours: null });
+    for (const r of appStore.getState().routines) appStore.deleteRoutine(r.id);
+    for (const l of Object.values(appStore.getState().logs)) appStore.setLog(l.activityId, l.date, null);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    backupFile.shared = [];
+  });
+
+  describe('on Today as blocks (TR-98)', () => {
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`is offered under the day's ring and over the tiles, as the list draws it, and a tap opens its run (${os}, ${lang})`, () => {
+          render(Today, os, lang);
+          const inList = entry();
+          appStore.setTodayLayout('blocks');
+          const { html, text } = render(Today, os, lang);
+          expect(html).toMatch(ring);
+          // The ring keeps its place under the bar; the routine is the next thing, and then the first tile.
+          const ringWords = `${t('today.doneOf', { done: 0, total: 2 }, lang)} 0 /2 ${t('today.doneWord', undefined, lang)}`;
+          expect(text).toContain(`${ringWords} ${START[lang]}`);
+          expect(text.indexOf(START[lang])).toBeLessThan(text.indexOf('Water'));
+          const ids = pressables.map((p) => p.testID);
+          expect(ids.indexOf('routine-morning')).toBeGreaterThan(-1);
+          expect(ids.indexOf('routine-morning')).toBeLessThan(ids.indexOf('row-water'));
+          // The same control as over the list: its name for a screen reader, and its look.
+          expect(entry()?.label).toBe(HEARD[lang]);
+          expect([entry()?.label, entry()?.hint, entry()?.style]).toEqual([inList?.label, inList?.hint, inList?.style]);
+          press(HEARD[lang]);
+          expect(route.navigated).toEqual([{ pathname: '/run', params: { id: 'morning' } }]);
+        });
+      }
+    }
+    it('counts what is left as the tiles are done, and is gone with nothing left, the screen as with no routine', () => {
+      appStore.setTodayLayout('blocks');
+      appStore.setLog('stretch', DAY, 'done');
+      expect(render(Today, 'ios', 'en').text).toContain('1 /2 done Start Morning · 1 step ');
+      appStore.setLog('water', DAY, 'min');
+      const done = render(Today, 'android', 'es');
+      expect(done.text).not.toContain('Empezar Morning');
+      appStore.deleteRoutine('morning');
+      expect(render(Today, 'android', 'es').html).toBe(done.html);
+    });
+  });
+
+  describe('on Today with mood and sleep on (TR-95)', () => {
+    for (const layout of ['list', 'blocks'] as const) {
+      it(`stays over the ${layout === 'list' ? 'rows' : 'tiles'}, with mood and sleep still the last thing on the screen`, () => {
+        appStore.setWellness(true);
+        appStore.setTodayLayout(layout);
+        for (const os of ['ios', 'android'] as const) {
+          for (const lang of LANGS) {
+            const { text } = render(Today, os, lang);
+            const heading = t('wellness.title', undefined, lang).toUpperCase();
+            const comingUp = t('today.comingUp', undefined, lang).toUpperCase();
+            const at = [START[lang], 'Water', comingUp, heading].map((words) => text.indexOf(words));
+            expect(at.every((i) => i > -1), `${os}, ${lang}`).toBe(true);
+            expect([...at].sort((a, b) => a - b), `${os}, ${lang}`).toEqual(at);
+            const labels = pressables.map((p) => p.label);
+            expect(labels.indexOf(HEARD[lang])).toBeLessThan(labels.indexOf(t('wellness.moodOption', { mood: t('wellness.moods.1', undefined, lang) }, lang)));
+            expect(labels[labels.length - 1]).toBe(t('wellness.sleepOption', { hours: formatNumber(10, lang) }, lang));
+          }
+        }
+      });
+    }
+  });
+
+  describe('in Settings', () => {
+    const order = (text: string, keys: string[], lang: Lang) => keys.map((key) => text.indexOf(t(key, undefined, lang)));
+    for (const os of ['ios', 'android'] as const) {
+      for (const lang of LANGS) {
+        it(`has its row under the switches of 1.1 and over the exports, with Pro and without it (${os}, ${lang})`, () => {
+          // Without Pro there is no streak row, on either platform (TR-97).
+          const free = render(Settings, os, lang).text;
+          expect(free).not.toContain(t('settings.streaksHelp', undefined, lang));
+          const freeAt = order(free, ['settings.morningSummary', 'wellness.title', 'routines.title', 'settings.exportCsv'], lang);
+          expect(freeAt.every((i) => i > -1)).toBe(true);
+          expect([...freeAt].sort((a, b) => a - b)).toEqual(freeAt);
+          // With it: the streaks' switch and its grace days, "Mood and sleep", then Routines, then the exports.
+          pro.on = true;
+          appStore.setStreaks(true);
+          const paid = render(Settings, os, lang).text;
+          const paidAt = order(paid, ['settings.morningSummary', 'settings.streaksHelp', 'settings.streakGraceHelp', 'wellness.settingHelp', 'routines.title', 'settings.exportCsv'], lang);
+          expect(paidAt.every((i) => i > -1)).toBe(true);
+          expect([...paidAt].sort((a, b) => a - b)).toEqual(paidAt);
+          press(t('routines.title', undefined, lang));
+          expect(route.navigated).toEqual(['/routines']);
+        });
+      }
+    }
+    it("exports a backup with the days' mood and sleep and the routines, each in its own list", async () => {
+      await appStore.setDailyNote(DAY, { mood: 4, sleepHours: 7.5 });
+      appStore.setLog('water', DAY, 'done');
+      for (const os of ['ios', 'android'] as const) {
+        backupFile.shared = [];
+        render(Settings, os, 'en');
+        press(t('settings.backupExport', undefined, 'en'));
+        await settle();
+        expect(backupFile.shared, os).toHaveLength(1);
+        const file = JSON.parse(backupFile.shared[0].text);
+        expect(file.dailyNotes, os).toEqual([{ date: DAY, mood: 4, sleepHours: 7.5 }]);
+        expect(file.routines, os).toEqual([morning]);
+        // Written on the day it is exported, by the clock: neither list sits where the clock is read.
+        expect(file.exportedAt.slice(0, 10), os).toBe(new Date().toISOString().slice(0, 10));
+        const parsed = parseBackup(backupFile.shared[0].text);
+        expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length, parsed.backup.dailyNotes.length, parsed.backup.routines], os).toEqual([3, 1, 1, [morning]]);
+      }
+    });
+  });
+});
