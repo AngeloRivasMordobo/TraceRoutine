@@ -37,6 +37,7 @@ vi.mock('../data/persistence', () => {
     setLog: async () => {},
     setDailyNote: async () => {},
     setSetting: async (key, value) => { disk.settings[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async (w) => {
       if (disk.failNextImport) {

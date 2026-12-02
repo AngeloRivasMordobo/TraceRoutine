@@ -65,6 +65,7 @@ vi.mock('../data/persistence', () => {
       if (note.mood !== null || note.sleepHours !== null) device.notes.push(note);
     },
     setSetting: async (key, value) => { device.settingWrites.push(key); device.saved[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => { device.saved = {}; device.notes = []; },
     importAll: async ({ wipe, settings, activities, dailyNotes = [] }) => {
       if (device.failNextImport) {

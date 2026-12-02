@@ -5,6 +5,8 @@ import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
+import { todayEntries, type TodayEntry } from '@/src/routines/routineModel';
+import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
 import type { TodayLayout } from '@/src/ui/appearance';
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, Title, ToastHost } from '@/src/ui/components';
@@ -57,6 +59,7 @@ export default function TodayScreen() {
   const th = useTheme();
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
+  const routines = useAppStore((s) => s.routines);
   const hintDismissed = useAppStore((s) => s.hintDismissed);
   const layout = useAppStore((s) => s.todayLayout);
   const blocks = layout === 'blocks';
@@ -90,6 +93,9 @@ export default function TodayScreen() {
     if (focusIndex >= 0) listRef.current?.scrollToIndex({ index: focusIndex, viewPosition: 0.3, animated: !reduceMotion });
   }, [focus, focusIndex, reduceMotion]);
   const doneCount = due.filter((a) => isHit(L(a.id, today))).length;
+  // The routines with a step due today and not logged yet (TR-94): each is offered above the list. With no routine,
+  // or none with anything left, nothing is drawn and the screen is as it was.
+  const toStart = useMemo(() => todayEntries(routines, activities, today, L), [routines, activities, today, L]);
   /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
   const hasActive = activities.some((a) => !a.archived);
   const upcoming = useMemo(
@@ -145,6 +151,7 @@ export default function TodayScreen() {
                     </Ring>
                   </View>
                 )}
+                {toStart.map((entry) => <RoutineEntry key={entry.routine.id} entry={entry} />)}
               </>
             ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
@@ -204,6 +211,35 @@ export default function TodayScreen() {
       />
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/**
+ * A routine to start (TR-94): "Start Morning · 3 steps · 25 min", what is left of it today. A tap opens its run, full
+ * screen. The canvas draws no routines: it is an action, so it takes a primary button's accent line and tints, on a
+ * row of Today's shape.
+ */
+function RoutineEntry({ entry }: { entry: TodayEntry }) {
+  const th = useTheme();
+  const router = useRouter();
+  const ui = usePressState();
+  const title = t('routines.start', { name: entry.routine.name });
+  return (
+    <Pressable
+      testID={`routine-${entry.routine.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${routineDetail(entry.steps, entry.minutes, ', ')}`}
+      // navigate, not push: the second tap of a double tap finds the run open and opens no second one under it.
+      onPress={() => router.navigate({ pathname: '/run', params: { id: entry.routine.id } })}
+      {...ui.handlers}
+      style={[styles.routine, { borderColor: th.accentLine, backgroundColor: stateFill(th, 'primary', ui) }, ui.focused && focusRing(th)]}>
+      <UIIcon name="play" color={th.accentText} size={15} />
+      <Text style={[styles.routineName, { color: th.text }]}>
+        {title}
+        <Text style={[styles.routineDetail, { color: th.subtle }]}>{` · ${routineDetail(entry.steps, entry.minutes)}`}</Text>
+      </Text>
+      <UIIcon name="forward" color={th.faint} size={13} />
+    </Pressable>
   );
 }
 
@@ -518,6 +554,10 @@ const styles = StyleSheet.create({
   tileActionLeft: { alignItems: 'flex-end', paddingRight: 5 },
   tileActionRight: { alignItems: 'flex-start', paddingLeft: 5 },
   tileActionText: { fontFamily: font.medium, fontSize: font.size.meta },
+  // A row of Today's shape and radius, with the least height of a touch target.
+  routine: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: TOUCH, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12, marginBottom: space[3] },
+  routineName: { flex: 1, fontFamily: font.medium, fontSize: 13.5 },
+  routineDetail: { fontFamily: font.family, fontSize: 11 },
   upRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[4], borderBottomWidth: 1 },
   upName: { flex: 1, fontFamily: font.medium, fontSize: font.size.sm },
   upWhen: { fontFamily: font.family, fontSize: font.size.xs },

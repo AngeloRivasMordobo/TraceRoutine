@@ -1,6 +1,7 @@
 # TR-76 · flow 10: Delete all data, from the sample, in Spanish with BORRAR and in English with DELETE. Until the word
 # is typed the button stays disabled; then the app starts over with its onboarding, and Today has nothing. The row is
-# the last of Settings' list, under "Mood and sleep" (TR-95) and the rest: the flow scrolls to it before the tap.
+# the last of Settings' list, under "Mood and sleep" (TR-95), "Routines" (TR-94) and the rest, which can put it under
+# the fold of a short screen: the flow scrolls to it before each tap.
 appId: app.traceroutine
 name: Delete all data
 ---

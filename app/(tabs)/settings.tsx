@@ -68,7 +68,7 @@ export default function SettingsScreen() {
   };
   const exportBackup = async () => {
     const snap = appStore.snapshot();
-    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings, snap.dailyNotes), 'application/json');
+    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings, snap.dailyNotes, snap.routines), 'application/json');
     track('backup');
   };
   const importBackup = async () => {
@@ -163,6 +163,9 @@ export default function SettingsScreen() {
           <Row icon="mood" label={t('wellness.title')} help={t('wellness.settingHelp')}>
             <Toggle value={wellness} onValueChange={appStore.setWellness} accessibilityLabel={t('wellness.title')} />
           </Row>
+          {/* Routines (TR-94), which the canvas does not draw: a row like the others here, which opens their list.
+              navigate, not push: the second tap of a double tap finds the list open and opens no second one. */}
+          <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.navigate('/routines')} testID="settings-routines" />
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />

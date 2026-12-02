@@ -36,6 +36,7 @@ import { GuitarIcon } from 'phosphor-react-native/src/icons/Guitar';
 import { HandTapIcon } from 'phosphor-react-native/src/icons/HandTap';
 import { HeartIcon } from 'phosphor-react-native/src/icons/Heart';
 import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
+import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
 import { PawPrintIcon } from 'phosphor-react-native/src/icons/PawPrint';
@@ -44,6 +45,7 @@ import { PersonSimpleRunIcon } from 'phosphor-react-native/src/icons/PersonSimpl
 import { PhoneIcon } from 'phosphor-react-native/src/icons/Phone';
 import { PillIcon } from 'phosphor-react-native/src/icons/Pill';
 import { PlantIcon } from 'phosphor-react-native/src/icons/Plant';
+import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { RepeatIcon } from 'phosphor-react-native/src/icons/Repeat';
 import { ShareNetworkIcon } from 'phosphor-react-native/src/icons/ShareNetwork';
@@ -125,6 +127,9 @@ export const UI = {
   mood3: SmileyMehIcon,
   mood4: SmileyIcon,
   mood5: SmileyWinkIcon,
+  // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings, and the start of a run.
+  routine: ListNumbersIcon,
+  play: PlayIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

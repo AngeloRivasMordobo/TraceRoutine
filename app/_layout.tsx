@@ -112,6 +112,10 @@ function RootStack() {
           <Stack.Screen name="advanced-stats" />
           {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
           <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
+          {/* Routines (TR-94): their list, opened from Settings, a routine's form, and a run, full screen, opened from Today. */}
+          <Stack.Screen name="routines" />
+          <Stack.Screen name="routine" />
+          <Stack.Screen name="run" />
         </Stack.Protected>
       </Stack>
     </>

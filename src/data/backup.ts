@@ -3,11 +3,13 @@
  */
 import { isValidKey } from '../engine/dates';
 import type { Activity, Log } from '../engine/types';
+import { tidyRoutines, type Routine } from '../routines/routineModel';
 import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
 
 /**
- * Still 1 with the days' moods and hours of sleep (TR-95): they are a field more, which a backup made before them
- * lacks and a build from before them leaves aside, so each still takes the other's file.
+ * Still 1 with the days' moods and hours of sleep (TR-95) and with the routines (TR-94): each is one more list in the
+ * file, which a backup made before them lacks and a build that knows none leaves unread, so a backup of 1.1 still
+ * goes into 1.0, with everything but those two, and 1.0's into 1.1.
  */
 export const BACKUP_VERSION = 1;
 
@@ -19,6 +21,8 @@ export interface Backup {
   settings: Record<string, string>;
   /** The days' moods and hours of sleep (TR-95); none in a backup made before them. */
   dailyNotes: DailyNote[];
+  /** The routines, in the user's order (TR-94); none in a backup made before them. */
+  routines: Routine[];
 }
 
 const cell = (v: unknown): string => {
@@ -39,8 +43,9 @@ export function logsCsv(logs: Log[], nameOf: (id: string) => string): string {
   return BOM + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
-export function toBackup(activities: Activity[], logs: Log[], settings: Record<string, string>, dailyNotes: DailyNote[] = [], now = new Date()): string {
-  const b: Backup = { version: BACKUP_VERSION, exportedAt: now.toISOString(), activities, logs, settings, dailyNotes };
+/** The lists a backup holds, in the order 1.1 added them (TR-95's days, TR-94's routines), and the clock last. */
+export function toBackup(activities: Activity[], logs: Log[], settings: Record<string, string>, dailyNotes: DailyNote[] = [], routines: readonly Routine[] = [], now = new Date()): string {
+  const b: Backup = { version: BACKUP_VERSION, exportedAt: now.toISOString(), activities, logs, settings, dailyNotes, routines: [...routines] };
   return JSON.stringify(b, null, 2);
 }
 
@@ -95,7 +100,11 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   const activities = b.activities;
   const ids = new Set(activities.map((a) => a.id));
   const logs = b.logs.filter((l) => isLog(l, ids));
-  return { ok: true, backup: { version: b.version, exportedAt: b.exportedAt ?? '', activities, logs, settings: b.settings ?? {}, dailyNotes: dailyNotesOf(b.dailyNotes) } };
+  // A routine is only a way to run activities, so one that does not fit is left out like a log, and the rest of the
+  // file is taken: a step naming an activity the file does not have goes, and a routine left with no step with it
+  // (TR-94). A backup made before routines has none.
+  const routines = Array.isArray(b.routines) ? tidyRoutines(b.routines, ids) : [];
+  return { ok: true, backup: { version: b.version, exportedAt: b.exportedAt ?? '', activities, logs, settings: b.settings ?? {}, dailyNotes: dailyNotesOf(b.dailyNotes), routines } };
 }
 
 /**

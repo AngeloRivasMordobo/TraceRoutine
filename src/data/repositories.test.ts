@@ -43,8 +43,11 @@ describe.skipIf(!sqlite)('SQLite schema and activities', () => {
   it('creates a new database at the current version, with the archive day (TR-115)', async () => {
     const db = open();
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(3);
-    expect(await version(db)).toBe(3);
+    // The archive day came with version 2. Later versions add to it (the days' mood and sleep, TR-95, as version 3,
+    // and routines, TR-94, in src/data/routines.test.ts), each numbered one more than the last.
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
+    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length);
+    expect(await version(db)).toBe(SCHEMA_VERSION);
     expect(await columns(db, 'activities')).toContain('archived_on');
   });
   it("brings build 1.0.0's database to the current version, keeping what it had, and does it once", async () => {

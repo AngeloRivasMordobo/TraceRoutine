@@ -68,6 +68,7 @@ vi.mock('../data/persistence', () => {
     setLog: async () => {},
     setDailyNote: async () => {},
     setSetting: async (key, value) => { db.settings[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async () => {},
   });
