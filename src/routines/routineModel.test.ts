@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { Activity, LogLookup, LogState } from '../engine';
 import {
   clock, currentStep, goBack, goOn, isRunning, leftMs, minutesOfStep, moveItem, NO_TIMER, pauseTimer, ranMs, ROUTINE_ERROR_TEXT, routineErrors, routineTotals, runOver, runSteps,
-  startRun, startTimer, STEP_MINUTES_MAX, stepMinutesOf, tidyRoutine, tidyRoutines, timedValue, todayEntries, toggleTimer, withoutActivity, withoutStep, withStep, withStepMinutes,
-  withStepMoved, type Routine,
+  startRun, startTimer, STEP_MINUTES_MAX, STEP_SETTLE_MS, stepMinutesOf, stepsNow, tidyRoutine, tidyRoutines, timedValue, todayEntries, toggleTimer, tooSoon, withoutActivity, withoutStep,
+  withStep, withStepMinutes, withStepMoved, type Routine,
 } from './routineModel';
 import { LANGS, t } from '../i18n';
 
@@ -156,6 +156,23 @@ describe('the steps a run offers', () => {
     expect(runSteps(routine, [plants], TODAY, doneYesterday)).toEqual([]);
     expect(runSteps(routine, [plants], '2026-12-04', doneYesterday).map((s) => s.activity.id)).toEqual(['plants']);
   });
+  it('stay the ones a run started with: a step no longer due today is still its step, and each shows what today has for it now', () => {
+    const plants = make('plants', { freq: { type: 'everyN', n: 3, anchor: 'relative' } });
+    const routine: Routine = { id: 'p', name: 'Plants', activityIds: ['water', 'plants', 'read'] };
+    const offered = runSteps(routine, [water, plants, read], TODAY, NONE);
+    expect(offered.map((s) => s.activity.id)).toEqual(['water', 'plants', 'read']);
+    // While the run is open: its own "Done" on Water, and a reminder's "Done" for Plants from the day before, which
+    // leaves Plants not due today.
+    const since: LogLookup = (id, date) => ((id === 'plants' && date === '2026-12-01') || (id === 'water' && date === TODAY) ? 'done' : null);
+    expect(runSteps(routine, [water, plants, read], TODAY, since).map((s) => s.activity.id)).toEqual(['water', 'read']);
+    const now = stepsNow(offered, TODAY, since);
+    expect(now.map((s) => [s.activity.id, s.state])).toEqual([['water', 'done'], ['plants', null], ['read', null]]);
+    // A step nothing happened to is the same step, and with nothing logged they all are.
+    expect(now[2]).toBe(offered[2]);
+    expect(stepsNow(offered, TODAY, NONE)).toEqual(offered);
+    // A log taken back (Today's undo) shows the step as still to do again.
+    expect(stepsNow(now, TODAY, NONE).map((s) => s.state)).toEqual([null, null, null]);
+  });
 });
 
 describe('what Today offers to start', () => {
@@ -259,6 +276,17 @@ describe('a run', () => {
     run = goBack(goBack(run, T0, 20), T0, 5);
     expect(currentStep(run)).toBe('water');
     expect(goBack(run, T0, null)).toBe(run);
+  });
+  it('takes a tap that comes right after the step changed as the end of the tap that changed it', () => {
+    // The step a run opened on: no tap changed it.
+    expect(tooSoon(null, T0)).toBe(false);
+    expect([0, 1, STEP_SETTLE_MS - 1].map((ms) => tooSoon(T0, T0 + ms))).toEqual([true, true, true]);
+    expect([STEP_SETTLE_MS, 1000].map((ms) => tooSoon(T0, T0 + ms))).toEqual([false, false]);
+    // Long enough for a double tap, short enough that going through steps one tap after another is never held up.
+    expect(STEP_SETTLE_MS).toBeGreaterThanOrEqual(250);
+    expect(STEP_SETTLE_MS).toBeLessThanOrEqual(400);
+    // A clock set back while the step is on screen does not refuse taps until it catches up.
+    expect(tooSoon(T0, T0 - 60 * MIN)).toBe(false);
   });
   it("starts and pauses the timer of the step on screen, and pauses it when the step is left", () => {
     let run = goOn(startRun(steps()), T0, null); // on Stretch, 5 min

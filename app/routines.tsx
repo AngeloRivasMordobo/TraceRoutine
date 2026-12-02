@@ -28,6 +28,9 @@ export default function RoutinesScreen() {
   const [dragging, setDragging] = useState(false);
   /** A routine is made of activities: with none, or only archived ones, there is nothing to make one of. */
   const canMake = activities.some((a) => !a.archived);
+  // A routine is opened with navigate, not push: the second tap of a double tap finds its form open and opens no
+  // second one, whose Save would write over the first one's with what the routine was before.
+  const open = (id?: string) => router.navigate(id ? { pathname: '/routine', params: { id } } : '/routine');
   // Opened from Settings, which is under it; alone after a link, Settings takes its place.
   const back = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'));
   const rows = routines.map((r: Routine) => {
@@ -59,12 +62,12 @@ export default function RoutinesScreen() {
         <Text style={[styles.intro, { color: th.muted }]}>{t('routines.intro')}</Text>
         {rows.length > 0 && (
           <View style={styles.list}>
-            <ReorderRows rows={rows} onPress={(i) => router.push({ pathname: '/routine', params: { id: routines[i].id } })} onMove={appStore.moveRoutine} onDragChange={setDragging} />
+            <ReorderRows rows={rows} onPress={(i) => open(routines[i].id)} onMove={appStore.moveRoutine} onDragChange={setDragging} />
             {rows.length > 1 && <Help>{t('routines.orderHelp')}</Help>}
           </View>
         )}
         {canMake ? (
-          <Button testID="routine-new" label={t('routines.new')} onPress={() => router.push('/routine')} style={styles.action} />
+          <Button testID="routine-new" label={t('routines.new')} onPress={() => open()} style={styles.action} />
         ) : (
           <Text style={[styles.need, { color: th.subtle }]}>{t('routines.needActivity')}</Text>
         )}

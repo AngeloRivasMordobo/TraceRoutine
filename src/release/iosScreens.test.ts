@@ -13,7 +13,7 @@ import { toBackup } from '../data/backup';
 import { addDays, parseKey, weekday, type Activity, type CellState } from '../engine';
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
-import { goOn, pauseTimer, runSteps, startRun, startTimer, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run } from '../routines/routineModel';
+import { goOn, pauseTimer, runSteps, startRun, startTimer, STEP_SETTLE_MS, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run, type RunStep } from '../routines/routineModel';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
@@ -3061,6 +3061,8 @@ describe('Routines (TR-94)', () => {
   beforeEach(reset);
   afterEach(() => {
     hideToast();
+    // A test that lets time pass (a double tap's 300 ms) leaves the clock where every test starts.
+    vi.setSystemTime(new Date(`${DAY}T07:00:00`));
     events.length = 0;
     pointer.pressed = false;
     pointer.hovered = false;
@@ -3081,8 +3083,11 @@ describe('Routines (TR-94)', () => {
           expect(text.indexOf(START[lang])).toBeGreaterThan(text.indexOf(t('today.doneOf', { done: 0, total: 4 }, lang)));
           expect(text.indexOf(START[lang])).toBeLessThan(text.indexOf('Water'));
           expect(labels()).toContain(HEARD[lang]);
+          // Opened with navigate, which finds a run already open: the second tap of a double tap opens no second one.
           press(HEARD[lang]);
-          expect(route.pushed).toEqual([{ pathname: '/run', params: { id: 'morning' } }]);
+          press(HEARD[lang]);
+          expect(route.navigated).toEqual([{ pathname: '/run', params: { id: 'morning' } }, { pathname: '/run', params: { id: 'morning' } }]);
+          expect(route.pushed).toEqual([]);
         });
       }
     }
@@ -3159,7 +3164,8 @@ describe('Routines (TR-94)', () => {
           expect(text.indexOf(row)).toBeGreaterThan(text.indexOf(t('settings.morningSummary', undefined, lang)));
           expect(text.indexOf(row)).toBeLessThan(text.indexOf(t('settings.exportCsv', undefined, lang)));
           press(row);
-          expect(route.pushed).toEqual(['/routines']);
+          expect(route.navigated).toEqual(['/routines']);
+          expect(route.pushed).toEqual([]);
           if (os === 'ios') expect(text).not.toMatch(PURCHASE_WORDS);
         });
       }
@@ -3183,10 +3189,12 @@ describe('Routines (TR-94)', () => {
           const row = pressables.find((p) => p.label === `Morning, ${tCount('routines.steps', 3, {}, lang)}, 25 min`);
           expect(row?.hint).toBe(t('routines.editHint', undefined, lang));
           expect(row?.actions.map((a) => a.label)).toEqual([t('editor.moveStepLater', undefined, lang)]);
+          // Both with navigate: a double tap opens one form, never a second one under it with the routine as it was.
           press(row!.label);
-          expect(route.pushed).toEqual([{ pathname: '/routine', params: { id: 'morning' } }]);
+          expect(route.navigated).toEqual([{ pathname: '/routine', params: { id: 'morning' } }]);
           press(t('routines.new', undefined, lang));
-          expect(route.pushed.at(-1)).toBe('/routine');
+          expect(route.navigated.at(-1)).toBe('/routine');
+          expect(route.pushed).toEqual([]);
         });
       }
     }
@@ -3200,7 +3208,7 @@ describe('Routines (TR-94)', () => {
       accessibilityAction('Lift, 1 step', 'moveLater');
       expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
       longPress('Lift, 1 step');
-      expect(route.pushed).toEqual([]);
+      expect(route.navigated).toEqual([]);
       expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
     });
     it('says how to change the order only when there is more than one, and counts no archived activity among the steps', () => {
@@ -3487,14 +3495,16 @@ describe('Routines (TR-94)', () => {
     const T0 = Date.UTC(2026, 11, 2, 7, 0, 0);
     const MIN = 60_000;
     const calls = { done: 0, skipped: 0, previous: 0, toggled: 0, left: 0 };
-    const view = { routine: morning, run: null as Run | null, now: T0 };
+    const view = { routine: morning, run: null as Run | null, now: T0, started: null as RunStep[] | null };
     /** The steps Morning offers today, as the store has them now. */
     const steps = (routine: Routine = view.routine) => {
       const s = appStore.getState();
       return runSteps(routine, s.activities, DAY, logLookup(s.logs));
     };
     function RunHarness() {
-      const offered = steps();
+      // The steps a run hands its view are the ones it started with (`view.started`): here, unless a test starts one
+      // earlier, a run that starts as it is drawn.
+      const offered = view.started ?? steps();
       return createElement(RunView, {
         routine: view.routine,
         steps: offered,
@@ -3512,7 +3522,7 @@ describe('Routines (TR-94)', () => {
     const at = (index: number, timers: Run['timers'] = {}): Run => ({ ...startRun(steps()), at: index, timers });
     afterEach(() => {
       Object.assign(calls, { done: 0, skipped: 0, previous: 0, toggled: 0, left: 0 });
-      Object.assign(view, { routine: morning, run: null, now: T0 });
+      Object.assign(view, { routine: morning, run: null, now: T0, started: null });
     });
 
     for (const os of ['ios', 'android'] as const) {
@@ -3618,6 +3628,34 @@ describe('Routines (TR-94)', () => {
       expect(render(RunHarness, 'ios', 'en').text).toContain('Lift Today: Push · cycle of 3');
       expect(render(RunHarness, 'ios', 'es').text).toContain('Lift Hoy: Push · ciclo de 3');
     });
+    it('keeps the steps a run started with, each shown as the day has it now', () => {
+      // Plants counts from the last time: due today while its last time is long past.
+      add('plants', 'Plants', { freq: { type: 'everyN', n: 3, anchor: 'relative' } });
+      view.routine = { id: 'm', name: 'Morning', activityIds: ['water', 'plants', 'read'] };
+      view.started = steps();
+      expect(view.started.map((s) => s.activity.id)).toEqual(['water', 'plants', 'read']);
+      // While the run is open, Water is logged (the run's own Done, or a reminder's button), and a reminder from the
+      // day before logs Plants then, which leaves it not due today.
+      appStore.setLog('water', DAY, 'done');
+      appStore.setLog('plants', '2026-12-01', 'done');
+      expect(steps().map((s) => s.activity.id)).toEqual(['water', 'read']);
+      view.run = { ...startRun(view.started), at: 0 };
+      let { text } = render(RunHarness, 'ios', 'en');
+      expect(text).toContain('Water Logged today: done');
+      expect(labels()).toEqual(['Leave the routine', 'Next']);
+      // Plants is still its second step of three, to do or to skip, and the steps after it can be reached.
+      view.run = { ...view.run, at: 1 };
+      ({ text } = render(RunHarness, 'ios', 'en'));
+      expect(text).toContain('Morning Step 2 of 3');
+      expect(text).toContain('Plants');
+      expect(labels()).toEqual(['Leave the routine', 'Done', 'Previous', 'Skip this step']);
+      view.run = { ...view.run, at: 2 };
+      expect(render(RunHarness, 'android', 'en').text).toContain('Read');
+      view.run = { ...view.run, at: 3 };
+      ({ text } = render(RunHarness, 'android', 'en'));
+      expect(text).toContain('1 of 3 done');
+      expect(text).toContain('Water done Plants pending Read pending');
+    });
     it('says so when nothing of the routine is due today', () => {
       view.routine = { id: 't', name: 'Tuesdays', activityIds: ['piano'] };
       for (const lang of LANGS) {
@@ -3662,6 +3700,7 @@ describe('Routines (TR-94)', () => {
           render(RunScreen, os, lang); // at Stretch
           const before = appStore.getState().logs;
           press(t('routines.skipStep', undefined, lang));
+          vi.advanceTimersByTime(STEP_SETTLE_MS);
           press(t('routines.previous', undefined, lang));
           await settle();
           expect(appStore.getState().logs).toBe(before);
@@ -3671,6 +3710,42 @@ describe('Routines (TR-94)', () => {
         });
       }
     }
+    it('takes the second tap of a double tap as no tap: the step drawn in its place is not logged, skipped or left', async () => {
+      // The next step's buttons are drawn where this one's were. Here the screen is drawn once, so both taps reach
+      // the same step: one "Done" is logged, told and felt, and the second changes nothing.
+      for (const os of ['ios', 'android'] as const) {
+        reset();
+        appStore.upsertRoutine({ ...morning, activityIds: ['piano', 'water', 'stretch', 'read'] });
+        events.length = 0;
+        render(RunScreen, os, 'en');
+        press('Done');
+        press('Done');
+        vi.advanceTimersByTime(STEP_SETTLE_MS - 1);
+        press('Done');
+        press('Skip this step');
+        await settle();
+        expect(events, os).toEqual([{ event: 'complete', props: { type: 'daily', source: 'routine' } }]);
+        expect(haptics.played, os).toEqual([FEEL.done[os]]);
+        expect(announced.map((a) => a.message), os).toEqual(['Step 2 of 3: Stretch']);
+        // Once the step has been on screen for the time of a double tap, a tap is a tap again.
+        vi.advanceTimersByTime(1);
+        press('Skip this step');
+        expect(announced.map((a) => a.message), os).toEqual(['Step 2 of 3: Stretch', 'Step 2 of 3: Stretch']);
+        // "Skip this step" and "Previous" too: a double tap passes one step, not two.
+        appStore.setLog('water', DAY, 'done');
+        render(RunScreen, os, 'en'); // at Stretch
+        press('Skip this step');
+        press('Skip this step');
+        press('Previous');
+        expect(announced.map((a) => a.message), os).toEqual(['Step 3 of 3: Read']);
+        vi.advanceTimersByTime(STEP_SETTLE_MS);
+        press('Previous');
+        press('Previous');
+        press('Skip this step');
+        expect(announced.map((a) => a.message), os).toEqual(['Step 3 of 3: Read', 'Step 1 of 3: Water']);
+        haptics.played.length = 0;
+      }
+    });
     it('logs no value for minutes with no timer run, for an amount or for a check', async () => {
       for (const [id, name] of [['water', 'Water'], ['stretch', 'Stretch'], ['read', 'Read']]) {
         expect(render(RunScreen, 'ios', 'en').text).toContain(name);

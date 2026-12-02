@@ -172,6 +172,19 @@ export function runSteps(routine: Routine, activities: readonly Activity[], toda
   return steps;
 }
 
+/**
+ * The steps a run started with, each with what `today` has for it now: the run's own "Done", or a log made elsewhere
+ * since. They stay the run's steps whatever has changed since it started. A log made on another day in the meantime
+ * (a reminder's "Done" from the day before) can leave an activity that counts from the last time not due today, and a
+ * run that worked its steps out again would lose that step from under the one on screen.
+ */
+export function stepsNow(steps: readonly RunStep[], today: DateKey, L: LogLookup): RunStep[] {
+  return steps.map((s) => {
+    const state = L(s.activity.id, today);
+    return state === s.state ? s : { ...s, state };
+  });
+}
+
 /** A routine as Today offers to start it: how many of its steps are still to do today, and the minutes of their timers. */
 export interface TodayEntry {
   routine: Routine;
@@ -289,6 +302,20 @@ export function goBack(run: Run, now: number, minutes: number | null): Run {
   if (run.at <= 0) return run;
   return { ...settled(run, now, minutes), at: run.at - 1 };
 }
+
+/**
+ * How long after the step on screen changes a tap on "Done", "Skip this step", "Next" or "Previous" is taken as the
+ * end of the tap that changed it. The next step's buttons are drawn where the last one's were, so the second tap of a
+ * double tap would log a step nobody has looked at yet, and a run has no undo. 300 ms is the longest Android itself
+ * takes two taps for a double tap.
+ */
+export const STEP_SETTLE_MS = 300;
+
+/**
+ * Whether a tap at `now` comes too soon after the step was put on screen at `shownAt` (null while the run shows the
+ * step it opened on). A clock set back in between is no reason to refuse taps for long: only the distance counts.
+ */
+export const tooSoon = (shownAt: number | null, now: number): boolean => shownAt !== null && Math.abs(now - shownAt) < STEP_SETTLE_MS;
 
 /** Starts the timer of the step on screen, or pauses it while it is counting. */
 export function toggleTimer(run: Run, now: number, minutes: number | null): Run {

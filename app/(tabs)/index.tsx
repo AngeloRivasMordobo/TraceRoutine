@@ -176,7 +176,8 @@ function RoutineEntry({ entry }: { entry: TodayEntry }) {
       testID={`routine-${entry.routine.id}`}
       accessibilityRole="button"
       accessibilityLabel={`${title}, ${routineDetail(entry.steps, entry.minutes, ', ')}`}
-      onPress={() => router.push({ pathname: '/run', params: { id: entry.routine.id } })}
+      // navigate, not push: the second tap of a double tap finds the run open and opens no second one under it.
+      onPress={() => router.navigate({ pathname: '/run', params: { id: entry.routine.id } })}
       {...ui.handlers}
       style={[styles.routine, { borderColor: th.accentLine, backgroundColor: stateFill(th, 'primary', ui) }, ui.focused && focusRing(th)]}>
       <UIIcon name="play" color={th.accentText} size={15} />

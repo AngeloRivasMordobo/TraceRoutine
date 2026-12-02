@@ -2,7 +2,7 @@
  * A routine's run as it is drawn (TR-94), full screen: the step's activity, its timer if it has one, "Done", "Skip
  * this step" and "Previous"; a step already logged today shows what it was logged as; the end lists what was done, in
  * the words of the seven states, with no praise and no guilt. It keeps nothing itself: `app/run.tsx` holds the run and
- * the clock, so the view can be drawn at any step and any time.
+ * the clock, so the view can be drawn at any step and any time, and what each step is logged as comes from the store.
  *
  * The canvas draws no run. The view is built from the app's own parts: the editor's head, Today's bar and count, the
  * first-activity screen's icon tile, the outlined buttons and the text links. Nothing moves on it, so Reduce Motion
@@ -12,8 +12,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isHit, type DateKey } from '../../engine';
 import { formatNumber, t } from '../../i18n';
-import { clock, currentStep, isRunning, leftMs, NO_TIMER, runOver, type Routine, type Run, type RunStep } from '../../routines/routineModel';
-import { useLog } from '../../store/appStore';
+import { clock, currentStep, isRunning, leftMs, NO_TIMER, runOver, stepsNow, type Routine, type Run, type RunStep } from '../../routines/routineModel';
+import { useLog, useLogLookup } from '../../store/appStore';
 import { Bar, Button, Kicker, TextLink, Title } from '../components';
 import { Help } from '../controls';
 import { ActivityIcon } from '../icons';
@@ -36,7 +36,7 @@ export function timerAt(run: Run, step: RunStep | undefined, now: number) {
 
 type Props = {
   routine: Routine;
-  /** The steps the run offers, in its order, each as today has it now. */
+  /** The steps the run started with, in its order. The view shows each one as the day has it now (`stepsNow`). */
   steps: readonly RunStep[];
   run: Run;
   /** The time the view is drawn at, as `Date.now()` gives it. */
@@ -50,8 +50,10 @@ type Props = {
   onLeave: () => void;
 };
 
-export function RunView({ routine, steps, run, now, day, onDone, onSkip, onPrevious, onToggleTimer, onLeave }: Props) {
+export function RunView({ routine, steps: offered, run, now, day, onDone, onSkip, onPrevious, onToggleTimer, onLeave }: Props) {
   const th = useTheme();
+  // What each step shows follows the store: the run's own "Done", or a log made elsewhere since it started.
+  const steps = stepsNow(offered, day, useLogLookup());
   const step = steps.find((s) => s.activity.id === currentStep(run));
   const head = (count?: string) => (
     <View style={styles.head}>

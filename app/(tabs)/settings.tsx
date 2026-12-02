@@ -134,8 +134,9 @@ export default function SettingsScreen() {
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
           )}
-          {/* Routines (TR-94), which the canvas does not draw: a row like the others here, which opens their list. */}
-          <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.push('/routines')} testID="settings-routines" />
+          {/* Routines (TR-94), which the canvas does not draw: a row like the others here, which opens their list.
+              navigate, not push: the second tap of a double tap finds the list open and opens no second one. */}
+          <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.navigate('/routines')} testID="settings-routines" />
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
