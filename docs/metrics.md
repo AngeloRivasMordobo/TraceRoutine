@@ -42,6 +42,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `theme` | `theme` | The theme changed in Settings |
 | `reminders_scheduled` | `count` | The reminder plan scheduled again (at launch, on return to the app, after any change), when notifications are allowed |
 | `open_grid` | none | Month comes into view, once each time it does (its focus): its tab chosen, the app opening on it, or a screen over it closing |
+| `share_month` | `format`, `names_hidden` | A month shared as an image from Month (TR-92), once the system share sheet has taken the image: `format` is `square` or `story`, `names_hidden` whether the activities' names were left out. The system does not say whether the image was then sent |
 
 ## The metrics
 
@@ -100,7 +101,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 
 ### From v1.1: `share_month` and conversion
 
-- **Shared months**: `share_month` does not exist yet; it comes with sharing the month as an image (TR-92). Definition: of the installations active in a month, the share that share a month at least once. The image goes through the system share sheet and never reaches PostHog; the event carries nothing about it.
+- **Shared months**: of the installations active in a month, the share that send `share_month` at least once (TR-92); and how many months are shared per active installation, the plan's viral indicator (§12). Broken down by `format` and by `names_hidden`. The image goes through the system share sheet and never reaches PostHog: the event carries the format and whether the names were hidden, never a name. Without Pro an installation shares once each calendar month (`src/store/shareLimit.ts`), so until the purchase exists (TR-96) the count per installation is 0 or 1 a month. The event is sent when the share sheet has taken the image, which the app can tell; whether it was then posted, it cannot. Android only, as every event: iOS v1 sends nothing.
 - **Conversion**: comes with the Pro purchase (TR-96, RevenueCat). Definition: the share of installations that buy Pro within 30 days of their first event. Reference: 3 to 5 % (plan §12). The numbers come from RevenueCat and the stores' sales reports, not from PostHog. iOS v1 sells nothing.
 
 ## Alerts

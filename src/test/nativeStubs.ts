@@ -1,8 +1,9 @@
 /**
  * Stand-ins for the React Native modules the screens import, so a screen can be rendered to static
  * markup in Node (react-dom/server) and a test can read what it shows and press what it offers.
- * Host components keep their children; of the native-only SVG, only a polyline (with its points and colours) and a
- * gradient's stops (with their colours) draw, inside an `svg` that keeps its children. Only for tests:
+ * Host components keep their children; of the native-only SVG, only a polyline (with its points and colours), a
+ * gradient's stops (with their colours) and a line of text (with its colour) draw, inside an `svg` that keeps its
+ * children, as a group does. Only for tests:
  * `vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub)`.
  */
 import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
@@ -279,4 +280,7 @@ const polyline = ({ points, fill, stroke }: { points?: string; fill?: string; st
 const defs = ({ children }: Props) => createElement('defs', null, children);
 const gradient = ({ children }: Props) => createElement('linearGradient', null, children);
 const stop = ({ offset, stopColor, stopOpacity }: { offset?: string; stopColor?: string; stopOpacity?: number }) => createElement('stop', { offset, stopColor, stopOpacity });
-export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: nothing, Stop: stop, Path: nothing, G: nothing, Polyline: polyline };
+/** A group draws what it holds, and a line of SVG text keeps its words and its colour (a shared image, TR-92). */
+const group = ({ children }: Props) => createElement(Fragment, null, children);
+const svgText = ({ children, fill }: Props & { fill?: string }) => createElement('text', { fill }, children);
+export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: nothing, Stop: stop, Path: nothing, G: group, Polyline: polyline, Text: svgText };

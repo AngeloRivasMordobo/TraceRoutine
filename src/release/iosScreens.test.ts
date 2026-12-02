@@ -14,6 +14,7 @@ import { addDays, parseKey, weekday, type Activity, type CellState } from '../en
 import { formatDayMonth, formatMonthYear, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
+import { shareAccess } from '../store/shareLimit';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
@@ -24,6 +25,7 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft } from '../ui/editor/editorModel';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
+import { ShareMonthSheet } from '../ui/share/ShareMonthSheet';
 import { ThemeProvider, type ThemeMode } from '../ui/theme';
 import { currentToast, hideToast, showToast } from '../ui/toast';
 import { accentRamp, activityColors, dark, DISABLED_OPACITY, light, mix, neutral, rgba, space, type Theme } from '../ui/tokens';
@@ -161,7 +163,28 @@ vi.mock('@react-native-community/datetimepicker', () => ({
 }));
 /** The file "Import backup" picks, and whether the phone's database refuses its import (TR-66). */
 const backupFile = vi.hoisted(() => ({ picked: null as string | null, refused: false }));
-vi.mock('../data/files', () => ({ shareText: async () => {}, pickTextFile: async () => backupFile.picked }));
+/**
+ * The images handed to the share sheet (TR-92), the Svg view they are exported from, a stand-in that answers `png`
+ * ('' as iOS answers an image it could not make) and keeps the sizes it was asked for, and whether this install has Pro.
+ */
+const shared = vi.hoisted(() => ({ images: [] as { name: string; base64: string }[], png: 'UE5H', asked: [] as unknown[] }));
+const pro = vi.hoisted(() => ({ on: false }));
+vi.mock('../data/files', () => ({
+  shareText: async () => {},
+  shareImage: async (name: string, base64: string) => { shared.images.push({ name, base64 }); },
+  pickTextFile: async () => backupFile.picked,
+}));
+// A static render mounts no native view, so a share is given this one; the export and the share run as they are.
+vi.mock('../ui/share/exportImage', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../ui/share/exportImage')>();
+  const svg = { toDataURL: (callback: (base64: string) => void, options?: object) => { shared.asked.push(options); callback(shared.png); } };
+  return { ...real, shareSvg: (run: Parameters<typeof real.shareSvg>[0]) => real.shareSvg({ ...run, svg }) };
+});
+// Nobody has Pro in a store build (src/store/entitlements.ts); a test turns it on as the purchase will (TR-96).
+vi.mock('../store/entitlements', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../store/entitlements')>();
+  return { ...real, hasPro: () => pro.on, proAccess: (os: string, has: boolean = pro.on) => real.proAccess(os, has) };
+});
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
 // moment it loads; no reminder has been tapped.
@@ -3004,4 +3027,208 @@ describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () 
     expect(text).not.toContain('avg');
     expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
   });
+});
+
+describe('Share month (TR-92)', () => {
+  // Month's round share button, the sheet it opens and what Share does: the PNG of the month shown goes to the system
+  // share sheet, square or as a story, with the names or with icons only. Without Pro, once each calendar month.
+  const events: [string, unknown][] = [];
+  beforeAll(() => {
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    setAnalyticsSink({ track: () => {} });
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    for (const [id, name, days] of [['walk', 'Walk', 13], ['read', 'Read', 8]] as const) {
+      appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' } });
+      for (let day = 1; day <= days; day++) appStore.setLog(id, `2026-08-${String(day).padStart(2, '0')}`, 'done');
+    }
+  });
+  afterEach(async () => {
+    events.length = 0;
+    shared.images.length = 0;
+    shared.asked.length = 0;
+    shared.png = 'UE5H';
+    pro.on = false;
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    await bootstrapStore(false); // a new launch of a phone that never shared: no activity, no month kept
+    appStore.refreshToday();
+  });
+  const button = (lang: Lang) => pressables.find((p) => p.label === t('share.title', undefined, lang));
+  /** The sheet for August 2026, as Month opens it now: with what `shareAccess` answers, and the choices it starts with. */
+  const sheet = (start?: { format?: 'square' | 'story'; hideNames?: boolean }) =>
+    function ShareHarness() {
+      return createElement(ShareMonthSheet, { y: 2026, m: 8, access: shareAccess(appStore.getState().today, appStore.lastShareMonth()), start, onClose: () => {} });
+    };
+  /** Tap Share and let the export and the share sheet finish. */
+  const share = async (lang: Lang = 'en') => {
+    press(t('share.share', undefined, lang));
+    await settle();
+  };
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`draws the canvas's round share button on Month, before the month's arrows (${os}, ${lang})`, () => {
+        glyphs.drawn.length = 0;
+        render(Month, os, lang);
+        // The canvas's 34-point circle round its share glyph, in the icon grey, taking taps over 44 points.
+        expect(button(lang)).toMatchObject({ hitSlop: 5, style: { width: 34, height: 34, borderColor: dark.line, marginRight: space[2] } });
+        expect(glyphs.drawn.map((g) => g.name).slice(0, 3)).toEqual(['share', 'back', 'forward']);
+        expect(glyphs.drawn[0].color).toBe(dark.icon);
+        const labels = pressables.map((p) => p.label);
+        expect(labels.indexOf(t('share.title', undefined, lang))).toBeLessThan(labels.indexOf(t('month.prev', undefined, lang)));
+        // Its taps reach 5 past it and "Previous month"'s 5 before it: the 11.2 points between them keep them apart.
+        expect(space[2] + (button(lang)?.style.marginRight as number)).toBeGreaterThanOrEqual(10);
+      });
+    }
+    it(`offers nothing to share before the first activity (${os})`, () => {
+      for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+      render(Month, os, 'en');
+      expect(button('en')).toBeUndefined();
+      appStore.upsertActivity({ ...newDraft('gone', '2026-08-01'), name: 'Gone', archived: true });
+      render(Month, os, 'en');
+      expect(button('en')).toBeUndefined();
+    });
+  }
+
+  for (const lang of LANGS) {
+    it(`opens a sheet with the image's preview, the format, the names' switch and Share (${lang})`, () => {
+      const { html, text } = render(sheet(), 'ios', lang);
+      expect(text).toContain(t('share.title', undefined, lang));
+      expect(html).toContain(`aria-label="${t('share.preview', { what: formatMonthYear(2026, 8, lang) }, lang)}"`);
+      // Square is chosen, Story beside it, as the options of one choice.
+      expect(html).toContain(`<button role="radio" aria-selected="true" data-bg="${dark.accentTint}" data-min-height="44"><span data-color="${dark.onAccentTint}">${t('share.square', undefined, lang)}</span></button>`);
+      expect(html).toMatch(new RegExp(`<button role="radio" aria-selected="false"[^>]*><span[^>]*>${t('share.story', undefined, lang)}</span></button>`));
+      expect(text).toContain(t('share.hideNames', undefined, lang));
+      expect(text).toContain(t('share.hideNamesHelp', undefined, lang));
+      expect(html).toContain(`aria-label="${t('share.hideNames', undefined, lang)}"`);
+      expect(pressables.find((p) => p.label === t('share.share', undefined, lang))).toMatchObject({ disabled: false });
+    });
+    it(`draws the month in the preview as Month shows it: its name, its number, each activity and its frequency (${lang})`, () => {
+      const { html } = render(sheet(), 'android', lang);
+      const drawn = [...html.matchAll(/<text fill="([^"]*)">([^<]*)<\/text>/g)].map((m) => m[2]);
+      expect(drawn.slice(0, 3)).toEqual([formatMonthYear(2026, 8, lang), '40%', `${t('month.overall', undefined, lang)} · ${t('month.overallHelp', undefined, lang)}`]);
+      for (const word of ['Walk', 'Read', t('freq.daily', undefined, lang), '50%', '31%', t('app.name', undefined, lang)]) expect(drawn, word).toContain(word);
+      // Month's own number for the month, and the one share's more visible mark with the tagline.
+      expect(render(Month, 'android', lang).text).toContain('40%');
+      expect(drawn).toContain(t('app.tagline', undefined, lang));
+    });
+    it(`with the names hidden, draws no activity's name and no frequency (${lang})`, () => {
+      for (const format of ['square', 'story'] as const) {
+        const { html } = render(sheet({ format, hideNames: true }), 'ios', lang);
+        const drawn = [...html.matchAll(/<text fill="[^"]*">([^<]*)<\/text>/g)].map((m) => m[1]);
+        expect(drawn).toContain(formatMonthYear(2026, 8, lang));
+        expect(drawn).toContain('50%');
+        for (const word of ['Walk', 'Read', t('freq.daily', undefined, lang)]) expect(drawn, `${word}, ${format}`).not.toContain(word);
+      }
+    });
+  }
+  it("draws the image in the user's theme", () => {
+    for (const [mode, th] of [['dark', dark], ['light', light]] as const) {
+      const { html } = render(sheet(), 'ios', 'en', mode);
+      expect(html, mode).toContain(`<text fill="${th.text}">August 2026</text>`);
+      expect(html, mode).toContain(`<text fill="${th.hues.sky}">50%</text>`); // a row's number in its activity's hue
+    }
+  });
+
+  it('hands the PNG of the month to the share sheet, named after the month and the format, and counts the share', async () => {
+    render(sheet(), 'android', 'en');
+    await share();
+    // Android is asked for the image's own pixels.
+    expect(shared.asked).toEqual([{ width: 1080, height: 1080 }]);
+    expect(shared.images).toEqual([{ name: 'traceroutine-2026-08-square.png', base64: 'UE5H' }]);
+    expect(events).toEqual([['share_month', { format: 'square', names_hidden: false }]]);
+    expect(appStore.lastShareMonth()).toBe('2026-08');
+  });
+  it('shares a story with the names hidden the same way, and tells the event only the format and that they were hidden', async () => {
+    render(sheet({ format: 'story', hideNames: true }), 'ios', 'es');
+    await share('es');
+    // iOS draws the view at its own size at the screen's scale: 360 by 640 points make 1080 by 1920 pixels at 3x.
+    expect(shared.asked).toEqual([{ width: 360, height: 640 }]);
+    expect(shared.images.map((i) => i.name)).toEqual(['traceroutine-2026-08-story.png']);
+    expect(events).toEqual([['share_month', { format: 'story', names_hidden: true }]]);
+    expect(JSON.stringify(events)).not.toMatch(/Walk|Read/);
+  });
+  it('says so under the button, and to a screen reader, when the image cannot be made, and counts nothing', async () => {
+    shared.png = '';
+    render(sheet(), 'ios', 'en');
+    await share();
+    expect(shared.images).toEqual([]);
+    expect(events).toEqual([]);
+    expect(appStore.lastShareMonth()).toBeNull();
+    expect(announced.map((a) => a.message)).toEqual([t('share.failed', undefined, 'en')]);
+  });
+
+  for (const lang of LANGS) {
+    it(`without Pro, states the one share a month under Share: with no upsell on iOS, as the free plan's on Android (${lang})`, () => {
+      const ios = render(sheet(), 'ios', lang).text;
+      expect(ios).toContain(t('share.onceNote', undefined, lang));
+      expect(ios).not.toMatch(PURCHASE_WORDS);
+      const android = render(sheet(), 'android', lang).text;
+      expect(android).toContain(t('share.freeNote', undefined, lang));
+      expect(android).not.toContain(t('share.onceNote', undefined, lang));
+    });
+    it(`a second share the same month meets the limit and the day the next one is, with no upsell, on iOS (${lang})`, async () => {
+      render(sheet(), 'ios', lang);
+      await share(lang);
+      render(Month, 'ios', lang);
+      press(t('share.title', undefined, lang));
+      const alert = alerts.at(-1);
+      expect(alert).toMatchObject({ title: t('share.limitTitle', undefined, lang), buttons: [t('app.close', undefined, lang)] });
+      expect(alert?.body).toBe(t('share.limitBody', { date: formatDayMonth('2026-09-01', lang) }, lang));
+      expect(`${alert?.title} ${alert?.body}`).not.toMatch(PURCHASE_WORDS);
+      expect(route.navigated).toEqual([]);
+    });
+    it(`a second share the same month meets the Pro prompt on Android, whose "About Pro" opens Settings (${lang})`, async () => {
+      render(sheet(), 'android', lang);
+      await share(lang);
+      render(Month, 'android', lang);
+      press(t('share.title', undefined, lang));
+      const alert = alerts.at(-1);
+      expect(alert).toMatchObject({ title: t('share.limitProTitle', undefined, lang), buttons: [t('app.close', undefined, lang), t('settings.freeLimitPro', undefined, lang)] });
+      expect(alert?.body).toBe(t('share.limitProBody', { date: formatDayMonth('2026-09-01', lang) }, lang));
+      tapAlert(t('settings.freeLimitPro', undefined, lang));
+      expect(route.navigated).toEqual(['/(tabs)/settings']);
+    });
+  }
+  it('asks nothing on the first share of a month, nor on the first of the next one', async () => {
+    render(Month, 'ios', 'en');
+    press('Share month');
+    expect(alerts).toEqual([]);
+    render(sheet(), 'ios', 'en');
+    await share();
+    // While the sheet stays open the other format can go too: the month's share was used by this opening of it.
+    await share();
+    expect(shared.images).toHaveLength(2);
+    vi.setSystemTime(new Date('2026-09-01T09:00:00'));
+    appStore.refreshToday();
+    render(Month, 'ios', 'en');
+    press('Share month');
+    expect(alerts).toEqual([]);
+    expect(shareAccess(appStore.getState().today, appStore.lastShareMonth())).toMatchObject({ allowed: true, mark: 'visible' });
+  });
+  for (const os of ['ios', 'android'] as const) {
+    it(`with Pro, shares any number of times with the discreet mark, and no line about a limit (${os})`, async () => {
+      pro.on = true;
+      const { html, text } = render(sheet(), os, 'en');
+      expect(text).not.toContain(t('share.onceNote', undefined, 'en'));
+      expect(text).not.toContain(t('share.freeNote', undefined, 'en'));
+      // The discreet mark: the name in the subtle ink, and no tagline.
+      expect(html).toContain(`<text fill="${dark.subtle}">TraceRoutine</text>`);
+      expect(text).not.toContain(t('app.tagline', undefined, 'en'));
+      await share();
+      await share();
+      expect(shared.images).toHaveLength(2);
+      expect(appStore.lastShareMonth()).toBeNull();
+      render(Month, os, 'en');
+      press('Share month');
+      expect(alerts).toEqual([]);
+    });
+  }
 });

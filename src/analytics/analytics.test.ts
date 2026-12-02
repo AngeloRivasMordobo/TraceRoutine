@@ -14,6 +14,8 @@ describe('analytics without PII (TR-77)', () => {
     expect(sanitize('open_grid', { anything: 1 })).toEqual({});
     // An import the limit of 5 left partly archived says so (TR-163, TR-161); the activities' names never go.
     expect(sanitize('free_limit_reached', { active: 5, source: 'import', names: 'Walk,Read' })).toEqual({ active: 5, source: 'import' });
+    // A shared month says its format and whether the names were hidden (TR-92); what the image shows never goes.
+    expect(sanitize('share_month', { format: 'story', names_hidden: true, names: 'Walk,Read', month: '2026-08', pct: 86 })).toEqual({ format: 'story', names_hidden: true });
   });
   it('honors opt-out before reaching the sink', () => {
     const sink: Sink = { track: vi.fn(), setOptOut: vi.fn(), setUserProperties: vi.fn() };
