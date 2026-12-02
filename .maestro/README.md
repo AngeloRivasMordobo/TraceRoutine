@@ -20,7 +20,8 @@ flows share; Maestro runs them only from the flows (`config.yaml`).
 
 ## The QA link
 
-Every flow starts the app as just installed (`launchApp` with `clearState`, notifications allowed) and opens
+Every flow starts the app as just installed (`launchApp` with `clearState`, notifications allowed), waits for the
+onboarding it opens on (a link that comes while the app is still starting reaches nobody on Android) and opens
 
 ```
 traceroutine://qa/seed?today=2026-08-26&lang=es

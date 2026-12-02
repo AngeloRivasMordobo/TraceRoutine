@@ -9,6 +9,13 @@ appId: app.traceroutine
     clearState: true
     permissions:
       notifications: allow
+# The link has to wait until the app's code runs: one that comes while the app is still starting reaches nobody on
+# Android, which hands it to the activity before there is anything to take it (the first run on CI opened it 0.4 s
+# after the launch and every flow stopped here). The app as just installed opens on the onboarding.
+- extendedWaitUntil:
+    visible:
+      id: onboarding-next
+    timeout: 60000
 - runFlow:
     file: seed.yaml
     env:

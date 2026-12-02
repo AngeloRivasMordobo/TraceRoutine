@@ -1,4 +1,5 @@
-# Closes the system's share sheet (TR-76) as each platform offers it: Android's back, iOS's Close.
+# Closes the system's share sheet (TR-76) as each platform offers it: Android's back; on iOS, its Close where the
+# sheet draws one (up to iOS 18) and a swipe down from its top where it draws none (iOS 26).
 appId: app.traceroutine
 ---
 - runFlow:
@@ -10,4 +11,15 @@ appId: app.traceroutine
     when:
       platform: iOS
     commands:
-      - tapOn: Close
+      - runFlow:
+          when:
+            notVisible: Close
+          commands:
+            - swipe:
+                start: 50%, 64%
+                end: 50%, 98%
+      - runFlow:
+          when:
+            visible: Close
+          commands:
+            - tapOn: Close

@@ -523,6 +523,9 @@ beforeAll(async () => {
   for (const key of Object.keys(WALKS) as FlowKey[]) {
     current = { shown: emptyShown(), ids: new Map(), derived: { es: new Set(), en: new Set() }, offscreen: { shown: emptyShown(), ids: new Set() } };
     reached.set(key, current);
+    // Every flow starts on the app as just installed, which opens on the onboarding: common/start.yaml waits for
+    // it before it opens the QA link.
+    show('Onboarding');
     await WALKS[key]();
   }
   platform.OS = 'ios';
@@ -621,11 +624,12 @@ function walk(commands: Command[], ctx: Context, dir: string, found: Found): Con
         break;
       }
       case 'runFlow': {
-        const run = typeof arg === 'string' ? { file: arg } : (arg as { file?: string; env?: Record<string, string>; when?: { platform?: string; visible?: unknown }; commands?: Command[] });
+        const run = typeof arg === 'string' ? { file: arg } : (arg as { file?: string; env?: Record<string, string>; when?: { platform?: string; visible?: unknown; notVisible?: unknown }; commands?: Command[] });
         let oses = ctx.oses;
         if (run.when?.platform) oses = oses.filter((os) => os === run.when!.platform!.toLowerCase());
         const inner = { ...step, oses };
         if (run.when?.visible !== undefined) selector(run.when.visible, inner, found);
+        if (run.when?.notVisible !== undefined) selector(run.when.notVisible, inner, found);
         if (run.commands) ctx = { ...walk(run.commands, inner, dir, found), oses: ctx.oses, env: ctx.env, where: ctx.where };
         if (run.file) {
           const path = join(dir, run.file);
@@ -646,6 +650,14 @@ function walk(commands: Command[], ctx: Context, dir: string, found: Found): Con
       case 'hideKeyboard':
       case 'waitForAnimationToEnd':
         break;
+      // A swipe between two points of the screen looks for nothing: the system's share sheet, which iOS 26 draws
+      // with no Close, is closed with one.
+      case 'swipe': {
+        const { start, end } = (arg ?? {}) as { start?: unknown; end?: unknown };
+        const point = (p: unknown) => typeof p === 'string' && /^\d{1,3}%, ?\d{1,3}%$/.test(p);
+        if (!point(start) || !point(end)) found.errors.push(`${step.where}: a swipe goes from one point of the screen to another, each as "x%, y%"`);
+        break;
+      }
       default:
         found.errors.push(`${step.where}: ${name} is a command these checks do not read; teach walk() what it looks for`);
     }
@@ -705,7 +717,9 @@ describe('the end-to-end flows (TR-76)', () => {
   it('each start from the QA link, on a fixed day and in a fixed language, the app as just installed', () => {
     const start = readMaestro(join(FLOWS, 'common/start.yaml'));
     expect(start.commands[0]).toEqual({ launchApp: { clearState: true, permissions: { notifications: 'allow' } } });
-    expect(start.commands[1]).toEqual({ runFlow: { file: 'seed.yaml', env: { LINK: '${LINK}', READY: '${READY}' } } });
+    // The link waits for the app's first screen: Android hands a link that comes during the launch to nobody.
+    expect(start.commands[1]).toEqual({ extendedWaitUntil: { visible: { id: 'onboarding-next' }, timeout: 60000 } });
+    expect(start.commands[2]).toEqual({ runFlow: { file: 'seed.yaml', env: { LINK: '${LINK}', READY: '${READY}' } } });
     const seed = readMaestro(join(FLOWS, 'common/seed.yaml'));
     expect(seed.commands[0]).toEqual({ openLink: '${LINK}' });
     expect(seed.commands.at(-1)).toMatchObject({ extendedWaitUntil: { visible: '${READY}' } });
