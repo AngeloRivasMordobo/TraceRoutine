@@ -23,6 +23,12 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const require = createRequire(import.meta.url);
 
+/** TraceRoutine's AdMob apps and banner units, created in AdMob on 2026-12-13 (publisher pub-6638143136001664). */
+const TRACEROUTINE: AdmobIds = {
+  appIds: { android: 'ca-app-pub-6638143136001664~3225713848', ios: 'ca-app-pub-6638143136001664~4570905903' },
+  bannerUnits: { android: 'ca-app-pub-6638143136001664/2156174757', ios: 'ca-app-pub-6638143136001664/4073705746' },
+};
+/** A made-up set of the same publisher, so the rules are tested apart from the real IDs. */
 const REAL: AdmobIds = {
   appIds: { android: 'ca-app-pub-6638143136001664~1234567890', ios: 'ca-app-pub-6638143136001664~0987654321' },
   bannerUnits: { android: 'ca-app-pub-6638143136001664/1111111111', ios: 'ca-app-pub-6638143136001664/2222222222' },
@@ -30,14 +36,21 @@ const REAL: AdmobIds = {
 const EMPTY: AdmobIds = { appIds: { android: '', ios: '' }, bannerUnits: { android: '', ios: '' } };
 
 describe('which banner unit a build asks for', () => {
-  it('keeps the production IDs in one file, all empty until Angelo creates them, under Mordobo\'s publisher', () => {
+  it("keeps the production IDs in one file: TraceRoutine's apps and banner units, under Mordobo's publisher", () => {
     expect(PUBLISHER_ID).toBe('pub-6638143136001664');
-    expect(admob.production).toEqual(EMPTY);
+    expect(admob.production).toEqual(TRACEROUTINE);
+    for (const os of ['android', 'ios'] as const) {
+      expect(isAppId(admob.production.appIds[os]), os).toBe(true);
+      expect(isUnitId(admob.production.bannerUnits[os]), os).toBe(true);
+    }
+  });
+  it("asks a production build for TraceRoutine's own banner unit on each platform", () => {
+    expect(bannerUnitFor('production', 'android')).toBe(TRACEROUTINE.bannerUnits.android);
+    expect(bannerUnitFor('production', 'ios')).toBe(TRACEROUTINE.bannerUnits.ios);
   });
   it('asks for no ad at all from a production build without its IDs, on either platform', () => {
     for (const os of ['android', 'ios']) {
       expect(bannerUnitFor('production', os, EMPTY)).toBeNull();
-      expect(bannerUnitFor('production', os)).toBeNull(); // the IDs in admob.json today
       // A unit without its App ID (the build would carry Google's sample one), or an App ID without its unit: none.
       expect(bannerUnitFor('production', os, { ...EMPTY, bannerUnits: REAL.bannerUnits })).toBeNull();
       expect(bannerUnitFor('production', os, { ...EMPTY, appIds: REAL.appIds })).toBeNull();
@@ -71,26 +84,50 @@ describe('which banner unit a build asks for', () => {
 
 describe('what the native config carries (app.config.js)', () => {
   type Plugin = [string, Record<string, unknown>];
-  const resolve = (profile: string | undefined) => {
+  type Config = (ctx: { config: Record<string, unknown> }) => { plugins: (string | Plugin)[]; extra: Record<string, unknown> };
+  const configPath = join(root, 'app.config.js');
+  const admobPath = join(root, 'src/ads/admob.json');
+  /** app.config.js resolved for an EAS profile, with admob.json's production IDs replaced by `ids` if given. */
+  const resolve = (profile: string | undefined, ids?: AdmobIds) => {
     const before = process.env.EAS_BUILD_PROFILE;
     if (profile === undefined) delete process.env.EAS_BUILD_PROFILE;
     else process.env.EAS_BUILD_PROFILE = profile;
+    const real = require(admobPath) as typeof admob;
     try {
-      const config = require(join(root, 'app.config.js')) as (ctx: { config: Record<string, unknown> }) => { plugins: (string | Plugin)[]; extra: Record<string, unknown> };
+      if (ids) {
+        delete require.cache[configPath];
+        require.cache[admobPath]!.exports = { ...real, production: ids };
+      }
+      const config = require(configPath) as Config;
       return config({ config: { plugins: [], extra: { eas: { projectId: 'x' } } } });
     } finally {
+      if (ids) {
+        require.cache[admobPath]!.exports = real;
+        delete require.cache[configPath];
+      }
       if (before === undefined) delete process.env.EAS_BUILD_PROFILE;
       else process.env.EAS_BUILD_PROFILE = before;
     }
   };
   const adsPlugin = (out: ReturnType<typeof resolve>) => out.plugins.find((p): p is Plugin => Array.isArray(p) && p[0] === 'react-native-google-mobile-ads')?.[1];
 
-  it("gives every build an App ID, so the SDK never closes the app: Google's sample ones while admob.json is empty", () => {
-    for (const profile of ['production', 'qa', 'development', undefined]) {
+  it("gives the production build TraceRoutine's App IDs, and every other build Google's sample ones", () => {
+    const production = adsPlugin(resolve('production'));
+    expect(production?.androidAppId).toBe(TRACEROUTINE.appIds.android);
+    expect(production?.iosAppId).toBe(TRACEROUTINE.appIds.ios);
+    for (const profile of ['qa', 'preview', 'development', undefined]) {
       const plugin = adsPlugin(resolve(profile));
       expect(plugin?.androidAppId, profile).toBe(SAMPLE_APP_IDS.android);
       expect(plugin?.iosAppId, profile).toBe(SAMPLE_APP_IDS.ios);
     }
+  });
+  it("still gives a production build an App ID without its IDs, so the SDK never closes the app: Google's sample one", () => {
+    for (const ids of [EMPTY, { ...TRACEROUTINE, bannerUnits: { android: '', ios: '' } }]) {
+      const plugin = adsPlugin(resolve('production', ids));
+      expect(plugin?.androidAppId).toBe(SAMPLE_APP_IDS.android);
+      expect(plugin?.iosAppId).toBe(SAMPLE_APP_IDS.ios);
+    }
+    expect(adsPlugin(resolve('production'))?.iosAppId, 'admob.json is back').toBe(TRACEROUTINE.appIds.ios);
   });
   it('tells the app which kind of build it is, and keeps the rest of extra', () => {
     expect(resolve('production').extra).toEqual({ eas: { projectId: 'x' }, adsBuild: 'production' });

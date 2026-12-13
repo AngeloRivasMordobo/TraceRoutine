@@ -2,11 +2,11 @@
 // so the repo never contains account identifiers and a checkout without secrets still builds.
 //
 // AdMob (TR-165): the Google Mobile Ads SDK needs an App ID in the native config, or the app closes as it starts. A
-// production build (`eas build --profile production`) takes the real ones from src/ads/admob.json once Angelo has
-// written them there, each platform with its banner unit; until then, and in every other build (development, preview,
-// qa, a local `expo run`), it takes Google's sample App IDs. `extra.adsBuild` tells the app which kind of build it
-// is: a production build asks for its real unit, or for no ad at all while there is none (src/ads/config.ts); any
-// other build asks for Google's test banner. No App Tracking Transparency prompt (no userTrackingUsageDescription):
+// production build (`eas build --profile production`) takes the real ones from src/ads/admob.json (created in AdMob
+// on 2026-12-13), each platform only with its banner unit; a platform without both would take Google's sample App ID,
+// as every other build does (development, preview, qa, a local `expo run`). `extra.adsBuild` tells the app which kind
+// of build it is: a production build asks for its real unit, or for no ad at all if it has none (src/ads/config.ts);
+// any other build asks for Google's test banner. No App Tracking Transparency prompt (no userTrackingUsageDescription):
 // every ad is non-personalised (src/ads/policy.ts).
 const admob = require('./src/ads/admob.json');
 

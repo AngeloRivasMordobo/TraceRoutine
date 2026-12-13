@@ -14,7 +14,7 @@ import admob from './admob.json';
 export type AdsBuild = 'production' | 'test';
 export type AdPlatform = 'android' | 'ios';
 
-/** The production IDs of one platform, as admob.json holds them ('' while Angelo has not created them). */
+/** The production IDs of each platform, as admob.json holds them ('' would mean none: that platform requests no ad). */
 export interface AdmobIds {
   appIds: Record<AdPlatform, string>;
   bannerUnits: Record<AdPlatform, string>;
