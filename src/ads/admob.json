@@ -1,0 +1,8 @@
+{
+  "$comment": "AdMob for TraceRoutine (TR-165, owner decision 2026-12-13): the one place for its IDs. A banner only, so one ad unit per platform. Angelo creates the apps and the units in AdMob (publisher pub-6638143136001664) and writes them here; app.config.js puts the App IDs in the native config of the production build, and src/ads/config.ts reads the units. Until both of a platform are here, a production build carries Google's sample App ID and requests no ads at all; development and QA builds always use Google's sample App IDs and test units, never these. Ad IDs are not secrets: they ship inside the app.",
+  "publisherId": "pub-6638143136001664",
+  "production": {
+    "appIds": { "android": "", "ios": "" },
+    "bannerUnits": { "android": "", "ios": "" }
+  }
+}

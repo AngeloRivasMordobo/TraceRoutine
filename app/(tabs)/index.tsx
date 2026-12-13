@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
+import { AdSlot } from '@/src/ui/AdSlot';
 import { Bar, Button, Card, Eyebrow, Kicker, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
@@ -146,6 +147,9 @@ export default function TodayScreen() {
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
             {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
             </View>
+            {/* The banner (TR-165): after everything Today lists, never between rows, and no space until an ad has
+                loaded, so no row moves under a finger. Not while a reminder opened Today (src/ads/policy.ts). */}
+            {hasActive && <AdSlot placement="today" />}
           </>
         }
       />

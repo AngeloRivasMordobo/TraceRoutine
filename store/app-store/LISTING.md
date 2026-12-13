@@ -3,7 +3,7 @@
 Everything App Store Connect asks for the first iOS release, ready to paste. Each text box below goes into the App Store Connect field with the same name, exactly as written (App Store Connect does not render Markdown). Angelo entered the en-US listing on 2026-10-21 with build 1.0.0 (1).
 
 - **Seller**: MORDOBO TECHNOLOGIES LLC (Organization, Team ID `CTC5PRH3D3`). Bundle ID `app.traceroutine`. The app record was created by `eas submit` (`appName` in `eas.json`), so its SKU is the one EAS chose, not `traceroutine-ios` (read it in App Information).
-- **iOS 1.0 ships**: iPhone only, no account, no in-app purchases, no subscriptions, no ads, no analytics or crash reporting. See [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) for the build and submission runbook.
+- **iOS 1.0 shipped** with no ads. **From 1.0.1** (TR-165, owner decision 2026-12-13): iPhone only, no account, no in-app purchases, no subscriptions, a small non-personalised Google AdMob banner at the end of Today and of Stats (no other ad format, no tracking), and no analytics or crash reporting of its own. See [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) for the build and submission runbook.
 - **Rule for every public text** (name, subtitle, promotional text, description, keywords, What's New, screenshot captions): never mention the other platform or its store, prices, paid plans, ads, or features the iOS build does not show (widget, month sharing, templates, sync), and **no emoji** in anything pasted into App Store Connect: it refuses them with "This field contains one or more invalid characters" (TraceCosts, 2026-10-21); "•" and "·" are accepted. `src/release/storeListing.test.ts` enforces this and Apple's limits: `npm test`.
 - **Every claim is checked against the code**: each feature line and each number of the Promotional text, the Description and the review Notes is derived from the build in `src/release/appStoreDeclarations.test.ts` (`STATEMENTS`, with the declarations of `app-store-declarations.json`), and a number in an entered text that no declaration explains fails the test. [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Qué dice la ficha" maps each line to its code and to the fields to change.
 - **What is actually entered**: [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) records what was entered in App Store Connect, field by field, with dates, builds and where it differs from the blocks below. Each `## <locale>` heading says "entered AAAA-MM-DD" or "draft, not entered"; a draft never counts as entered (`localizations` in `app-store-declarations.json`).
@@ -65,8 +65,8 @@ Consistency is measured over the days that were due: the minimum counts, off day
 REMINDERS WITHOUT NAGGING
 One heads-up per activity, only on the days it's due. The morning summary folds today's list into a single notification. From an activity's notification you can mark it done or minimum without opening the app.
 
-YOUR DATA STAYS ON YOUR PHONE
-• No account, no sign-up: everything is stored on your device.
+YOUR ROUTINES STAY ON YOUR PHONE
+• No account, no sign-up: your routines are stored on your device.
 • Export to CSV, which opens in Excel or Sheets, or save a JSON backup to switch phones without losing anything.
 • Delete all your data from Settings whenever you like.
 
@@ -119,7 +119,7 @@ Something not working as you expect? Write to support@mordobo.com.
 5. Your month in one grid
 6. Consistency, not streaks
 7. One heads-up, only on due days
-8. Your data lives on your device
+8. Your routines live on your device
 ```
 
 ---
@@ -176,8 +176,8 @@ La constancia se mide sobre los días que tocaban: la mínima cuenta, los días 
 RECORDATORIOS SIN INSISTIR
 Un aviso por actividad y solo los días que toca. El resumen matinal junta en una sola notificación lo que toca hoy. Desde el aviso de una actividad puedes marcarla como hecha o mínima sin abrir la app.
 
-TUS DATOS, EN TU TELÉFONO
-• Sin cuenta ni registro: todo se guarda en tu dispositivo.
+TUS RUTINAS, EN TU TELÉFONO
+• Sin cuenta ni registro: tus rutinas se guardan en tu dispositivo.
 • Exporta a CSV, que se abre en Excel o Sheets, o guarda un respaldo JSON para cambiar de teléfono sin perder nada.
 • Borra todos tus datos cuando quieras desde Ajustes.
 
@@ -230,7 +230,7 @@ Además corrige:
 5. Tu mes en una cuadrícula
 6. Constancia, no rachas
 7. Un aviso, solo los días que toca
-8. Tus datos viven en tu dispositivo
+8. Tus rutinas viven en tu dispositivo
 ```
 
 ---
@@ -287,8 +287,8 @@ La constancia se mide sobre los días que tocaban: la mínima cuenta, los días 
 RECORDATORIOS SIN AGOBIAR
 Un aviso por actividad y solo los días que toca. El resumen matinal reúne en una sola notificación lo que toca hoy. Desde el aviso de una actividad puedes marcarla como hecha o mínima sin abrir la app.
 
-TUS DATOS, EN TU MÓVIL
-• Sin cuenta ni registro: todo se guarda en tu dispositivo.
+TUS RUTINAS, EN TU MÓVIL
+• Sin cuenta ni registro: tus rutinas se guardan en tu dispositivo.
 • Exporta a CSV, que se abre en Excel o Sheets, o guarda una copia de seguridad en JSON para cambiar de móvil sin perder nada.
 • Borra todos tus datos cuando quieras desde Ajustes.
 
@@ -341,7 +341,7 @@ Además corrige:
 5. Tu mes en una cuadrícula
 6. Constancia, no rachas
 7. Un aviso, solo los días que toca
-8. Tus datos se quedan en tu móvil
+8. Tus rutinas se quedan en tu móvil
 ```
 
 ---
@@ -355,19 +355,19 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Name | 12 | 30 |
 | en-US | Subtitle | 29 | 30 |
 | en-US | Promotional text | 165 | 170 |
-| en-US | Description | 2584 | 4000 |
+| en-US | Description | 2591 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
 | en-US | What's New | 1445 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
-| es-MX | Description | 2694 | 4000 |
+| es-MX | Description | 2704 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
 | es-MX | What's New | 1602 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
-| es-ES | Description | 2702 | 4000 |
+| es-ES | Description | 2712 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
 | es-ES | What's New | 1607 | 4000 |
 
@@ -386,9 +386,9 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | Primary category | Productivity |
 | Secondary category | Lifestyle |
 | Content rights | **No**, it does not contain, show, or access third-party content. Everything on screen is what the user types on the device; the bundled Inter font (SIL Open Font License) and Phosphor icons (MIT) are licensed assets, not third-party content. |
-| Age rating | **4+**, questionnaire below |
+| Age rating | **13+** from 1.0.1: the questionnaire still calculates **4+** with Advertising = Yes, and "Age categories and override" raises it to 13+ because the ads may be rated PG (owner decision 2026-12-13, TR-165). 1.0.0 was 4+. Questionnaire below |
 | Privacy Policy URL | en-US: `https://angelorivasmordobo.github.io/TraceRoutine/privacy.html#en` (entered in App Privacy) · es-MX and es-ES: `https://angelorivasmordobo.github.io/TraceRoutine/privacy.html` (drafts, not entered) |
-| User Privacy Choices URL | Leave empty (there is nothing to opt out of) |
+| User Privacy Choices URL | Leave empty: the choice about ads is Google's consent form, which the app opens from Settings → "Ad privacy" where the law asks for it (EEA, UK, Switzerland); there is no web page for it |
 | License agreement | Apple's standard EULA (no custom agreement) |
 
 Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any activity and keeps a non-medical position (TR-81).
@@ -399,7 +399,7 @@ Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any act
 |---|---|
 | Version | 1.0.1, the next one (from `app.json`; EAS sets the build number). 1.0.0 was entered on 2026-10-21 and is live on the App Store since 2026-11-04; 1.0.1 is not in App Store Connect yet ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §8.3) |
 | Support URL | en-US: `https://angelorivasmordobo.github.io/TraceRoutine/support.html#en` (entered) · es-MX and es-ES: `https://angelorivasmordobo.github.io/TraceRoutine/support.html` (drafts, not entered) |
-| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For the next version: `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), once `docs/` is on `main` and the URL answers 200 (check below). It links Google Play and, since 2026-11-28, the App Store listing, `https://apps.apple.com/us/app/traceroutine/id6825586710` (Apple ID 6825586710, read on the public App Store). `mordobo.com` does not present the app. |
+| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For 1.0.1, with the ads (TR-165): `https://mordobo.com/`, so AdMob finds `https://mordobo.com/app-ads.txt`, which lists the publisher (owner to confirm; record P10). The other candidate was `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), whose domain has no `app-ads.txt`; it links Google Play and, since 2026-11-28, the App Store listing, `https://apps.apple.com/us/app/traceroutine/id6825586710` (Apple ID 6825586710, read on the public App Store). `mordobo.com` does not present the app (yet): it is the company site. |
 | Copyright | `2026 MORDOBO TECHNOLOGIES LLC` |
 | Routing App Coverage File | None |
 | Build | 1.0.0 (1) for 1.0.0 (EAS production, `sdk-57` image). 1.0.1 has no build yet: EAS numbers it (`appVersionSource: remote`, `autoIncrement`) |
@@ -431,24 +431,34 @@ Before the app can be distributed in the EU (Spain is a target market), the EU D
 
 ## App Privacy
 
-**Answer**: App Privacy → Get Started → "Do you or your third-party partners collect data from this app?" → **No, we do not collect data from this app** → Publish. The label reads **Data Not Collected**.
+**Answer from 1.0.1** (TR-165, owner decision 2026-12-13; 1.0.0 was published as "Data Not Collected"): App Privacy → Edit → "Do you or your third-party partners collect data from this app?" → **Yes, we collect data from this app**, with the data types Google publishes for the Google Mobile Ads SDK ([AdMob's App Store data disclosure](https://developers.google.com/admob/ios/privacy/data-disclosure)), then Publish, **before** the 1.0.1 build is submitted. The label then reads **Data Not Linked to You**.
+
+| Data type (App Store Connect name) | Purposes | Linked to the user | Used for tracking |
+|---|---|---|---|
+| Location › Coarse Location (from the IP address) | Third-Party Advertising, Analytics | No | No |
+| Identifiers › Device ID (identifiers of the app or the developer; no IDFA: no ATT prompt) | Third-Party Advertising, Analytics | No | No |
+| Usage Data › Product Interaction | Third-Party Advertising, Analytics | No | No |
+| Usage Data › Advertising Data (the ads seen) | Third-Party Advertising, Analytics | No | No |
+| Diagnostics › Crash Data | Analytics | No | No |
+| Diagnostics › Performance Data | Analytics | No | No |
+| Diagnostics › Other Diagnostic Data | Analytics | No | No |
 
 | Question | Answer |
 |---|---|
-| Data types collected | None |
-| Data linked to the user | None (no data is collected) |
-| Data used to track the user | None. Tracking: **No**. No App Tracking Transparency prompt, no IDFA, no `NSUserTrackingUsageDescription`. |
+| Data linked to the user | None: the app has no account and the ads are non-personalised |
+| Data used to track the user | None. Tracking: **No**. No App Tracking Transparency prompt, no IDFA, no `NSUserTrackingUsageDescription`: every ad request asks for non-personalised ads (`NON_PERSONALIZED_ONLY`, `src/ads/policy.ts`). The SKAdNetwork identifiers Google asks for are in Info.plist; they measure an ad's installs without any identifier of the person, which is not tracking. |
 
-Re-derived from the code on 2026-10-20 (`origin/main` at `3a7d662`), not copied from older notes:
+Re-derived from the code on 2026-12-13 (`feat/ads`), not copied from older notes:
 
-- **No network code.** `app/` and `src/` contain no `fetch`, `XMLHttpRequest` or `WebSocket`. The only outbound paths are the two SDKs below, both off on iOS.
+- **No network code.** `app/` and `src/` contain no `fetch`, `XMLHttpRequest` or `WebSocket`. The outbound paths are the Google Mobile Ads SDK (`react-native-google-mobile-ads`, which brings Google's UMP consent SDK) and the two SDKs below, both off on iOS.
+- **The ads SDK gets nothing of the routines**: every request is `{ requestNonPersonalizedAdsOnly: true }` and nothing else (`adRequestOptions`, `src/ads/policy.ts`): no keywords, no content URL. It is asked for a banner only after onboarding, on Today and Stats (`src/ui/AdSlot.tsx`). A production build without its AdMob IDs (`src/ads/admob.json`) asks for no ad and starts no SDK, but the SDK is in the binary from 1.0.1 on, so the answer above holds for every 1.0.1 build.
 - **PostHog is never created on iOS**: `initPostHog()` returns before building the client when `analyticsAllowed(Platform.OS)` is false (`src/analytics/posthog.ts`, `src/analytics/policy.ts`), whatever keys the build carries. Settings hides the usage-stats switch on iOS (`app/(tabs)/settings.tsx`). Guarded by `src/analytics/platform.test.ts`.
-- **Sentry starts with no DSN on iOS**: `initSentry()` passes `dsn: undefined` and `enabled: false` when `analyticsAllowed` is false (`src/analytics/sentry.ts`), so nothing is sent. The native Sentry SDK is still linked into the binary, and its own privacy manifest (sentry-cocoa `PrivacyInfo.xcprivacy`) lists Crash Data, Performance Data and Other Diagnostic Data, not linked and not tracking. That describes what the SDK collects when it is configured; this build never configures it, so it does not change the answer. Xcode's privacy report may still list those types.
+- **Sentry starts with no DSN on iOS**: `initSentry()` passes `dsn: undefined` and `enabled: false` when `analyticsAllowed` is false (`src/analytics/sentry.ts`), so nothing is sent. The native Sentry SDK is still linked into the binary, and its own privacy manifest (sentry-cocoa `PrivacyInfo.xcprivacy`) lists Crash Data, Performance Data and Other Diagnostic Data, not linked and not tracking. That describes what the SDK collects when it is configured; this build never configures it. The same three types are declared above for the ads SDK.
 - **Storage is on the device**: SQLite through `expo-sqlite` (`src/data/`). No account, no sign-in, no server. An iCloud or computer backup of the phone may include the database; that copy is in the user's own account and the developer cannot reach it (as `docs/privacy.html` says), so it is not collection.
 - **Reminders are local notifications** (`src/reminders/service.ts`): no push token is ever requested (`getExpoPushTokenAsync` / `getDevicePushTokenAsync` are not called) and there is no APNs key.
 - **No over-the-air updates**: `expo-updates` is not installed, so the app never contacts an update server. Fonts (`@expo-google-fonts/inter`) are bundled files, not downloaded.
-- **User-initiated hand-offs only**: "Export CSV", "Save backup (JSON)" use the system share sheet and "Import backup" uses the Files picker (`src/data/files.ts`); "Privacy" opens the policy in Safari; "Send feedback" opens the user's own mail app with a draft to `support@mordobo.com` (app version and platform in the body). The app transmits none of this itself; the user chooses where it goes.
-- **Bundled SDK privacy manifests** (Expo modules and React Native in `node_modules`): none declares collected data types; all declare no tracking.
+- **User-initiated hand-offs only**: "Export CSV", "Save backup (JSON)" use the system share sheet and "Import backup" uses the Files picker (`src/data/files.ts`); "Privacy" opens the policy in Safari; "Send feedback" and "Report this ad" open the user's own mail app with a draft to `support@mordobo.com` (app version and platform in the body; for an ad, its format, ad unit, response id and the time). The app transmits none of this itself; the user chooses where it goes.
+- **Bundled SDK privacy manifests**: the Expo modules and React Native declare no collected data types and no tracking; Google Mobile Ads and UMP declare what the table above lists.
 
 If a later iOS version turns on PostHog or Sentry, App Privacy and `docs/privacy.html` change before that build is submitted (RELEASE-IOS.md §5 has the expected answers).
 
@@ -456,7 +466,7 @@ If a later iOS version turns on PostHog or Sentry, App Privacy and `docs/privacy
 
 ## Age rating (App Store Connect → App Information → Age Rating)
 
-Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18+ ratings). Entered on 2026-10-21 exactly as below: every capability No, every content item None or No.
+Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18+ ratings). Entered on 2026-10-21 with every capability No and every content item None or No; for 1.0.1, Advertising changes to **Yes** and the override to **13+** (TR-165, owner decision 2026-12-13), not entered yet ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §4).
 
 **Step 1 · In-app controls and capabilities**
 
@@ -468,7 +478,7 @@ Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18
 | User-generated content | No | What users type stays on their own device; no one else can see it |
 | Messaging and chat | No | No communication between users |
 | Social media | No | No profiles, feed, followers or sharing between users |
-| Advertising | No | No ads of any kind |
+| Advertising | **Yes** (from 1.0.1) | A non-personalised Google AdMob banner at the end of Today and of Stats; Apple's 4+ tier allows advertising, so the calculated rating stays 4+ (Brazil may show A12 for it) |
 
 **Step 2 · Content**
 
@@ -486,11 +496,11 @@ Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18
 
 | Field | Answer |
 |---|---|
-| Calculated rating | **4+** |
-| Age categories and override | Not Applicable (not Made for Kids, no override) |
+| Calculated rating | **4+** (Advertising = Yes does not raise it) |
+| Age categories and override | 13+ from 1.0.1: "Override to Higher Age Rating" → 13+, since Google may serve ads rated up to PG (`MAX_AD_CONTENT_RATING`, `src/ads/policy.ts`). Not Made for Kids. 1.0.0: Not Applicable |
 | Age Suitability URL | Leave empty |
 
-**Resulting rating: 4+** (App Store Connect shows each region's equivalent label).
+**Resulting rating: 13+ from 1.0.1** (4+ calculated, raised by the override; App Store Connect shows each region's equivalent label). 1.0.0 is 4+.
 
 (*) Owner decision: **No**, entered 2026-10-21 (also in RELEASE-IOS.md §6). TraceRoutine tracks any routine; its built-in examples include training, physio and a "Treatment every 2 days" suggestion, but it gives no health or medical content and reads no health data. Answering **Yes** to Health or wellness topics raises the rating to **9+**; nothing else changes. Google Play still declares "Medication and Treatment Management" (conflict 1 in `store/google-play/GOOGLE-PLAY-CONSOLE.md`).
 
@@ -508,7 +518,7 @@ Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18
 **Notes** (paste as is):
 
 ```text
-TraceRoutine is a local-first routine tracker for iPhone. There is no account or sign-in, so no demo account is needed: all data is stored on the device (SQLite). This version has no in-app purchases, no subscriptions and no ads, and no analytics or crash-reporting service is active, so the app sends no data (App Privacy: Data Not Collected). The app allows up to 5 active activities at a time.
+TraceRoutine is a local-first routine tracker for iPhone. There is no account or sign-in, so no demo account is needed: all data is stored on the device (SQLite). This version has no in-app purchases and no subscriptions. It shows one small Google AdMob banner at the end of Today and at the end of Stats, never during onboarding, on Month, in the editor or in a sheet; under it, "Report this ad" opens Mail with a report to support@mordobo.com. The ads are non-personalised, so there is no App Tracking Transparency prompt and no IDFA; where the law requires it (EEA, UK, Switzerland), Google's consent message appears before the first ad and Settings shows "Ad privacy". Apart from what Google's ads SDK collects (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere. The app allows up to 5 active activities at a time.
 
 How to review:
 1. On first launch, the onboarding can be skipped ("Skip"). Then pick a suggestion such as "Train every other day": the activity editor opens prefilled; tap "Create activity". "Something else" opens an empty editor, and the "+" button in the middle of the tab bar creates more activities.
