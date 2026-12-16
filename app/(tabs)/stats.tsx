@@ -8,6 +8,7 @@ import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, 
 import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
 import { useAppStore, useLogLookup } from '@/src/store/appStore';
 import { proAccess } from '@/src/store/entitlements';
+import { AdSlot } from '@/src/ui/AdSlot';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
@@ -152,6 +153,9 @@ export default function StatsScreen() {
             {wellness && <WellnessCard activities={counted} />}
           </>
         )}
+        {/* The banner (TR-165): at the end of the scroll, after everything Stats shows, with no space until an ad has
+            loaded. */}
+        {hasActive && <AdSlot placement="stats" />}
         <View style={{ height: space[12] }} />
       </ScrollView>
       <ToastHost />

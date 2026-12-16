@@ -5,6 +5,7 @@ import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { feedbackMailto, privacyPolicyUrl, SUPPORT_EMAIL } from '@/src/about/links';
+import { adsPrivacyOptionsRequired, showAdsPrivacyOptions } from '@/src/ads/runtime';
 import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
@@ -55,7 +56,10 @@ export default function SettingsScreen() {
   const [typed, setTyped] = useState('');
   const version = Constants.expoConfig?.version ?? '0.1';
 
+  const [adPrivacy, setAdPrivacy] = useState(false);
+
   useEffect(() => { void getPermissionState().then(setPerm); }, []);
+  useEffect(() => { void adsPrivacyOptionsRequired().then(setAdPrivacy); }, []);
 
   const enableReminders = () => { void askReminderPermission().then(setPerm); };
 
@@ -169,14 +173,17 @@ export default function SettingsScreen() {
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
-          {/* iOS v1 sends nothing ("Data Not Collected"), so a sharing switch would describe something the
-              build does not do. Android keeps the row that is live on Google Play. */}
+          {/* iOS sends no usage stats of its own (only Google's ads SDK collects data, TR-165), so a sharing switch
+              would describe something the build does not do. Android keeps the row that is live on Google Play. */}
           {analyticsAllowed(Platform.OS) && (
             <Row icon="info" label={t('settings.analytics')} help={t('settings.analyticsHelp')}>
               <Toggle value={!analyticsOptOut} onValueChange={(on) => appStore.setAnalyticsOptOut(!on)} accessibilityLabel={t('settings.analytics')} />
             </Row>
           )}
           <ActionRow icon="privacy" label={t('settings.privacy')} onPress={() => void Linking.openURL(privacyPolicyUrl(lang))} />
+          {/* Google's form to change the answer given for ads (TR-165), only where Google says it must be offered
+              (the EEA, the UK, Switzerland). Builds without ads never show it. */}
+          {adPrivacy && <ActionRow icon="privacy" label={t('ads.privacy')} onPress={() => void showAdsPrivacyOptions().catch(() => {})} testID="settings-ad-privacy" />}
           <ActionRow
             icon="chat"
             label={t('settings.feedback')}

@@ -1,0 +1,8 @@
+{
+  "$comment": "AdMob for TraceRoutine (TR-165, owner decision 2026-12-13): the one place for its IDs. A banner only, so one ad unit per platform. The apps and units were created in AdMob (publisher pub-6638143136001664) on 2026-12-13: the Android app linked to Google Play app.traceroutine (AdMob shows \"Requires review · Limited ad serving · Verify app to lift limit\": it lifts once app-ads.txt is verified, with the Play listing's website set to https://mordobo.com/), the iOS app linked to App Store ID 6825586710, and a \"traceroutine-banner\" unit on each. app.config.js puts the App IDs in the native config of the production build, and src/ads/config.ts reads the units. Should a platform's IDs ever be removed, its production build carries Google's sample App ID and requests no ads at all; development and QA builds always use Google's sample App IDs and test units, never these. Ad IDs are not secrets: they ship inside the app.",
+  "publisherId": "pub-6638143136001664",
+  "production": {
+    "appIds": { "android": "ca-app-pub-6638143136001664~3225713848", "ios": "ca-app-pub-6638143136001664~4570905903" },
+    "bannerUnits": { "android": "ca-app-pub-6638143136001664/2156174757", "ios": "ca-app-pub-6638143136001664/4073705746" }
+  }
+}

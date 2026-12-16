@@ -9,7 +9,7 @@ import { t } from '../i18n';
 import { useReduceMotion } from './motion';
 import { useFieldFocus, usePressState } from './states';
 import { useTheme } from './theme';
-import { accentRamp, DISABLED_OPACITY, elevation, fieldFocus, focusRing, font, neutral, radius, rgba, space, stateFill, stateLine, TOUCH, track } from './tokens';
+import { accentRamp, DISABLED_OPACITY, elevation, fieldFocus, fieldRest, focusRing, font, neutral, radius, rgba, space, stateFill, stateLine, TOUCH, track } from './tokens';
 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const th = useTheme();
@@ -196,6 +196,13 @@ export const inputStyle = (th: ReturnType<typeof useTheme>) => ({
 });
 
 /**
+ * React Native hides the line Android draws under a text field by tinting the field's whole background transparent, and
+ * the tint takes the ring too once the ring is there from the start (`fieldRest`, TR-173). With no tint the line is
+ * drawn, under the field's own opaque ground, where nobody sees it. Null, since undefined means "transparent".
+ */
+const UNTINTED = null as unknown as undefined;
+
+/**
  * The canvas's `.input`: an accent caret, and while it holds focus (it is typed in) the accent border with Nocturne's
  * 2-point accent ring round it, from a tap as from a keyboard (`fieldFocus`, TR-150). Every text field of the app is
  * one. One that can't be edited is dimmed, as a disabled control is.
@@ -209,8 +216,9 @@ export function Input({ style, onFocus, onBlur, placeholderTextColor, ...props }
       selectionColor={th.accent}
       cursorColor={th.accent}
       placeholderTextColor={placeholderTextColor ?? th.faint}
+      underlineColorAndroid={UNTINTED}
       {...field.handlers}
-      style={[inputStyle(th), field.focused && fieldFocus(th), props.editable === false && { opacity: DISABLED_OPACITY }, style]}
+      style={[inputStyle(th), fieldRest(th), field.focused && fieldFocus(th), props.editable === false && { opacity: DISABLED_OPACITY }, style]}
     />
   );
 }

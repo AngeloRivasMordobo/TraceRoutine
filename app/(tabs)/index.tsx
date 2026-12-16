@@ -8,6 +8,7 @@ import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekd
 import { todayEntries, type TodayEntry } from '@/src/routines/routineModel';
 import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
+import { AdSlot } from '@/src/ui/AdSlot';
 import type { TodayLayout } from '@/src/ui/appearance';
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
@@ -209,6 +210,9 @@ export default function TodayScreen() {
                 <WellnessPicker date={today} ground={th.bg} />
               </View>
             )}
+            {/* The banner (TR-165): after everything Today lists, never between rows, and no space until an ad has
+                loaded, so no row moves under a finger. Not while a reminder opened Today (src/ads/policy.ts). */}
+            {hasActive && <AdSlot placement="today" />}
           </>
         }
       />
