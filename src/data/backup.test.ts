@@ -86,3 +86,30 @@ describe('what a backup may hold (TR-66)', () => {
     expect(p.ok && p.backup.logs.map((l) => l.date)).toEqual(['2026-08-02']);
   });
 });
+
+describe('the Trace app an activity was created for, in a backup (docs/trace-family-v1.md §2)', () => {
+  const habit: Activity = { ...newDraft('a_mj4k2', '2026-12-16'), name: 'Ensayar en voz alta 10 min', family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } };
+  const file = (activities: unknown[]) => JSON.stringify({ version: 1, exportedAt: '', activities, logs: [], settings: {} });
+
+  it('travels with the activity, in the same file version, so a restored habit still opens its goal', () => {
+    const parsed = parseBackup(toBackup([habit, a], [], {}));
+    expect(parsed.ok && parsed.backup.version).toBe(1);
+    expect(parsed.ok && parsed.backup.activities.map((x) => x.family ?? null)).toEqual([habit.family, null]);
+    // A file from before the family links has none, and is taken as it was.
+    const old = parseBackup(file([a]));
+    expect(old.ok && old.backup.activities[0]).toEqual(a);
+  });
+  it('drops an origin the catalogue does not hold and keeps the activity: only the link back is lost', () => {
+    for (const family of [{ app: 'objective', ref: 'to:g1:a1', scheme: 'javascript' }, { app: 'objective', ref: '<b>', scheme: 'traceobjective' }, 'to:g1:a1', 7, { app: 'routine', ref: 'x', scheme: 'traceroutine' }]) {
+      const parsed = parseBackup(file([{ ...habit, family }]));
+      expect(parsed.ok, JSON.stringify(family)).toBe(true);
+      expect(parsed.ok && parsed.backup.activities[0], JSON.stringify(family)).not.toHaveProperty('family');
+      expect(parsed.ok && parsed.backup.activities[0].name).toBe(habit.name);
+    }
+    const none = parseBackup(file([{ ...habit, family: null }]));
+    expect(none.ok && none.backup.activities[0].family).toBeNull();
+  });
+  it('is not in the spreadsheet: the CSV keeps its columns', () => {
+    expect(activitiesCsv([habit], () => 'Lu, Mi, Sá').split('\r\n')[0]).toBe('﻿id,name,frequency,record,unit,minimal,start,end,reminder,archived');
+  });
+});

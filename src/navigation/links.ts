@@ -1,9 +1,11 @@
 /**
- * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new, the editors' unsaved
- * changes a link must not take away (TR-158), and the tab the app reopens on (TR-146). Pure TypeScript, no React
- * Native: `app/+native-intent.tsx` applies it to every URL that opens the app, the editor holds its changes with it,
- * the tabs layout restores the tab with it, and Vitest tests it.
+ * The app's links (TR-17): traceroutine://today, traceroutine://month and traceroutine://new, the Trace family's
+ * traceroutine://item/<id> and family/… (docs/trace-family-v1.md §2), the editors' unsaved changes a link must not
+ * take away (TR-158), and the tab the app reopens on (TR-146). Pure TypeScript, no React Native:
+ * `app/+native-intent.tsx` applies it to every URL that opens the app, the editor holds its changes with it, the tabs
+ * layout restores the tab with it, and Vitest tests it.
  */
+import { isContractPath, readItemLink } from '../family/links';
 import { peekOpenRequest } from '../reminders/openRequest';
 
 /** traceroutine://<path><query or fragment>, the scheme in any case, with two slashes or three. */
@@ -17,14 +19,30 @@ const APP_LINK = /^traceroutine:\/\/([^?#]*)([\s\S]*)$/i;
 export const ALIASES: Readonly<Record<string, string>> = { today: '/', new: '/editor' };
 
 /**
+ * The Trace family's routes (docs/trace-family-v1.md §2): traceroutine://item/<id>?v=1 opens that activity's editor,
+ * where every other screen opens an activity; whether one has that id is the editor's to check (an id it does not
+ * know closes it onto the tabs). traceroutine://family/linked and family/open name nothing in TraceRoutine, and an
+ * item link of another version or with an id outside the contract's pattern carries nothing it can read: they open
+ * the app on its first screen, as traceroutine:// does, never the screen for a link the app has no screen for.
+ * Null for any other path.
+ */
+function familyPath(path: string, query: string): string | null {
+  if (!isContractPath(path)) return null;
+  const id = readItemLink(path, query);
+  return id ? `${ALIASES.new}?id=${id}` : '/';
+}
+
+/**
  * The path expo-router should open for a URL the system hands the app: an alias's route, with the link's query kept
- * (traceroutine://new?name=Read opens the editor with the name filled in); every other URL as it came.
+ * (traceroutine://new?name=Read opens the editor with the name filled in), or a family route's (`familyPath`);
+ * every other URL as it came.
  */
 export function resolveSystemPath(url: string): string {
   const m = APP_LINK.exec(url);
   if (!m) return url;
   const name = m[1].replace(/^\/+|\/+$/g, '').toLowerCase();
-  return Object.prototype.hasOwnProperty.call(ALIASES, name) ? ALIASES[name] + m[2] : url;
+  if (Object.prototype.hasOwnProperty.call(ALIASES, name)) return ALIASES[name] + m[2];
+  return familyPath(m[1], m[2]) ?? url;
 }
 
 /**
@@ -60,8 +78,13 @@ export function holdDraft(draft: Draft): () => void {
  */
 export const heldElsewhere = (own: Draft): boolean => drafts.some((d) => d !== own && d.unsaved());
 
-/** traceroutine://new's route, its query or fragment kept: the editor, which a link reaches without closing it (TR-144). */
-const opensEditor = (path: string) => path === ALIASES.new || path.startsWith(`${ALIASES.new}?`) || path.startsWith(`${ALIASES.new}#`);
+/**
+ * traceroutine://new's route, its query or fragment kept: a new activity's editor, which a link reaches without closing
+ * it (TR-144). An activity's own editor (traceroutine://item/<id>, which names an `id`) is not: it asks first, as a
+ * tab's link does, so an edit with changes is never put under a second one.
+ */
+const opensEditor = (path: string) =>
+  (path === ALIASES.new || path.startsWith(`${ALIASES.new}?`) || path.startsWith(`${ALIASES.new}#`)) && !/[?&]id=/.test(path);
 
 /** The link waiting for the answer to an editor's question, and how it goes on: with its path, or dropped (null). */
 let waiting: { path: string; settle: (path: string | null) => void } | null = null;
@@ -148,7 +171,10 @@ let restorePending = true;
 export function noteLaunch(url: string): void {
   const m = APP_LINK.exec(url);
   const first = m ? m[1].replace(/^\/+/, '').split('/')[0].toLowerCase() : '';
-  openedByLink = first !== '' && first !== 'expo-development-client';
+  // A family link that opens the app on its first screen (family/linked, family/open, an item link it cannot read)
+  // opens it as the app's icon does, on the tab it was left on.
+  const plainOpen = !!m && familyPath(m[1], m[2]) === '/';
+  openedByLink = first !== '' && first !== 'expo-development-client' && !plainOpen;
   restorePending = true;
 }
 

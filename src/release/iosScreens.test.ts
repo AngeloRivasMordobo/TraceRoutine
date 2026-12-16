@@ -17,7 +17,7 @@ import { holdDraft } from '../navigation/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
+import { accessibilityAction, alerts, announced, linking, longPress, platform, press, pressables, reactNativeStub, resetStubs, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
@@ -3037,5 +3037,123 @@ describe("Stats' rows of minutes or an amount: the month's average (TR-44)", () 
     expect(text).toContain('Read 0 times –');
     expect(text).not.toContain('avg');
     expect(pressables.map((p) => p.label)).toContain('Read, 0 times');
+  });
+});
+
+describe('An activity another Trace app asks for (docs/trace-family-v1.md §2)', () => {
+  // TraceObjective's link for an action of a goal, as expo-router hands its query to the editor.
+  const fromObjective = { name: 'Ensayar en voz alta 10 min', ref: 'to:g1:a1', v: '1', days: '1,3,6', time: '18:00', from: 'traceobjective' };
+  const constants = () => import('expo-constants').then((m) => m.default as unknown as { expoConfig: { extra?: Record<string, unknown> } });
+  const events: { event: string; props?: unknown }[] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push({ event, props }); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  beforeEach(async () => {
+    const { resetLinked } = await import('../family/client');
+    resetLinked();
+    linking.installed.clear();
+  });
+  afterEach(async () => {
+    hideToast();
+    events.length = 0;
+    delete (await constants()).expoConfig.extra;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`fills the editor in, says Create goes back, and hands the new activity's id back once (${os}, ${lang})`, async () => {
+        notifications.granted = true;
+        linking.installed.add('traceobjective');
+        route.params = fromObjective;
+        const { html, text } = render(Editor, os, lang);
+        expect(html).toContain('value="Ensayar en voz alta 10 min"');
+        expect(text).toContain(t('editor.backTo', { app: 'TraceObjective' }, lang));
+        press(t('editor.create', undefined, lang));
+        await settle();
+        const [created] = appStore.getState().activities;
+        expect(created).toMatchObject({ name: 'Ensayar en voz alta 10 min', reminder: '18:00', freq: { type: 'weekdays', days: [1, 3, 6] }, family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+        expect(linking.opened).toEqual([`traceobjective://family/linked?app=traceroutine&ref=to%3Ag1%3Aa1&id=${created.id}&v=1`]);
+        expect(currentToast()).toBe(t('editor.created', undefined, lang));
+        // Nothing about the family reaches the analytics: create_activity is as for any other activity.
+        expect(JSON.stringify(events)).not.toMatch(/objective|family|to:g1/i);
+      });
+    }
+  }
+  it('sends nothing on Cancel, and nothing from a link without the contract, which still fills in the name', async () => {
+    notifications.granted = true;
+    linking.installed.add('traceobjective');
+    route.params = fromObjective;
+    render(Editor, 'android', 'en');
+    press(t('editor.cancel', undefined, 'en'));
+    await settle();
+    expect(linking.opened).toEqual([]);
+    expect(appStore.getState().activities).toEqual([]);
+
+    route.params = { ...fromObjective, v: '2' };
+    const { html, text } = render(Editor, 'android', 'en');
+    expect(html).toContain('value="Ensayar en voz alta 10 min"');
+    expect(text).not.toContain(t('editor.backTo', { app: 'TraceObjective' }, 'en'));
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().activities[0]).not.toHaveProperty('family');
+    expect(appStore.getState().activities[0].freq.type).toBe('everyN'); // a new activity's rule, as before the contract
+    expect(linking.opened).toEqual([]);
+  });
+  it('sends nothing when Create stops at the active limit', async () => {
+    notifications.granted = true;
+    linking.installed.add('traceobjective');
+    for (let i = 0; i < 20; i++) appStore.upsertActivity({ ...newDraft(`n${i}`, appStore.getState().today), name: `N${i}`, freq: { type: 'daily' } });
+    route.params = fromObjective;
+    render(Editor, 'android', 'en');
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(appStore.getState().activities.some((a) => a.family)).toBe(false);
+    expect(linking.opened).toEqual([]);
+  });
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`offers to open the app it came from on its own editor, in that app's build (${os}, ${lang})`, async () => {
+        appStore.upsertActivity({ ...newDraft('a_tm', appStore.getState().today), name: 'Escalas', family: { app: 'mastery', ref: 'tm:sk_7', scheme: 'tracemastery-qa' } });
+        linking.installed.add('tracemastery-qa');
+        route.params = { id: 'a_tm', v: '1' };
+        render(Editor, os, lang);
+        press(t('editor.openIn', { app: 'TraceMastery' }, lang));
+        await settle();
+        expect(linking.opened).toEqual(['tracemastery-qa://family/open?ref=tm%3Ask_7&v=1']);
+      });
+    }
+  }
+  it('falls back to its store page when it does not open, and hides once the build knows it is gone', async () => {
+    const { installs } = await import('../family/native');
+    appStore.upsertActivity({ ...newDraft('a_to', appStore.getState().today), name: 'Ensayar', family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+    route.params = { id: 'a_to' };
+    render(Editor, 'ios', 'en'); // Expo Go or a build without the declarations: nobody can tell, so it shows
+    press(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+    await settle();
+    expect(linking.opened).toEqual(['https://apps.apple.com/app/id6846552944']);
+
+    (await constants()).expoConfig.extra = { familyQueries: true }; // a build with plugins/withFamilyQueries.js
+    await installs.refresh();
+    expect(installs.get().traceobjective).toBe(false);
+    const gone = render(Editor, 'ios', 'en');
+    expect(gone.text).toContain(t('editor.archive', undefined, 'en')); // the activity's own editor
+    expect(gone.text).not.toContain(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+    linking.installed.add('traceobjective');
+    await installs.refresh(); // as when the app comes back to the foreground
+    expect(render(Editor, 'ios', 'en').text).toContain(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+  });
+  it('shows nothing of the family on an activity made in TraceRoutine', () => {
+    appStore.upsertActivity({ ...newDraft('a_own', appStore.getState().today), name: 'Leer' });
+    route.params = { id: 'a_own' };
+    const { text } = render(Editor, 'android', 'es');
+    expect(text).toContain(t('editor.archive', undefined, 'es'));
+    expect(text).not.toContain('TraceObjective');
+    expect(text).not.toContain('TraceMastery');
+  });
+  it('draws nothing for an item link whose activity the phone does not have: it closes onto the tabs', () => {
+    route.params = { id: 'a_ghost', v: '1' };
+    const { text } = render(Editor, 'ios', 'en');
+    expect(text).toBe('');
   });
 });
