@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
+import { AREAS } from '@/src/areas/areas';
 import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
@@ -588,6 +589,13 @@ export default function EditorScreen() {
           {/* With Settings → Appearance → Colors on one colour, the colour picked here is kept but drawn nowhere else:
               say so, and where to bring the colours back (TR-98). */}
           {th.mono && <Help>{t('editor.colorMono', { choice: t('settings.accentActivity'), where: `${t('tabs.settings')} → ${t('settings.appearance')} → ${t('settings.accentMode')}` })}</Help>}
+
+          {/* The area of life (TR-169): optional, and a tap on the one chosen takes it away. */}
+          <FieldLabel>{t('areas.title')}</FieldLabel>
+          <View style={styles.rowGap}>
+            {AREAS.map((k) => <Chip key={k} testID={`editor-area-${k}`} label={t(`areas.${k}`)} on={draft.area === k} onPress={() => change(({ area, ...d }) => (area === k ? d : { ...d, area: k }))} />)}
+          </View>
+          <Help>{t('areas.help')}</Help>
 
           <FieldLabel>{t('editor.record')}</FieldLabel>
           <Seg<RecordType>

@@ -101,6 +101,8 @@ export interface Activity {
   archivedOn?: DateKey | null;
   /** The dates it is paused over, the earliest first, none overlapping (`tidyPauses`). None for most. */
   pauses?: readonly Pause[];
+  /** Its area of life (TR-169, src/areas/areas.ts), which the engine never reads. None for most. */
+  area?: string | null;
   freq: FrequencyRule;
 }
 

@@ -293,3 +293,16 @@ describe('pauses in a backup (TR-167)', () => {
     expect(edited.ok && edited.backup.activities.map((a) => a.pauses)).toEqual([[{ from: '2026-11-01', to: null }], undefined]);
   });
 });
+
+describe.skipIf(!sqlite)('an area of life in SQLite (TR-169)', () => {
+  it('is kept with its activity, taken away, and none for one the app does not have', async () => {
+    const db = await phoneDatabase();
+    const repo = new ActivityRepository(db);
+    await repo.save({ ...make('water'), area: 'health' });
+    expect((await repo.get('water'))?.area).toBe('health');
+    await repo.save(make('water'));
+    expect((await repo.get('water'))?.area).toBeUndefined();
+    await db.run("UPDATE activities SET area = 'garden' WHERE id = 'read'");
+    expect((await repo.get('read'))?.area).toBeUndefined();
+  });
+});

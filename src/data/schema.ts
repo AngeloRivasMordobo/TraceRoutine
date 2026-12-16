@@ -109,6 +109,11 @@ const migrations: Migration[] = [
     version: 5,
     statements: ['ALTER TABLE activities ADD COLUMN pauses TEXT'],
   },
+  {
+    // An activity's area of life (TR-169), as the id of src/areas/areas.ts. NULL for none.
+    version: 6,
+    statements: ['ALTER TABLE activities ADD COLUMN area TEXT'],
+  },
 ];
 
 /** Every migration, in the order they run: by version, whatever order they are written in above. */

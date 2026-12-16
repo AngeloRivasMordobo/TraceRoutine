@@ -16,6 +16,7 @@ import { track } from '../../analytics';
 import { weekday, type Activity, type CellState, type DateKey, type LogLookup } from '../../engine';
 import { formatShortDate, freqLabel, t, weekdayNames } from '../../i18n';
 import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
+import { useShownActivities } from '../AreaFilter';
 import { Cell } from '../Cell';
 import { haptic } from '../haptics';
 import { ActivityIcon, UIIcon } from '../icons';
@@ -54,7 +55,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const th = useTheme();
   const act = useRowActions(y, m);
   const today = useAppStore((s) => s.today);
-  const activities = useAppStore((s) => s.activities);
+  const activities = useShownActivities(); // one area of life, or all of them (TR-169)
   const wellness = useAppStore((s) => s.wellness);
   useAppStore((s) => s.lang); // re-render on language change
   const L = useLogLookup();

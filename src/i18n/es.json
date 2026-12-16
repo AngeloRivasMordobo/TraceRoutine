@@ -694,6 +694,23 @@
     "otherBody": "{name} lleva {n} min. Se anotan y empieza este.",
     "otherOk": "Anotar y empezar"
   },
+  "areas": {
+    "title": "Área",
+    "help": "Opcional. Cuando uses dos, Hoy, Mes y Estadísticas pueden mostrar una a la vez.",
+    "all": "Todas",
+    "allLabel": "Todas las áreas",
+    "health": "Salud",
+    "mind": "Mente",
+    "home": "Hogar",
+    "work": "Trabajo",
+    "people": "Gente",
+    "fun": "Ocio",
+    "none": "Sin área",
+    "nothingToday": "Nada de {area} para hoy.",
+    "compare": "Por área",
+    "activities": "{n} actividades",
+    "activitiesOne": "1 actividad"
+  },
   "pauses": {
     "title": "Pausas",
     "back": "Volver",

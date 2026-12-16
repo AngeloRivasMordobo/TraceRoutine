@@ -3328,6 +3328,81 @@ describe("The timer of an activity logged in minutes (TR-168)", () => {
   });
 });
 
+describe('Areas of life (TR-169)', () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  const add = (id: string, name: string, area?: string, done = 26) => {
+    appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' }, ...(area ? { area } : {}) });
+    for (let day = 1; day <= done; day++) appStore.setLog(id, `2026-08-${String(day).padStart(2, '0')}`, 'done');
+  };
+  beforeEach(() => {
+    add('gym', 'Gym', 'health');
+    add('mail', 'Mail', 'work', 13);
+    add('read', 'Read', undefined, 0);
+  });
+  afterEach(() => {
+    appStore.setArea(null);
+    pro.on = false;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`shows one area on Today, Month and Stats, with its own count and number (${os})`, () => {
+      expect(render(Today, os, 'en').text).toContain('0 of 3 done All Health Work');
+      press('Work');
+      const today = render(Today, os, 'en').text;
+      expect(today).toContain('0 of 1 done');
+      expect(today).not.toContain('Gym');
+      const month = render(Month, os, 'en').text;
+      expect(month).toContain('50%');
+      expect(month).not.toContain('Gym');
+      const stats = render(Stats, os, 'en').text;
+      expect(stats).toContain('Mail');
+      expect(stats).not.toContain('Gym');
+      press('All areas');
+      expect(render(Month, os, 'en').text).toContain('Gym');
+    });
+  }
+  it('says nothing is due in that area, and keeps the free day for a day with nothing at all', () => {
+    appStore.upsertActivity({ ...newDraft('clean', '2026-08-28'), name: 'Clean', reminder: null, area: 'home', freq: { type: 'daily' } });
+    appStore.setArea('home');
+    const { text } = render(Today, 'ios', 'es');
+    expect(text).toContain('Nada de Hogar para hoy.');
+    expect(text).not.toContain('0 de');
+  });
+  it('is not there until two areas are in use', () => {
+    appStore.upsertActivity({ ...newDraft('mail', '2026-08-01'), name: 'Mail', reminder: null, freq: { type: 'daily' } });
+    for (const screen of [Today, Month, Stats]) {
+      render(screen, 'ios', 'en');
+      expect(pressables.some((p) => p.testID?.startsWith('area-'))).toBe(false);
+    }
+  });
+  it('is set in the editor with a tap and taken away with another', () => {
+    route.params = { id: 'read' };
+    const { text } = render(Editor, 'ios', 'es');
+    expect(text).toContain('ÁREA Salud Mente Hogar Trabajo Gente Ocio Opcional. Cuando uses dos, Hoy, Mes y Estadísticas pueden mostrar una a la vez.');
+    expect(pressables.filter((p) => p.testID?.startsWith('editor-area-'))).toHaveLength(6);
+    route.params = {};
+  });
+  it('compares the areas in the advanced stats, once there are two', () => {
+    pro.on = true;
+    const { text, html } = render(Advanced, 'ios', 'es');
+    expect(text).toContain('Por área Salud 1 actividad');
+    expect(html).toMatch(/aria-label="Trabajo, 1 actividad · \d+ de \d+[^"]*, 50%"/);
+    expect(text.indexOf('Salud')).toBeLessThan(text.indexOf('Trabajo'));
+    expect(text.indexOf('Trabajo')).toBeLessThan(text.indexOf('Sin área'));
+    for (const id of ['gym', 'mail']) appStore.deleteActivity(id);
+    expect(render(Advanced, 'ios', 'es').text).not.toContain('Por área');
+  });
+});
+
 describe('Pauses (TR-167)', () => {
   // Days with nothing to do, to be reminded of or to count: their screen, Today's card, Month's days and its row menu.
   let Pauses: ComponentType;

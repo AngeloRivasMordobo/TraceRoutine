@@ -5,6 +5,7 @@ import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { feedbackMailto, privacyPolicyUrl, SUPPORT_EMAIL } from '@/src/about/links';
+import { areaOf } from '@/src/areas/areas';
 import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
@@ -62,7 +63,7 @@ export default function SettingsScreen() {
   const exportCsv = async () => {
     const list = Object.values(logs);
     const nameOf = (id: string) => activities.find((a) => a.id === id)?.name ?? id;
-    await shareText(`traceroutine-activities-${today}.csv`, activitiesCsv(activities, (a) => freqLabel(a.freq)), 'text/csv');
+    await shareText(`traceroutine-activities-${today}.csv`, activitiesCsv(activities, (a) => freqLabel(a.freq), (a) => { const area = areaOf(a); return area ? t(`areas.${area}`) : ''; }), 'text/csv');
     await shareText(`traceroutine-logs-${today}.csv`, logsCsv(list, nameOf), 'text/csv');
     track('export', { activities: activities.length, logs: list.length });
   };

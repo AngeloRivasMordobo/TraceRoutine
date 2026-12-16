@@ -694,6 +694,23 @@
     "otherBody": "{name} has run {n} min. They are logged, and this one starts.",
     "otherOk": "Log and start"
   },
+  "areas": {
+    "title": "Area",
+    "help": "Optional. Once you use two, Today, Month and Stats can show one at a time.",
+    "all": "All",
+    "allLabel": "All areas",
+    "health": "Health",
+    "mind": "Mind",
+    "home": "Home",
+    "work": "Work",
+    "people": "People",
+    "fun": "Fun",
+    "none": "No area",
+    "nothingToday": "Nothing in {area} today.",
+    "compare": "By area",
+    "activities": "{n} activities",
+    "activitiesOne": "1 activity"
+  },
   "pauses": {
     "title": "Pauses",
     "back": "Back",

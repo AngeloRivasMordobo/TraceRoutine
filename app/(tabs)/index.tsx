@@ -10,6 +10,7 @@ import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useActivity, useAppStore, useLog, useLogLookup, useTimer } from '@/src/store/appStore';
 import { counts, timeLeft, type ActivityTimer } from '@/src/timer/timerModel';
 import type { TodayLayout } from '@/src/ui/appearance';
+import { AreaFilter, useShownActivities, useShownArea } from '@/src/ui/AreaFilter';
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
@@ -65,6 +66,10 @@ export default function TodayScreen() {
   const th = useTheme();
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
+  // The area of life being shown (TR-169): what is due, the count and what comes next are its own. Routines, pauses and
+  // the timer are not a list to sort out, and stay.
+  const area = useShownArea();
+  const shown = useShownActivities();
   const routines = useAppStore((s) => s.routines);
   const hintDismissed = useAppStore((s) => s.hintDismissed);
   const layout = useAppStore((s) => s.todayLayout);
@@ -77,8 +82,8 @@ export default function TodayScreen() {
   const hintUi = usePressState();
 
   const due = useMemo(
-    () => dueToday(activities, today, L),
-    [activities, today, L],
+    () => dueToday(shown, today, L),
+    [shown, today, L],
   );
   // A reminder tapped on its body opens Today with `focus` (TR-152): its row scrolls into view and is ringed in its
   // colour for 2.5 s, then the param goes, so the next tap points it out again. Not due today: no row, no ring.
@@ -112,12 +117,12 @@ export default function TodayScreen() {
   const pausedCard = paused.length > 0 && <PausedCard groups={paused} active={activities.filter((a) => !a.archived).length} all={allPaused} />;
   const upcoming = useMemo(
     () =>
-      activities
+      shown
         .filter((a) => !a.archived && !isDue(a, today, L))
         .map((a) => ({ a, d: nextDue(a, today, L) }))
         .filter((x): x is { a: Activity; d: string } => !!x.d && daysBetween(today, x.d) <= 7)
         .sort((x, y) => daysBetween(y.d, x.d)),
-    [activities, today, L],
+    [shown, today, L],
   );
 
   return (
@@ -145,6 +150,7 @@ export default function TodayScreen() {
                 <Text style={[styles.count, { color: th.muted }]}>{t('today.doneOf', { done: doneCount, total: due.length })}</Text>
               )}
             </View>
+            <AreaFilter />
             {due.length > 0 ? (
               <>
                 <View style={styles.barWrap}>
@@ -169,8 +175,8 @@ export default function TodayScreen() {
               pausedCard
             ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
-                <Eyebrow>{t('today.freeDay')}</Eyebrow>
-                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.freeDayBody')}</Text>
+                <Eyebrow>{area ? t(`areas.${area}`) : t('today.freeDay')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{area ? t('areas.nothingToday', { area: t(`areas.${area}`) }) : t('today.freeDayBody')}</Text>
                 {upcoming[0] && <Text style={{ color: th.muted }}>{t('today.nextIs', { name: upcoming[0].a.name, when: formatRelativeDay(upcoming[0].d, today) })}</Text>}
               </Card>
             ) : (

@@ -15,6 +15,7 @@ import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
 import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
 import { liveTimer, minutesRun, newTimer, readTimer, toggled, valueWith, type ActivityTimer } from '../timer/timerModel';
+import type { Area } from '../areas/areas';
 import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
@@ -48,6 +49,8 @@ export interface AppState extends Appearance {
   routines: readonly Routine[];
   /** The countdown of an activity logged in minutes (TR-168), as it is kept; `appStore.timer()` gives the one to show. */
   timer: ActivityTimer | null;
+  /** The area of life picked over the lists (TR-169), in memory only: each launch shows everything. `useShownArea` reads it. */
+  area: Area | null;
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -72,6 +75,7 @@ let state: AppState = {
   dailyNotes: {},
   routines: [],
   timer: null,
+  area: null,
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -270,6 +274,7 @@ export const appStore = {
       dailyNotes: {},
       routines: [], // the wipe took them
       timer: null,
+      area: null,
     });
   },
   setLang(lang: Lang) {
@@ -470,6 +475,10 @@ export const appStore = {
     emit({ routines });
     void persister.saveRoutines(routines);
   },
+  /** Shows the activities of one area on Today, Month and Stats (TR-169), or of all of them with null. */
+  setArea(area: Area | null) {
+    emit({ area });
+  },
   /** The timer there is to show (TR-168): none once its activity is gone, archived or no longer logged in minutes. */
   timer(): ActivityTimer | null {
     return liveTimer(state.timer, state.activities);
@@ -620,7 +629,7 @@ export const appStore = {
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).
-    emit({ activities: [], logs: {}, routines: [], timer: null, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
+    emit({ activities: [], logs: {}, routines: [], timer: null, area: null, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
   },
 };
 
