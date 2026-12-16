@@ -10,7 +10,7 @@
  * With no activity, Month shows `EmptyMonthGrid` instead: the grid it will fill, dimmed.
  */
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeOut, LayoutAnimationConfig, LinearTransition } from 'react-native-reanimated';
 import { track } from '../../analytics';
 import { weekday, type Activity, type CellState, type DateKey, type LogLookup } from '../../engine';
@@ -19,6 +19,7 @@ import { appStore, useAppStore, useLogLookup } from '../../store/appStore';
 import { useShownActivities } from '../AreaFilter';
 import { Cell } from '../Cell';
 import { haptic } from '../haptics';
+import { healthOrigin } from '../health/healthText';
 import { ActivityIcon, UIIcon } from '../icons';
 import { LogSheet } from '../LogSheet';
 import { usePressState } from '../states';
@@ -57,6 +58,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const today = useAppStore((s) => s.today);
   const activities = useShownActivities(); // one area of life, or all of them (TR-169)
   const wellness = useAppStore((s) => s.wellness);
+  const logs = useAppStore((s) => s.logs);
   useAppStore((s) => s.lang); // re-render on language change
   const L = useLogLookup();
   const grid = useMemo(() => buildMonthGrid(activities, y, m, today, L), [activities, y, m, today, L]);
@@ -75,6 +77,12 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   // 6 on every side, cells 1.5 apart overlapped and the next day won: a tap on the right half of a cell changed the
   // day after it. The two ends of a row keep their 6, with no day beside them.
   const hitSlop = (i: number) => ({ top: SLOP, bottom: SLOP, left: i === 0 ? SLOP : 0, right: i === n - 1 ? SLOP : gapAfter(i) });
+
+  // The cell draws a day logged from the phone's health store as any other; its label and its sheet say so (TR-101).
+  const fromHealth = (id: string, date: DateKey) => {
+    const origin = healthOrigin(logs[`${id}|${date}`], Platform.OS);
+    return origin ? ` · ${origin}` : '';
+  };
 
   // A pause is named only in a month that has one (TR-167).
   const paused = useMemo(() => grid.rows.some((r) => r.cells.some((c) => c.state === 'paused')), [grid]);
@@ -115,7 +123,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                           size={size}
                           isToday={c.isToday}
                           hitSlop={hitSlop(i)}
-                          accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.step ? ` · ${c.step}` : ''}`}
+                          accessibilityLabel={`${t('month.cellLabel', { name: activity.name, date: formatShortDate(c.date), state: t(`states.${c.state}`) })}${c.step ? ` · ${c.step}` : ''}${fromHealth(activity.id, c.date)}`}
                           // A day that can't be edited (to come, or off the schedule) says what it is, and stays as it is.
                           onPress={c.editable ? () => onCell(activity, c.date) : () => showToast(tipText(c))}
                           onLongPress={c.editable ? () => setSheet({ activity, date: c.date }) : undefined}

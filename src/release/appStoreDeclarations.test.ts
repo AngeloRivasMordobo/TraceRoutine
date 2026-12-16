@@ -191,8 +191,14 @@ const adsHits = [
   ...('GADApplicationIdentifier' in infoPlist ? ['GADApplicationIdentifier in Info.plist'] : []),
   ...(ios.config && 'googleMobileAdsAppId' in ios.config ? ['ios.config.googleMobileAdsAppId'] : []),
 ];
+/** The libraries a dependency list names but the iOS build links none of (package.json, expo.autolinking.ios.exclude). */
+const notLinkedOnIos = (JSON.parse(read('package.json')) as { expo: { autolinking: { ios: { exclude: string[] } } } }).expo.autolinking.ios.exclude;
+// The health link (TR-101) ships only in a build made with EXPO_PUBLIC_HEALTH=1: app.config.js then adds its plugin,
+// which shows up here, and react-native.config.js links its libraries. src/release/storeConfig.test.ts checks that the
+// build without the flag links none of them.
 const healthHits = [
-  ...depsMatching(SDKS.health).map((d) => `${d} in dependencies`),
+  ...depsMatching(SDKS.health).filter((d) => !notLinkedOnIos.includes(d)).map((d) => `${d} in dependencies`),
+  ...pluginNames.filter((p) => SDKS.health.test(p.toLowerCase())).map((p) => `plugin ${p}`),
   ...Object.keys(infoPlist).filter((k) => /^NSHealth/.test(k)).map((k) => `${k} in Info.plist`),
   ...(ios.entitlements && 'com.apple.developer.healthkit' in ios.entitlements ? ['HealthKit entitlement'] : []),
 ];

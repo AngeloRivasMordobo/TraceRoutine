@@ -1,7 +1,7 @@
 import { Link, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { track } from '@/src/analytics';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, FlatList, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, inWindow, isDue, isHit, isPaused, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup, type PauseGroup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
@@ -15,6 +15,7 @@ import { AreaFilter, useShownActivities, useShownArea } from '@/src/ui/AreaFilte
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
+import { healthOrigin } from '@/src/ui/health/healthText';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
@@ -505,7 +506,8 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   const pressedTint = reduceMotion ? stateFill(th, 'secondary', { pressed: checkUi.pressed }, st === 'done' ? { ground: color } : {}) : undefined;
   const tag = st ? t(`states.${st}`) : '';
   const next = st === 'skip' ? skippedNext(a, today, L) : null;
-  const line = st === 'skip' ? skippedSubtitle(next) : subtitle(a, today, L, !!st);
+  // A day the app logged from the phone's health store says so first, where the line is never cut (TR-101).
+  const line = st === 'skip' ? skippedSubtitle(next) : [healthOrigin(log, Platform.OS), subtitle(a, today, L, !!st)].filter(Boolean).join(' · ');
   // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
   // through; now its ground is the faded colour, still opaque, and only its contents fade. The row a tapped reminder
   // points out (TR-152) takes the canvas's chosen look in its own colour: the whole colour on the border, 12 % of it on

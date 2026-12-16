@@ -3,7 +3,7 @@
  * mode: 'skip' → reasons only · 'value' → number only · 'full' → state + value + reason + note.
  */
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import type { Activity, DateKey, LogState } from '../engine';
 import { formatNumber, formatShortDate, t } from '../i18n';
 import { track } from '../analytics';
@@ -12,6 +12,7 @@ import { appStore, useAppStore, useLog } from '../store/appStore';
 import { Button } from './components';
 import { Chip, Help, Input, Sheet } from './controls';
 import { haptic } from './haptics';
+import { healthOrigin } from './health/healthText';
 import { useTheme } from './theme';
 import { space } from './tokens';
 
@@ -74,6 +75,8 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone, onTim
           ))}
         </View>
       )}
+      {/* A day the app logged from the health store (TR-101). Saving the sheet makes it the user's. */}
+      {mode === 'full' && state === log?.state && log?.origin === 'health' && <Help>{t('health.logged', { from: healthOrigin(log, Platform.OS) ?? '' })}</Help>}
       {/* Which minimum a minimum day stands for, in the words Today shows under the name (TR-140, TR-32). */}
       {mode === 'full' && state === 'min' && !!activity.minimal && <Help>{t('today.minPrefix', { text: activity.minimal })}</Help>}
       {mode !== 'skip' && hasValue && state !== 'skip' && (
