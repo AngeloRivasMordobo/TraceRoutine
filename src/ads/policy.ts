@@ -11,6 +11,8 @@
  * onboarding is complete.
  */
 
+import { hasPro } from '../store/entitlements';
+
 /** Where a banner goes. */
 export type AdPlacement = 'today' | 'stats';
 export const AD_PLACEMENTS: readonly AdPlacement[] = ['today', 'stats'];
@@ -38,11 +40,11 @@ export function adRequestOptions(): { requestNonPersonalizedAdsOnly: boolean } {
 export const MAX_AD_CONTENT_RATING = 'PG' as const;
 
 /**
- * Whether ads are off for this person right now. Nothing turns them off today: TraceRoutine has no rewarded video and
- * sells nothing yet. A future Pro entitlement (TR-96) goes here, so every banner asks this one function.
+ * Whether ads are off for this person right now: with Pro they are. Every banner asks this one function. No store build
+ * has Pro until TR-96 sells it, so until then everyone has the banner. There is no rewarded video to turn it off.
  */
 export function isAdFree(): boolean {
-  return false;
+  return hasPro();
 }
 
 export interface BannerGate {
