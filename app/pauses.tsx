@@ -132,8 +132,12 @@ export default function PausesScreen() {
               ))}
             </View>
             <ErrorText>{missing ? t('pauses.errWhat') : null}</ErrorText>
-            <FieldLabel>{t('pauses.from')}</FieldLabel>
-            <DateField testID="pause-from" value={from} onChange={setFrom} accessibilityLabel={t('pauses.from')} />
+            {/* A date sits at the right of its label, as the hours do in Settings: iOS draws its picker against the right
+                edge of a box a little wider than it, by an amount that changes with the language. */}
+            <View style={styles.date}>
+              <FieldLabel style={styles.dateLabel}>{t('pauses.from')}</FieldLabel>
+              <DateField testID="pause-from" value={from} onChange={setFrom} accessibilityLabel={t('pauses.from')} />
+            </View>
             <FieldLabel>{t('pauses.until')}</FieldLabel>
             <View style={styles.chips}>
               {UNTILS.map((u) => (
@@ -141,7 +145,8 @@ export default function PausesScreen() {
               ))}
             </View>
             {until === 'pick' && (
-              <View style={styles.picked}>
+              <View style={styles.date}>
+                <FieldLabel style={styles.dateLabel}>{t('pauses.lastDay')}</FieldLabel>
                 <DateField testID="pause-to" value={pause.to ?? from} min={from} onChange={setPicked} accessibilityLabel={t('pauses.lastDay')} />
               </View>
             )}
@@ -171,7 +176,8 @@ const styles = StyleSheet.create({
   rowDates: { fontFamily: font.family, fontSize: font.size.meta, marginTop: 2 },
   action: { minHeight: TOUCH, justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-  picked: { marginTop: space[3] },
+  date: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[4], marginTop: space[5] },
+  dateLabel: { marginTop: 0, marginBottom: 0, flexShrink: 1 },
   dates: { fontFamily: font.family, fontSize: font.size.sm, marginTop: space[5] },
   create: { marginTop: space[5] },
   need: { fontFamily: font.family, fontSize: font.size.sm, lineHeight: 19, marginTop: space[5] },

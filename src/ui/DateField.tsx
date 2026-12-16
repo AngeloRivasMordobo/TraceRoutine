@@ -39,7 +39,6 @@ export function DateField({ value, onChange, accessibilityLabel, min, testID }: 
         accentColor={th.accent}
         accessibilityLabel={accessibilityLabel}
         onValueChange={(_, date) => onChange(dateToKey(date))}
-        style={styles.ios}
       />
     );
   }
@@ -67,7 +66,6 @@ export function DateField({ value, onChange, accessibilityLabel, min, testID }: 
 }
 
 const styles = StyleSheet.create({
-  ios: { alignSelf: 'flex-start' },
-  field: { alignSelf: 'flex-start', minWidth: 112, justifyContent: 'center' },
+  field: { minWidth: 112, justifyContent: 'center' },
   text: { fontFamily: font.family, fontSize: font.size.md, textAlign: 'center' },
 });
