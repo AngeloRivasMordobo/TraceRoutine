@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Activity } from '../engine/types';
 import type { Routine } from '../routines/routineModel';
+import { saveActivityAsBefore } from '../test/oldDatabase';
 import { parseBackup, toBackup, BACKUP_VERSION } from './backup';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { createMemoryPersister, createSqlitePersister, type Persister } from './persistence';
@@ -47,7 +48,7 @@ const ADDS = MIGRATIONS.find((m) => m.version === ROUTINES_SCHEMA_VERSION)!;
 async function databaseBefore(): Promise<SqlDriver> {
   const db = open();
   await migrate(db, BEFORE);
-  await new ActivityRepository(db).save(make('water'));
+  await saveActivityAsBefore(db, make('water'));
   await new LogRepository(db).set('water', '2026-10-02', 'done', { value: null, note: 'cold' });
   return db;
 }
@@ -256,5 +257,39 @@ describe('routines in the JSON backup (TR-94)', () => {
       const odd = parseBackup(file({ routines }));
       expect(odd.ok && odd.backup.routines, JSON.stringify(routines)).toEqual([]);
     }
+  });
+});
+
+describe.skipIf(!sqlite)('pauses in SQLite (TR-167)', () => {
+  const trip = { from: '2026-10-10', to: '2026-10-16' };
+  const open_ = { from: '2026-11-01', to: null };
+  const adds = MIGRATIONS.find((m) => m.statements.some((sql) => sql.includes('pauses')))!;
+  it('brings the database of the version before up once, its activities with no pause', async () => {
+    const db = open();
+    await migrate(db, MIGRATIONS.filter((m) => m.version < adds.version));
+    await saveActivityAsBefore(db, make('water'));
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    const [water] = await new ActivityRepository(db).list();
+    expect(water.pauses).toBeUndefined();
+    await new ActivityRepository(db).save({ ...water, pauses: [trip, open_] });
+    expect(await migrate(db)).toBe(SCHEMA_VERSION); // the next launch changes nothing
+    expect((await new ActivityRepository(db).get('water'))?.pauses).toEqual([trip, open_]);
+    await new ActivityRepository(db).save({ ...water, pauses: [] });
+    expect((await new ActivityRepository(db).get('water'))?.pauses).toBeUndefined();
+  });
+  it('reads text that is no list of pauses as none', async () => {
+    const db = await phoneDatabase();
+    await db.run("UPDATE activities SET pauses = 'soon' WHERE id = 'read'");
+    expect((await new ActivityRepository(db).list()).map((a) => a.pauses)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('pauses in a backup (TR-167)', () => {
+  it('go and come back with their activity; one with no real dates is left out, and the activity is kept', () => {
+    const away = { ...make('water'), pauses: [{ from: '2026-10-10', to: '2026-10-16' }, { from: '2026-11-01', to: null }] };
+    const back = parseBackup(toBackup([away, make('read')], [], {}));
+    expect(back.ok && back.backup.activities).toEqual([away, make('read')]);
+    const edited = parseBackup(JSON.stringify({ version: BACKUP_VERSION, activities: [{ ...away, pauses: [{ from: 'soon', to: null }, { from: '2026-11-01', to: null }] }, { ...make('read'), pauses: 'all' }], logs: [] }));
+    expect(edited.ok && edited.backup.activities.map((a) => a.pauses)).toEqual([[{ from: '2026-11-01', to: null }], undefined]);
   });
 });

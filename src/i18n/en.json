@@ -21,7 +21,8 @@
     "future": "due",
     "flex": "available",
     "flex-future": "available",
-    "none": "off day"
+    "none": "off day",
+    "paused": "paused"
   },
   "today": {
     "kicker": "Today",
@@ -214,7 +215,8 @@
     "tipDueStep": "Due {date} · {step}",
     "tipAvailable": "Available {date}",
     "tipOff": "Off day on {date}",
-    "kicker": "Grid"
+    "kicker": "Grid",
+    "tipPaused": "Paused on {date}"
   },
   "share": {
     "title": "Share month",
@@ -674,5 +676,42 @@
     "pendingStays": "What is pending stays on Today.",
     "nothingDue": "Nothing in this routine is due today.",
     "backToToday": "Back to Today"
+  },
+  "pauses": {
+    "title": "Pauses",
+    "back": "Back",
+    "intro": "For a trip, an illness or a break. Paused days are not due, send no reminder and do not count, for or against you.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "newTitle": "New pause",
+    "what": "What to pause",
+    "all": "All",
+    "from": "From",
+    "until": "Until",
+    "open": "I resume it",
+    "week": "1 week",
+    "twoWeeks": "2 weeks",
+    "pick": "Pick a day",
+    "lastDay": "Last paused day",
+    "now": "Paused now",
+    "next": "Coming up",
+    "past": "Past",
+    "rangeOpen": "from {from}",
+    "range": "{from} to {to}",
+    "oneDay": "{from}",
+    "untilResume": "until you resume",
+    "more": "{names} and {n} more",
+    "remove": "Remove",
+    "removeConfirm": "Remove this pause?",
+    "removeBody": "Its days are due again, the past ones too.",
+    "created": "Pause saved",
+    "resumed": "Resumed",
+    "removed": "Pause removed",
+    "errWhat": "Choose at least one activity.",
+    "needActivity": "Create an activity to be able to pause it.",
+    "allPaused": "Everything is paused. Nothing to do until you are back.",
+    "resumeLabel": "Resume {names}",
+    "removeLabel": "Remove the pause of {names}",
+    "untilDate": "until {to}"
   }
 }

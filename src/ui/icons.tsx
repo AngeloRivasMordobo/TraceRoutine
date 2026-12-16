@@ -39,6 +39,7 @@ import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
 import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
+import { PauseIcon } from 'phosphor-react-native/src/icons/Pause';
 import { PawPrintIcon } from 'phosphor-react-native/src/icons/PawPrint';
 import { PencilIcon } from 'phosphor-react-native/src/icons/Pencil';
 import { PersonSimpleRunIcon } from 'phosphor-react-native/src/icons/PersonSimpleRun';
@@ -130,6 +131,8 @@ export const UI = {
   // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings, and the start of a run.
   routine: ListNumbersIcon,
   play: PlayIcon,
+  /** Pauses (TR-167): their row in Settings and the card on Today. */
+  pause: PauseIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

@@ -2,6 +2,7 @@
  * Export/import formats (TR-65, TR-66): CSV for spreadsheets, JSON for backups. Pure functions.
  */
 import { isValidKey } from '../engine/dates';
+import { tidyPauses } from '../engine/pauses';
 import type { Activity, Log } from '../engine/types';
 import { tidyRoutines, type Routine } from '../routines/routineModel';
 import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
@@ -9,7 +10,8 @@ import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
 /**
  * Still 1 with the days' moods and hours of sleep (TR-95) and with the routines (TR-94): each is one more list in the
  * file, which a backup made before them lacks and a build that knows none leaves unread, so a backup of 1.1 still
- * goes into 1.0, with everything but those two, and 1.0's into 1.1.
+ * goes into 1.0, with everything but those two, and 1.0's into 1.1. An activity's pauses (TR-167) travel the same way,
+ * as one more field of it.
  */
 export const BACKUP_VERSION = 1;
 
@@ -97,7 +99,11 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   // history without a word, and a Replace deletes what is on the phone first (TR-66). A log that does not fit is
   // only left out, as before, since what it would show cannot be drawn anyway.
   if (!b.activities.every(isActivity)) return { ok: false, error: 'not_a_backup' };
-  const activities = b.activities;
+  // An activity's pauses (TR-167) as it can keep them: one that says no real dates is left out, never the activity.
+  const activities = b.activities.map(({ pauses, ...a }): Activity => {
+    const kept = tidyPauses(pauses);
+    return kept.length ? { ...a, pauses: kept } : a;
+  });
   const ids = new Set(activities.map((a) => a.id));
   const logs = b.logs.filter((l) => isLog(l, ids));
   // A routine is only a way to run activities, so one that does not fit is left out like a log, and the rest of the

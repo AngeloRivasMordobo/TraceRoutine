@@ -6,6 +6,7 @@
  * "today" is always passed in explicitly.
  */
 import { addDays, daysBetween, isBefore, isSameOrBefore, startOfWeek, weekday } from './dates';
+import { isPaused } from './pauses';
 import { isHit, type Activity, type CycleStep, type DateKey, type LogLookup } from './types';
 
 /**
@@ -86,9 +87,13 @@ export function cycleStep(a: Activity, date: DateKey, L: LogLookup): CycleStep |
   return steps[used[target] % n];
 }
 
-/** Is the activity due on `date`? (Archived activities are filtered by the UI, not here.) */
+/**
+ * Is the activity due on `date`? Never on a paused day (TR-167): a rule that follows the calendar goes on counting its
+ * days under the pause, and one that counts from the last time is due from the day after it if its time has come.
+ * (Archived activities are filtered by the UI, not here.)
+ */
 export function isDue(a: Activity, date: DateKey, L: LogLookup): boolean {
-  if (!inWindow(a, date)) return false;
+  if (!inWindow(a, date) || isPaused(a, date)) return false;
   const f = a.freq;
   switch (f.type) {
     case 'daily':

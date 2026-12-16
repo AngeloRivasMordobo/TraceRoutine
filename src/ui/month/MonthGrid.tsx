@@ -4,7 +4,7 @@
  * frequency and month percentage; a day strip labels day 1, every fifth day and
  * today; the week break is the wider gap after each Sunday. Tapping a cell cycles
  * the log state, long-press opens the full edit sheet. A tap on the row header opens the
- * editor and a long-press its quick menu (Edit, Archive, View stats).
+ * editor and a long-press its quick menu (Edit, Pause or Resume, Archive, View stats).
  * A day that can't be edited (to come, or off the schedule) says what it is in the toast.
  * With Settings' "Mood and sleep" on, one more row follows the activities (WellnessMonthRow, TR-95).
  * With no activity, Month shows `EmptyMonthGrid` instead: the grid it will fill, dimmed.
@@ -75,7 +75,9 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   // day after it. The two ends of a row keep their 6, with no day beside them.
   const hitSlop = (i: number) => ({ top: SLOP, bottom: SLOP, left: i === 0 ? SLOP : 0, right: i === n - 1 ? SLOP : gapAfter(i) });
 
-  const legendStates: CellState[] = ['done', 'min', 'skip', 'pending', 'missed', 'none'];
+  // A pause is named only in a month that has one (TR-167).
+  const paused = useMemo(() => grid.rows.some((r) => r.cells.some((c) => c.state === 'paused')), [grid]);
+  const legendStates: CellState[] = ['done', 'min', 'skip', 'pending', 'missed', 'none', ...(paused ? (['paused'] as const) : [])];
 
   return (
     <>
@@ -164,8 +166,9 @@ function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct:
       accessibilityRole="button"
       // What the header shows: the name, the frequency and the month's number when there is one (TR-75).
       accessibilityLabel={[activity.name, freqLabel(activity.freq), pct === null ? null : `${pct}%`].filter(Boolean).join(', ')}
-      accessibilityActions={[{ name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
+      accessibilityActions={[{ name: 'pause', label: t(act.paused(activity) ? 'pauses.resume' : 'pauses.pause') }, { name: 'archive', label: t('editor.archive') }, { name: 'stats', label: t('month.viewStats') }]}
       onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'pause') act.pause(activity);
         if (e.nativeEvent.actionName === 'archive') act.archive(activity);
         if (e.nativeEvent.actionName === 'stats') act.stats(activity);
       }}

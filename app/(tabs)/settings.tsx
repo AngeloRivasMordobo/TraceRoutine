@@ -166,6 +166,8 @@ export default function SettingsScreen() {
           {/* Routines (TR-94), which the canvas does not draw: a row like the others here, which opens their list.
               navigate, not push: the second tap of a double tap finds the list open and opens no second one. */}
           <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.navigate('/routines')} testID="settings-routines" />
+          {/* Pauses (TR-167): vacations, trips, an illness. */}
+          <ActionRow icon="pause" label={t('pauses.title')} onPress={() => router.navigate('/pauses')} testID="settings-pauses" />
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />

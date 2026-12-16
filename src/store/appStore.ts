@@ -3,7 +3,7 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, resumedOn, todayKey, withoutPause, withPause, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState, type Pause } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
@@ -120,6 +120,22 @@ function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedI
 }
 
 const byDay = (notes: readonly DailyNote[]): Record<DateKey, DailyNote> => Object.fromEntries(notes.map((n) => [n.date, n]));
+
+/**
+ * Changes the activities of `ids`, each by `change`, in one step: the screens change once, so the reminders are planned
+ * once, and the database takes them in one write, all or none (TR-167). Nothing happens when none changes.
+ */
+function changeActivities(ids: readonly string[], change: (a: Activity) => Activity): void {
+  const changed: Activity[] = [];
+  const activities = state.activities.map((a) => {
+    const next = ids.includes(a.id) ? change(a) : a;
+    if (next !== a) changed.push(next);
+    return next;
+  });
+  if (!changed.length) return;
+  emit({ activities });
+  void persister.importAll({ wipe: false, settings: {}, activities: changed, logs: [] });
+}
 
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
 export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
@@ -394,6 +410,18 @@ export const appStore = {
     if (passesActiveLimit(state.activities, next, state.today)) return false;
     appStore.upsertActivity(next);
     return true;
+  },
+  /** Pauses those activities over `pause` (TR-167): none of its days is due, reminded of or counted. Joined with a pause it touches. */
+  pauseActivities(ids: readonly string[], pause: Pause) {
+    changeActivities(ids, (a) => withPause(a, pause));
+  },
+  /** Resumes those activities today (TR-167): the pause they are in ended yesterday, its days kept paused. */
+  resumeActivities(ids: readonly string[]) {
+    changeActivities(ids, (a) => resumedOn(a, state.today));
+  },
+  /** Takes `pause` away from those activities, as if it had never been (TR-167): its days are due again, the past ones too. */
+  removePause(ids: readonly string[], pause: Pause) {
+    changeActivities(ids, (a) => withoutPause(a, pause));
   },
   /**
    * Deletes an activity with its history. It also leaves every routine it was a step of, and a routine left with no

@@ -116,6 +116,8 @@ function RootStack() {
           <Stack.Screen name="routines" />
           <Stack.Screen name="routine" />
           <Stack.Screen name="run" />
+          {/* Pauses (TR-167), opened from Settings or from a row's menu in Month. */}
+          <Stack.Screen name="pauses" />
         </Stack.Protected>
       </Stack>
     </>

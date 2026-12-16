@@ -3,20 +3,22 @@ import { track } from '@/src/analytics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
+import { cycleStep, daysBetween, doneThisWeek, dueToday, inWindow, isDue, isHit, isPaused, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup, type PauseGroup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
 import { todayEntries, type TodayEntry } from '@/src/routines/routineModel';
 import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
 import type { TodayLayout } from '@/src/ui/appearance';
-import { Bar, Button, Card, Eyebrow, Kicker, Ring, Title, ToastHost } from '@/src/ui/components';
+import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
+import { pauseNames, pausesByTime, pauseUntil } from '@/src/ui/pauses/pauseModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
+import { showToast } from '@/src/ui/toast';
 import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, stateInk, TOUCH, track as trackEm } from '@/src/ui/tokens';
 import { WellnessPicker } from '@/src/ui/wellness/WellnessPicker';
 
@@ -101,6 +103,11 @@ export default function TodayScreen() {
   const toStart = useMemo(() => todayEntries(routines, activities, today, L), [routines, activities, today, L]);
   /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
   const hasActive = activities.some((a) => !a.archived);
+  // What is paused today (TR-167). With everything paused there is no free day to speak of: the card takes its place.
+  const paused = useMemo(() => pausesByTime(activities, today).now, [activities, today]);
+  const running = activities.filter((a) => !a.archived && inWindow(a, today));
+  const allPaused = running.length > 0 && running.every((a) => isPaused(a, today));
+  const pausedCard = paused.length > 0 && <PausedCard groups={paused} active={activities.filter((a) => !a.archived).length} all={allPaused} />;
   const upcoming = useMemo(
     () =>
       activities
@@ -156,6 +163,8 @@ export default function TodayScreen() {
                 )}
                 {toStart.map((entry) => <RoutineEntry key={entry.routine.id} entry={entry} />)}
               </>
+            ) : allPaused ? (
+              pausedCard
             ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
                 <Eyebrow>{t('today.freeDay')}</Eyebrow>
@@ -197,6 +206,7 @@ export default function TodayScreen() {
                 </Pressable>
               </View>
             )}
+            {!allPaused && pausedCard}
             <View style={{ marginTop: space[8] }}>
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
             {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
@@ -214,6 +224,36 @@ export default function TodayScreen() {
       />
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/**
+ * What is paused today and until when, each pause with "Resume" (TR-167): under the list, or in place of the free day
+ * when nothing is left to do because everything is paused.
+ */
+function PausedCard({ groups, active, all }: { groups: PauseGroup[]; active: number; all: boolean }) {
+  const th = useTheme();
+  const resume = (g: PauseGroup) => {
+    appStore.resumeActivities(g.activities.map((a) => a.id));
+    showToast(t('pauses.resumed'));
+  };
+  return (
+    <Card style={{ marginTop: space[8] }}>
+      <Eyebrow>{t('pauses.now')}</Eyebrow>
+      {all && <Text style={[styles.freeTitle, { color: th.text }]}>{t('pauses.allPaused')}</Text>}
+      {groups.map((g) => {
+        const names = pauseNames(g.activities, active);
+        return (
+          <View key={`${g.pause.from}|${g.pause.to}`} style={styles.pausedRow}>
+            <Text style={[styles.pausedText, { color: th.muted }]}>
+              <Text style={{ color: th.text }}>{names}</Text>
+              {` · ${pauseUntil(g.pause)}`}
+            </Text>
+            <TextLink testID={`today-resume-${g.pause.from}`} label={t('pauses.resume')} accessibilityLabel={t('pauses.resumeLabel', { names })} color={th.accent} onPress={() => resume(g)} style={styles.pausedAction} />
+          </View>
+        );
+      })}
+    </Card>
   );
 }
 
@@ -564,6 +604,9 @@ const styles = StyleSheet.create({
   routine: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: TOUCH, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12, marginBottom: space[3] },
   routineName: { flex: 1, fontFamily: font.medium, fontSize: 13.5 },
   routineDetail: { fontFamily: font.family, fontSize: 11 },
+  pausedRow: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  pausedText: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
+  pausedAction: { minHeight: TOUCH, justifyContent: 'center' },
   upRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[4], borderBottomWidth: 1 },
   upName: { flex: 1, fontFamily: font.medium, fontSize: font.size.sm },
   upWhen: { fontFamily: font.family, fontSize: font.size.xs },

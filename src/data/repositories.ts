@@ -2,14 +2,15 @@
  * Repositories (TR-16): typed access to activities, logs, the days' mood and sleep (TR-95), routines (TR-94) and
  * settings. The engine reads logs through `LogLookup`; `loadLogLookup` builds one from a date range.
  */
-import type { Activity, DateKey, Log, LogLookup, LogState } from '../engine/types';
+import { tidyPauses } from '../engine/pauses';
+import type { Activity, DateKey, Log, LogLookup, LogState, Pause } from '../engine/types';
 import type { Routine } from '../routines/routineModel';
 import type { DailyNote, Mood } from '../wellness/dailyNotes';
 import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
   id: string; name: string; icon: string; color: string; record_type: Activity['record'];
-  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null;
+  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null; pauses: string | null;
   type: Activity['freq']['type']; n: number | null; days: string | null; times: number | null; anchor: 'calendar' | 'relative';
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
@@ -20,10 +21,18 @@ interface RoutineStepRow extends Row { routine_id: string; activity_id: string; 
 const ACTIVITY_SELECT = `SELECT a.*, s.type, s.n, s.days, s.times, s.anchor
   FROM activities a JOIN schedules s ON s.activity_id = a.id`;
 
+/** An activity's pauses as its row holds them (TR-167). Text that is no list of them is none. */
+function pausesOf(json: string | null): Pause[] {
+  if (!json) return [];
+  try { return tidyPauses(JSON.parse(json)); } catch { return []; }
+}
+
 function toActivity(r: ActivityRow, steps: StepRow[]): Activity {
+  const pauses = pausesOf(r.pauses);
   return {
     id: r.id, name: r.name, icon: r.icon, color: r.color, record: r.record_type,
     unit: r.unit, minimal: r.minimal, start: r.start, end: r.end, reminder: r.reminder, archived: !!r.archived, archivedOn: r.archived_on ?? null,
+    ...(pauses.length ? { pauses } : {}),
     freq: {
       type: r.type, n: r.n ?? undefined, times: r.times ?? undefined, anchor: r.anchor,
       days: r.days ? (JSON.parse(r.days) as number[]) : undefined,
@@ -51,12 +60,12 @@ export class ActivityRepository {
   async save(a: Activity): Promise<void> {
     const f = a.freq;
     await this.db.run(
-      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on, pauses)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET name=excluded.name, icon=excluded.icon, color=excluded.color, record_type=excluded.record_type,
          unit=excluded.unit, minimal=excluded.minimal, start=excluded.start, end=excluded.end, reminder=excluded.reminder, archived=excluded.archived,
-         archived_on=excluded.archived_on`,
-      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null],
+         archived_on=excluded.archived_on, pauses=excluded.pauses`,
+      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null, a.pauses?.length ? JSON.stringify(a.pauses) : null],
     );
     await this.db.run(
       `INSERT INTO schedules (activity_id, type, n, days, times, anchor) VALUES (?,?,?,?,?,?)

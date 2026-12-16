@@ -3169,8 +3169,8 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
     expect(headerOf('Walk')?.onLongPress).toBeTypeOf('function');
   });
   for (const lang of LANGS) {
-    it(`offers Edit, Archive and View stats under the activity's name (${lang})`, () => {
-      expect(render(menuOf('walk'), 'ios', lang).text).toBe({ en: 'Walk Edit Archive View stats', es: 'Walk Editar Archivar Ver estadísticas' }[lang]);
+    it(`offers Edit, Pause, Archive and View stats under the activity's name (${lang})`, () => {
+      expect(render(menuOf('walk'), 'ios', lang).text).toBe({ en: 'Walk Edit Pause Archive View stats', es: 'Walk Editar Pausar Archivar Ver estadísticas' }[lang]);
     });
   }
   it('closes, then opens the editor', () => {
@@ -3206,10 +3206,10 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       // Walk was done on 13 of the 26 days due before today.
       expect(headerOf('Walk')?.label).toBe(`Walk, ${freqLabel({ type: 'daily' }, lang)}, 50%`);
     });
-    it(`gives a screen reader Archive and View stats on the header (${lang})`, () => {
+    it(`gives a screen reader Pause, Archive and View stats on the header (${lang})`, () => {
       render(Month, 'ios', lang);
-      const [archive, stats] = { en: ['Archive', 'View stats'], es: ['Archivar', 'Ver estadísticas'] }[lang];
-      expect(headerOf('Walk')?.actions).toEqual([{ name: 'archive', label: archive }, { name: 'stats', label: stats }]);
+      const [pause, archive, stats] = { en: ['Pause', 'Archive', 'View stats'], es: ['Pausar', 'Archivar', 'Ver estadísticas'] }[lang];
+      expect(headerOf('Walk')?.actions).toEqual([{ name: 'pause', label: pause }, { name: 'archive', label: archive }, { name: 'stats', label: stats }]);
       accessibilityAction(headerOf('Read')?.label ?? '', 'stats');
       expect(route.navigated).toEqual([toStats('read')]);
       accessibilityAction(headerOf('Walk')?.label ?? '', 'archive');
@@ -3217,6 +3217,108 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       expect(isArchived('read')).toBe(false);
     });
   }
+});
+
+describe('Pauses (TR-167)', () => {
+  // Days with nothing to do, to be reminded of or to count: their screen, Today's card, Month's days and its row menu.
+  let Pauses: ComponentType;
+  beforeAll(async () => {
+    Pauses = (await import('../../app/pauses')).default;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    for (const [id, name] of [['walk', 'Walk'], ['read', 'Read']] as const) appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' } });
+  });
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const pausesOf = (id: string) => appStore.getState().activities.find((a) => a.id === id)?.pauses ?? [];
+  /** The chips chosen on the screen as it was drawn. */
+  const chosen = (html: string) => [...html.matchAll(/<button aria-label="([^"]+)"[^>]*aria-selected="true"|<button role="button" aria-selected="true" aria-label="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`opens from Settings and offers every activity for a week, from today (${os})`, () => {
+      render(Settings, os, 'en');
+      press('Pauses');
+      expect(route.navigated).toEqual(['/pauses']);
+      const { text, html } = render(Pauses, os, 'en');
+      expect(text).toContain('Paused days are not due, send no reminder and do not count, for or against you.');
+      expect(text).toContain('Paused now Aug 27 to Sep 2');
+      expect(chosen(html)).toEqual(['All', 'Walk', 'Read', '1 week']);
+      pressId('pause-create');
+      expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-27', to: '2026-09-02' }], [{ from: '2026-08-27', to: '2026-09-02' }]]);
+      expect(currentToast()).toBe('Pause saved');
+    });
+  }
+  it('lists the ones on now, to come and over, the past ones asking before they are taken away', () => {
+    appStore.pauseActivities(['walk'], { from: '2026-08-25', to: null });
+    appStore.pauseActivities(['walk', 'read'], { from: '2026-08-10', to: '2026-08-12' });
+    appStore.pauseActivities(['read'], { from: '2026-09-10', to: '2026-09-10' });
+    const { text } = render(Pauses, 'ios', 'es');
+    expect(text).toContain('EN PAUSA Walk desde el 25 ago Reanudar PRÓXIMAS Read el 10 sep Quitar');
+    expect(text).toContain('ANTERIORES Todas del 10 ago al 12 ago Quitar');
+    pressId('pause-remove-2026-08-10');
+    expect(alerts[0]).toMatchObject({ title: '¿Quitar esta pausa?', body: 'Sus días vuelven a tocar, también los que ya pasaron.' });
+    expect(pausesOf('read')).toHaveLength(2); // nothing yet
+    tapAlert('Quitar');
+    expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-25', to: null }], [{ from: '2026-09-10', to: '2026-09-10' }]]);
+    render(Pauses, 'ios', 'es');
+    pressId('pause-remove-2026-09-10'); // to come: nothing of it has happened
+    pressId('pause-resume-2026-08-25');
+    expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-25', to: '2026-08-26' }], []]);
+  });
+  it('says what is paused on Today, with a way to resume, and speaks of no free day when everything is', () => {
+    appStore.pauseActivities(['walk'], { from: '2026-08-26', to: '2026-08-30' });
+    const some = render(Today, 'android', 'en').text;
+    expect(some).toContain('0 of 1 done');
+    expect(some).toContain('PAUSED NOW Walk · until Aug 30 Resume');
+    expect(some).not.toContain('Everything is paused');
+    appStore.pauseActivities(['read'], { from: '2026-08-27', to: null });
+    const all = render(Today, 'android', 'en').text;
+    expect(all).toContain('PAUSED NOW Everything is paused. Nothing to do until you are back. Read · until you resume Resume Walk · until Aug 30 Resume');
+    expect(all).not.toContain(t('today.freeDay', undefined, 'en').toUpperCase());
+    press('Resume Walk');
+    expect(pausesOf('walk')).toEqual([{ from: '2026-08-26', to: '2026-08-26' }]);
+    expect(currentToast()).toBe('Resumed');
+    expect(render(Today, 'android', 'en').text).toContain('0 of 1 done');
+  });
+  it('names a paused day in Month, on its cell, in the legend and to a tap, and changes nothing', () => {
+    expect(render(Month, 'ios', 'es').text).not.toContain('en pausa'); // the legend names it only in a month that has one
+    appStore.pauseActivities(['walk'], { from: '2026-08-10', to: '2026-08-12' });
+    const { text, html } = render(Month, 'ios', 'es');
+    expect(text).toContain('no toca en pausa');
+    expect(html).toContain('Walk, 11 ago: en pausa');
+    press('Walk, 11 ago: en pausa');
+    expect(currentToast()).toBe('En pausa el martes 11');
+    expect(appStore.getState().logs['walk|2026-08-11']).toBeUndefined();
+  });
+  it("pauses from a Month row's menu, with that activity chosen, and resumes it at once", () => {
+    const menu = () => createElement(MonthRowMenu, { activity: appStore.getState().activities.find((a) => a.id === 'walk')!, y: 2026, m: 8, onClose: () => {} });
+    render(menu, 'ios', 'en');
+    press('Pause');
+    expect(route.navigated).toEqual([{ pathname: '/pauses', params: { activity: 'walk' } }]);
+    route.params = { activity: 'walk' };
+    expect(chosen(render(Pauses, 'ios', 'en').html)).toEqual(['Walk', '1 week']);
+    pressId('pause-create');
+    expect([pausesOf('walk').length, pausesOf('read').length]).toEqual([1, 0]);
+    route.params = {};
+    expect(render(menu, 'ios', 'en').text).toBe('Walk Edit Resume Archive View stats');
+    press('Resume');
+    expect(pausesOf('walk')).toEqual([]); // it began today
+  });
+  it('has nothing to offer before there is an activity', () => {
+    for (const id of ['walk', 'read']) appStore.setArchived(id, true);
+    const { text } = render(Pauses, 'ios', 'en');
+    expect(text).toContain('Create an activity to be able to pause it.');
+    expect(pressables.some((p) => p.testID === 'pause-create')).toBe(false);
+  });
 });
 
 describe('Month with no activity (TR-73)', () => {

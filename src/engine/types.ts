@@ -66,6 +66,15 @@ export interface FrequencyRule {
 }
 
 /**
+ * Dates an activity is frozen over (TR-167), both included; `to` null is "until I resume". A paused day is never due and
+ * counts neither for nor against (src/engine/pauses.ts).
+ */
+export interface Pause {
+  from: DateKey;
+  to: DateKey | null;
+}
+
+/**
  * Something the user keeps up, with its own frequency. It can only be due inside its window, from `start` to
  * `end`, both included (no `end`: open-ended). An archived activity keeps its logs, and `dueToday` leaves it out.
  * Never changed in place: an edit makes a new object (see `LogLookup`).
@@ -90,6 +99,8 @@ export interface Activity {
    * history at its last log.
    */
   archivedOn?: DateKey | null;
+  /** The dates it is paused over, the earliest first, none overlapping (`tidyPauses`). None for most. */
+  pauses?: readonly Pause[];
   freq: FrequencyRule;
 }
 
@@ -130,6 +141,7 @@ export type CellState =
   | 'future' // due on a future day
   | 'flex' // flexible (perWeek), available in the past/today
   | 'flex-future' // flexible, available in the future
+  | 'paused' // inside a pause, with no log (TR-167)
   | 'none'; // not due
 
 export interface Consistency {

@@ -103,6 +103,12 @@ const migrations: Migration[] = [
       )`,
     ],
   },
+  {
+    // Pauses (TR-167): the dates an activity is frozen over, as JSON with the activity they belong to, like a rule's
+    // weekdays. NULL for one with none.
+    version: 5,
+    statements: ['ALTER TABLE activities ADD COLUMN pauses TEXT'],
+  },
 ];
 
 /** Every migration, in the order they run: by version, whatever order they are written in above. */

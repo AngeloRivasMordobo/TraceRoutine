@@ -21,7 +21,8 @@
     "future": "toca",
     "flex": "disponible",
     "flex-future": "disponible",
-    "none": "no toca"
+    "none": "no toca",
+    "paused": "en pausa"
   },
   "today": {
     "kicker": "Hoy",
@@ -214,7 +215,8 @@
     "tipDueStep": "Toca el {date} · {step}",
     "tipAvailable": "Disponible el {date}",
     "tipOff": "El {date} no toca",
-    "kicker": "Cuadrícula"
+    "kicker": "Cuadrícula",
+    "tipPaused": "En pausa el {date}"
   },
   "share": {
     "title": "Compartir mes",
@@ -674,5 +676,42 @@
     "pendingStays": "Lo pendiente sigue en Hoy.",
     "nothingDue": "Hoy no toca nada de esta rutina.",
     "backToToday": "Volver a Hoy"
+  },
+  "pauses": {
+    "title": "Pausas",
+    "back": "Volver",
+    "intro": "Para un viaje, una enfermedad o un descanso. Los días en pausa no tocan, no avisan y no cuentan: ni a favor ni en contra.",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "newTitle": "Nueva pausa",
+    "what": "Qué pausas",
+    "all": "Todas",
+    "from": "Desde",
+    "until": "Hasta",
+    "open": "Que la reanude",
+    "week": "1 semana",
+    "twoWeeks": "2 semanas",
+    "pick": "Elegir día",
+    "lastDay": "Último día en pausa",
+    "now": "En pausa",
+    "next": "Próximas",
+    "past": "Anteriores",
+    "rangeOpen": "desde el {from}",
+    "range": "del {from} al {to}",
+    "oneDay": "el {from}",
+    "untilResume": "hasta que reanudes",
+    "more": "{names} y {n} más",
+    "remove": "Quitar",
+    "removeConfirm": "¿Quitar esta pausa?",
+    "removeBody": "Sus días vuelven a tocar, también los que ya pasaron.",
+    "created": "Pausa guardada",
+    "resumed": "Reanudada",
+    "removed": "Pausa quitada",
+    "errWhat": "Elige al menos una actividad.",
+    "needActivity": "Crea una actividad para poder pausarla.",
+    "allPaused": "Todo en pausa. Nada que hacer hasta que vuelvas.",
+    "resumeLabel": "Reanudar {names}",
+    "removeLabel": "Quitar la pausa de {names}",
+    "untilDate": "hasta el {to}"
   }
 }

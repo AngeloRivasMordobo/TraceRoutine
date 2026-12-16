@@ -264,8 +264,8 @@ describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () =>
    * available days where the others show days due, today's pending one and missed ones.
    */
   const ROWS: Record<'due' | 'flexible', CellState[]> = {
-    due: ['done', 'min', 'skip', 'pending', 'future', 'missed', 'none'],
-    flexible: ['done', 'min', 'skip', 'flex', 'flex-future', 'none'],
+    due: ['done', 'min', 'skip', 'pending', 'future', 'missed', 'paused', 'none'],
+    flexible: ['done', 'min', 'skip', 'flex', 'flex-future', 'paused', 'none'],
   };
   /** A colour as it shows on `ground`: an rgba() tint settles on it, as mix() settles one. */
   const settled = (colour: string, ground: string) => {
@@ -277,7 +277,7 @@ describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () =>
    * today's ring, which a pending day always carries, being today's.
    */
   const shape = (state: CellState, look: CellLook) =>
-    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', half: look.half, dash: !!look.dash, ring: state === 'pending' });
+    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', half: look.half, dash: !!look.dash, bars: !!look.bars, ring: state === 'pending' });
 
   it('covers every state of the grid between the two kinds of row', () => {
     expect([...new Set([...ROWS.due, ...ROWS.flexible])].sort()).toEqual(Object.keys(en.states).sort());
@@ -318,6 +318,13 @@ describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () =>
       expect(contrast(dash ?? fill, fill), th.name).toBeGreaterThanOrEqual(3);
     }
   });
+  it("marks a paused day with two bars at 3:1 or more on the ground, on an off day's hairline, in every style (TR-167)", () => {
+    for (const th of [dark, light]) for (const style of ['filled', 'outlined', 'dots'] as const) {
+      const { fill, line, bars } = cellLook('paused', th.hues.sky, th, style);
+      expect({ fill, line, bars }, `${th.name} ${style}`).toEqual({ fill: 'transparent', line: cellLook('none', th.hues.sky, th, style).line, bars: th.faint });
+      expect(contrast(bars ?? th.bg, th.bg), `${th.name} ${style}`).toBeGreaterThanOrEqual(3);
+    }
+  });
   it('outlines a missed day at 3:1 or more on the ground, and an off day with a hairline well under it, in both themes', () => {
     for (const th of [dark, light]) {
       const [missed, off] = (['missed', 'none'] as const).map((s) => contrast(settled(cellLook(s, th.hues.sky, th).line, th.bg), th.bg));
@@ -330,7 +337,7 @@ describe("Month's days, told apart without colour (TR-123, TR-49, TR-75)", () =>
     expect(cellLook('skip', activityColors.sky, dark).fill).toBe(neutral[900]);
     for (const th of [dark, light]) {
       const hue = th.hues.teal;
-      expect(cellLook('done', hue, th)).toEqual({ fill: hue, line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, ink: th.onAccent, round: false });
+      expect(cellLook('done', hue, th)).toEqual({ fill: hue, line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, bars: null, ink: th.onAccent, round: false });
       expect(cellLook('min', hue, th)).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: true, dash: null });
       for (const s of ['pending', 'future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.14), line: 'transparent', half: false, dash: null });
       for (const s of ['flex', 'flex-future'] as const) expect(cellLook(s, hue, th), s).toMatchObject({ fill: rgba(hue, 0.08), line: 'transparent', half: false, dash: null });
@@ -382,7 +389,8 @@ describe("the three cell styles of Settings → Appearance (TR-98)", () => {
   it('draws the filled style, which nobody has to choose, exactly as before the styles: every state, hue and theme', () => {
     for (const [th, name, hue] of GROUNDS) {
       for (const state of STATES) {
-        const was = { ...before(state, hue, th), lineWidth: 1, dashed: false, round: false };
+        if (state === 'paused') continue; // a state no build had (TR-167)
+        const was = { ...before(state, hue, th), bars: null, lineWidth: 1, dashed: false, round: false };
         expect(cellLook(state, hue, th), `${th.name} ${name} ${state}`).toEqual(was);
         expect(cellLook(state, hue, th, 'filled'), `${th.name} ${name} ${state}`).toEqual(was);
       }
@@ -422,12 +430,12 @@ describe("the three cell styles of Settings → Appearance (TR-98)", () => {
    * available days where the others show days due, today's pending one and missed ones.
    */
   const ROWS: CellState[][] = [
-    ['done', 'min', 'skip', 'pending', 'future', 'missed', 'none'],
-    ['done', 'min', 'skip', 'flex', 'flex-future', 'none'],
+    ['done', 'min', 'skip', 'pending', 'future', 'missed', 'paused', 'none'],
+    ['done', 'min', 'skip', 'flex', 'flex-future', 'paused', 'none'],
   ];
   /** What a day shows without any colour: a fill or none, a line or none and whether it is dashed, the half, the dash, today's ring. */
   const shape = (state: CellState, look: CellLook) =>
-    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', dashed: look.dashed, half: look.half, dash: !!look.dash, ring: state === 'pending' });
+    JSON.stringify({ fill: look.fill !== 'transparent', line: look.line !== 'transparent', dashed: look.dashed, half: look.half, dash: !!look.dash, bars: !!look.bars, ring: state === 'pending' });
   /** How strongly a line reads on the ground. */
   const onGround = (line: string, th: Theme) => contrast(settled(line, th), th.bg);
   /**

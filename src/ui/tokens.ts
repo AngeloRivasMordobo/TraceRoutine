@@ -360,7 +360,7 @@ const OUTLINED_WEIGHT = 1.5;
 
 /**
  * What a day draws: its fill and its line ('transparent' for none), the line's width and whether it is dashed, the
- * minimum's half, the skipped day's dash, a letter's ink, and whether it is a circle.
+ * minimum's half, the skipped day's dash, the paused day's bars, a letter's ink, and whether it is a circle.
  */
 export interface CellLook {
   fill: string;
@@ -372,6 +372,8 @@ export interface CellLook {
   half: boolean;
   /** The colour of the dash across a skipped day, or null. */
   dash: string | null;
+  /** The colour of a paused day's two upright bars, or null (TR-167). */
+  bars: string | null;
   ink: string;
   /** A circle rather than a rounded square: the dots style. */
   round: boolean;
@@ -384,7 +386,7 @@ export function cellLook(state: CellState, hue: string, th: Theme, style: CellSt
 }
 
 /** A day with nothing drawn yet, in the shape every style starts from. */
-const blank = (th: Theme): CellLook => ({ fill: 'transparent', line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, ink: th.muted, round: false });
+const blank = (th: Theme): CellLook => ({ fill: 'transparent', line: 'transparent', lineWidth: 1, dashed: false, half: false, dash: null, bars: null, ink: th.muted, round: false });
 
 /** Style A, filled, which style C draws in circles. */
 function filledLook(state: CellState, hue: string, th: Theme): CellLook {
@@ -406,6 +408,9 @@ function filledLook(state: CellState, hue: string, th: Theme): CellLook {
     case 'flex':
     case 'flex-future':
       return { ...look, fill: rgba(hue, CELL_TINT.flex), ink: hue };
+    // A pause (TR-167): the two bars of a pause on an off day's hairline, in the faint grey of a skipped day's dash.
+    case 'paused':
+      return { ...look, line: rgba(th.line, CELL_TINT.off), bars: th.faint };
     default: // 'none': a day this activity is not scheduled on
       return { ...look, line: rgba(th.line, CELL_TINT.off) };
   }
@@ -430,6 +435,8 @@ function outlinedLook(state: CellState, hue: string, th: Theme): CellLook {
       return { ...look, line: rgba(hue, OUTLINED_DUE[th.name]), ink: hue };
     case 'missed':
       return { ...look, line: th.missedLine };
+    case 'paused':
+      return { ...look, line: rgba(th.line, CELL_TINT.off), bars: th.faint };
     default:
       return { ...look, line: rgba(th.line, CELL_TINT.off) };
   }

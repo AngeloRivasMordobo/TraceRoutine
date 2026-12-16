@@ -106,14 +106,29 @@ function dueThrough(a: Activity, last: DateKey, period: number): number {
 }
 
 /**
+ * `dueThrough` with the activity's pauses taken out (TR-167). The rule is counted as if it had none, since a pause in
+ * its first stretch would repeat in every one, and then the due days under each pause up to `last` are taken off.
+ */
+function duePausedOut(a: Activity, last: DateKey, period: number): number {
+  const whole: Activity = a.pauses?.length ? { ...a, pauses: undefined } : a;
+  let due = dueThrough(whole, last, period);
+  for (const p of a.pauses ?? []) {
+    const to = p.to === null || daysBetween(last, p.to) > 0 ? last : p.to;
+    if (daysBetween(p.from, to) >= 0) due -= dueThrough(whole, to, period) - dueThrough(whole, addDays(p.from, -1), period);
+  }
+  return due;
+}
+
+/**
  * Which of its due days `date` is, for an activity with an end whose rule follows the calendar (a treatment): n counts
  * its due days from its start through `date`, total those from its start to its end, by the rule alone (TR-59). Null
- * for any other activity, whose days depend on what was logged or have no end, and for a day it is not due.
+ * for any other activity, whose days depend on what was logged or have no end, and for a day it is not due. The days
+ * of a pause are not counted, nor in the total (TR-167).
  */
 export function courseDay(a: Activity, date: DateKey): CourseDay | null {
   const period = a.end ? repeatsEvery(a) : null;
   if (!a.end || !period || !isDue(a, date, NO_LOGS)) return null;
-  return { n: dueThrough(a, date, period), total: dueThrough(a, a.end, period) };
+  return { n: duePausedOut(a, date, period), total: duePausedOut(a, a.end, period) };
 }
 
 export function planReminders(activities: Activity[], today: DateKey, L: LogLookup, opts: PlanOptions): PlannedNotification[] {

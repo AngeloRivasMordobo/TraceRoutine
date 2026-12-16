@@ -80,6 +80,10 @@ export function dateToTime(d: Date): string {
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
+/** A day as a picker given timeZoneName "UTC" opens on it, and the day it gives back (TR-167). */
+export const keyToDate = (key: DateKey): Date => new Date(`${key}T00:00:00Z`);
+export const dateToKey = (d: Date): DateKey => d.toISOString().slice(0, 10);
+
 export function validateDraft(a: Activity): DraftError[] {
   const errors: DraftError[] = [];
   if (!a.name.trim()) errors.push('name');
