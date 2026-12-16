@@ -268,6 +268,17 @@ Qué trae la rama, visto desde iOS:
 
 Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsageDescriptions` (Fotos), `ageRatingAnswers` y `ageRating` (si la respuesta de salud cambia), `screenshotsPerLocale` (si cambia el número de capturas) y las que pidan las líneas nuevas de la ficha. No se toca ninguna hasta ese PR: un cambio en el JSON es un cambio que Angelo hace en App Store Connect.
 
+### 8.5 Versión 1.2 (en desarrollo en `feat/v1.2`, sin fecha)
+
+**No hay nada introducido.** Es una rama local hecha sobre la de la 1.1 (16 de diciembre de 2026). Como el §8.4, apunta lo que habrá que tocar el día que salga.
+
+| Qué trae | Qué cambia en App Store Connect |
+|---|---|
+| Pausas, áreas y un recordatorio por rutina (TR-167, TR-169, TR-170) | Ninguna declaración. Se pueden contar en Novedades y en la Descripción; son gratis. Las áreas salen en Hoy, Mes y Estadísticas solo con dos en uso, así que las capturas no cambian con los datos de ejemplo |
+| Temporizador (TR-168) | Ninguna declaración: usa las notificaciones locales que la app ya pide |
+| Recordatorio que aprende la hora (TR-171) | Ninguna declaración: las horas no salen del teléfono. App Privacy sigue en "Data Not Collected" |
+| "Pausas" en Ajustes | La captura 08 (Ajustes) cambia con la fila nueva |
+
 ## 9. Información para la revisión (App Review Information)
 
 | Campo | Valor | Origen | Estado |

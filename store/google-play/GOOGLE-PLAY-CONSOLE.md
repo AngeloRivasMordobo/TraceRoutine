@@ -140,6 +140,15 @@ Qué trae la rama, visto desde Android (`showsPro('android')` es `true`, y nadie
 
 La política de privacidad y la página de soporte son las mismas para las dos tiendas: sus líneas están en el §8.4 del registro de iOS.
 
+## 6. Versión 1.2 (en desarrollo en `feat/v1.2`, sin fecha)
+
+**No hay nada introducido.** Es una rama local hecha sobre la de la 1.1 (16 de diciembre de 2026).
+
+| Qué trae | Qué cambia en Play Console |
+|---|---|
+| Pausas, áreas, un recordatorio por rutina y el recordatorio que aprende la hora (TR-167, TR-169, TR-170, TR-171) | Ninguna declaración: todo queda en el teléfono. Se pueden contar en las notas de la versión y en la descripción |
+| Temporizador (TR-168) | Ninguna declaración, y ningún permiso nuevo: no se pide el de alarmas exactas, que Play exige justificar, así que el aviso del final puede llegar tarde con el teléfono inactivo |
+
 ## Conflictos con iOS
 
 Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`APP-STORE-CONNECT.md`](../app-store/APP-STORE-CONNECT.md), 21 de octubre de 2026). Cada uno es una decisión del dueño, o un aviso que hay que tener presente antes de un build de Android.

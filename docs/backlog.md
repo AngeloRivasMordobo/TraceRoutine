@@ -317,6 +317,27 @@ Recorded on 2026-12-02, as v1.1 was built in five packages and merged into `feat
 - **The sentence beside the templates** (TR-98, TR-93; integration): the "New" and "Templates" tabs are drawn over the sentence editor too, and one of a template's activities always opens in the form, with no switch to the sentence.
 - **A template's `create_activity`** (TR-98, TR-93; integration): it carries `template` and no `editor_variant`, since those activities are created from the review, in neither editor.
 
+### Version 1.2 (on `feat/v1.2`)
+
+Recorded on 2026-12-16, from the owner's survey of features for the Trace apps of that day. The canvas draws none of it: every screen is built from the app's own parts and tokens. Everything here is free except the comparison of areas, which sits in the advanced stats.
+
+- **A pause, not a vacation mode** (TR-167): dates on an activity, for one, several or all of them, with an end or "until I resume". A paused day is not due, so nothing that reads the engine needed a rule of its own.
+- **A pause and the limit** (TR-167): a paused activity still counts toward the 5 active ones. Otherwise pausing would be a way around the limit.
+- **A pause in the past** (TR-167) is allowed: an illness is noted once it is over. It changes past numbers, as editing a past day does.
+- **Where a pause is made** (TR-167): Settings' "Pauses" and the menu of a Month row. The editor has no field for it: its form is about the activity, not about this week.
+- **The timer, one at a time** (TR-168): starting another logs the minutes of the first and takes its place, once the app has asked. It is worked out from the clock and not counted, so it is right after the phone sleeps.
+- **A timer's end** (TR-168) logs the day done with its minutes added to the ones it had. With the app closed the notification says it ended and the day is logged when the app is next opened.
+- **No exact alarm on Android** (TR-168): the end notification may come late with the phone idle. The exact-alarm permission has to be justified to Google Play, and a late notice loses no minute.
+- **The areas are a fixed list** (TR-169): Health, Mind, Home, Work, People, Fun. A list the user writes needs a screen to manage it, and its words could not be sent nor translated.
+- **The area filter** (TR-169) appears once two areas are in use, is shared by Today, Month and Stats so their numbers match, and lasts while the app is open: a filter left on would hide what is due the next morning. Routines, pauses, the timer and reminders ignore it.
+- **The shared image ignores the filter** (TR-169, TR-92): it draws every activity, as before.
+- **One reminder for a routine** (TR-170): it replaces its steps' own on the days it comes, and their place in the morning summary. Both at once would be the noise the ticket set out to remove.
+- **A routine's reminder has no buttons** (TR-170): Done would have to log several activities at once. A tap opens the run.
+- **The learned hour asks** (TR-171): a reminder never moves on its own. It takes seven of the last ten days, 70 % of them within 45 minutes of the middle one, and a reminder 45 minutes or more away.
+- **The learned hour stays on the phone** (TR-171): the hours are a setting, in no backup and no event. The ticket asked for them in the backup; they say when someone is at home or awake, and a new phone learns them again in a week.
+- **What the hour measures** (TR-171): when a day is marked, not when the activity is done. Someone who marks everything at night is offered the night, and the card says "you usually log".
+- **Not built: triggers by place or NFC** (the survey marks them low priority and niche). Place asks for the location permission all the time, which both stores review by hand and which breaks "your data stays on your phone" in people's eyes; NFC needs tags bought and stuck. iOS's Shortcuts app already offers both as automations over TR-172's actions, with no permission in the app.
+
 ## Progress
 
 - Wave 1: E1 and E2 delivered in code (TR-14 … TR-30), pending device review; TR-83 documented in `docs/how-we-work.md` (roles, a Kanban board without sprints, sizes S/M/L and how tickets move, 2026-11-27); TR-84 is the product page `docs/index.html` (no waitlist, domain or analytics: owner decision, 2026-11-27); TR-86 is a human task. TR-90's decisions are recorded as built and TR-85 is closed as superseded (2026-11-27, [above](#the-design-decisions-of-tr-90-closed-2026-11-27)).

@@ -93,6 +93,19 @@ Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama loca
 | **Ambas plataformas** (TR-94): rutinas, sin Pro y sin tope: Ajustes → "Rutinas" abre la lista. Una rutina es un nombre y actividades en orden, cada una con un temporizador opcional de 1 a 180 minutos. Hoy muestra "Empezar Mañana · 3 pasos · 25 min" sobre la lista (en bloques, bajo el anillo) solo mientras a la rutina le queda un paso que toca hoy sin registrar. La rutina va paso a paso: "Hecha" registra esa actividad para hoy como el círculo de Hoy, y una en minutos toma los del temporizador si corrió; "Saltar este paso" no registra nada. Una rutina nunca cambia lo que toca. Borrar una actividad la quita de sus rutinas, y una rutina sin pasos se borra; una archivada se queda y se pasa por alto. Un doble toque no registra dos pasos ni abre dos pantallas. **Falta por construir**: la pantalla no se mantiene encendida durante un temporizador, y nada suena ni avisa si termina con la app en segundo plano | `src/routines/`, `src/ui/routines/`, `src/ui/ReorderRows.tsx`, `app/routines.tsx`, `app/routine.tsx`, `app/run.tsx`, `src/data/schema.ts` | `src/routines/routineModel.test.ts`, `src/routines/routes.test.ts` (sobre el router de expo-router), `src/data/routines.test.ts`, `src/store/routines.test.ts`, `iosScreens.test.ts` ("Routines (TR-94)", "A routine beside the rest of 1.1"); el arrastre, el temporizador y su vibración, solo en dispositivo (§4 paso 27) |
 | **Ambas plataformas** (TR-12): dónde quedó cada cosa al juntar los cinco paquetes. Ajustes, entre las filas del resumen matinal y "Exportar CSV": "Rachas" y "Días de gracia" (solo con Pro), "Ánimo y sueño" y "Rutinas", en ese orden; "Apariencia" va al final. Estadísticas termina con la tendencia, la entrada a "Estadísticas avanzadas" y, la última, la tarjeta de ánimo y sueño. Ningún flujo de Maestro cubre la 1.1: los diez siguen igual, y el 10 baja hasta "Borrar todos los datos", que las filas nuevas pueden dejar fuera de la pantalla | `app/(tabs)/settings.tsx`, `app/(tabs)/stats.tsx`, `.maestro/10-delete-all.yaml` | `iosScreens.test.ts` ("A routine beside the rest of 1.1": el orden de las filas con Pro y sin él), `src/release/e2eFlows.test.ts` |
 
+### Versión 1.2 (en desarrollo en `feat/v1.2`)
+
+Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 28 a 32 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
+
+| Qué | Dónde | Lo protege |
+|---|---|---|
+| **Ambas plataformas** (TR-167): pausas. Una, varias o todas las actividades se congelan entre dos fechas o hasta que se reanuden, desde Ajustes → "Pausas" y desde el menú de una fila de Mes. Un día en pausa no toca, no avisa y no cuenta ni a favor ni en contra; Mes lo dibuja con su propia marca. Una actividad en pausa sigue contando para el límite de 5 | `src/engine/pauses.ts`, `app/pauses.tsx`, `src/ui/pauses/` | `src/engine/pauses.test.ts`, `src/ui/pauses/pauseModel.test.ts`, `src/reminders/planner.test.ts`, `iosScreens.test.ts` ("Pauses"); en dispositivo, §4 paso 28 |
+| **Ambas plataformas** (TR-168): temporizador para las actividades en minutos, desde el menú de su fila en Hoy y desde su hoja de valor. Al acabar registra el día con sus minutos, sumados a los que ya tenía. Mientras corre mantiene la pantalla encendida (`expo-keep-awake`), y también la rutina | `src/timer/`, `app/timer.tsx`, `src/ui/keepAwake.ts` | `src/timer/timer.test.ts`, `iosScreens.test.ts`, `src/reminders/service.test.ts`; en dispositivo, §4 paso 29 |
+| **Ambas plataformas** (TR-169): áreas de vida, una por actividad y opcional. Con dos en uso, Hoy, Mes y Estadísticas pueden mostrar una sola, la misma en las tres. La comparación por área está en Estadísticas avanzadas (Pro) | `src/areas/areas.ts`, `src/ui/AreaFilter.tsx` | `src/areas/areas.test.ts`, `iosScreens.test.ts` ("Areas of life"); en dispositivo, §4 paso 30 |
+| **Ambas plataformas** (TR-170): una rutina puede tener un solo recordatorio, que sustituye a los de sus pasos ese día y abre la rutina | `src/reminders/planner.ts`, `src/ui/routines/RoutineForm.tsx` | `src/reminders/planner.test.ts`, `src/reminders/responses.test.ts`, `src/data/routines.test.ts`; en dispositivo, §4 paso 31 |
+| **Ambas plataformas** (TR-171): Hoy propone mover un recordatorio que llega lejos de la hora a la que se suele marcar la actividad. Las horas se quedan en el teléfono, ni en el respaldo ni en un evento | `src/reminders/learnedHour.ts` | `src/reminders/learnedHour.test.ts`, `iosScreens.test.ts` ("A reminder that learns the hour"); en dispositivo, §4 paso 32 |
+| **Ambas plataformas**: la base de datos gana la columna `pauses` (versión 5), `area` (6) y `reminder` en las rutinas (7). Una base de una versión anterior sube de una vez y conserva todo | `src/data/schema.ts` | `src/data/repositories.test.ts`, `src/data/routines.test.ts` |
+
 ---
 
 ## 1. Configuración única (compartida con las demás apps de Mordobo)
@@ -372,6 +385,20 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - Una actividad en minutos con el temporizador corrido unos 2 minutos queda con 2 min en la hoja del día de Mes; sin temporizador, sin valor.
    - "Guardar respaldo (JSON)", "Borrar todos los datos" (las rutinas se van) e "Importar respaldo" (vuelven). "Reemplazar todo" con un respaldo sin rutinas quita las del teléfono; "Combinar" las deja. Borrar una actividad la quita de sus rutinas; archivarla hace que la rutina la pase por alto.
    - Con "Ánimo y sueño" encendido y una rutina con pasos pendientes: Hoy muestra la entrada arriba y "ÁNIMO Y SUEÑO" al final.
+
+> **Versión 1.2 (pasos 28 a 32)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
+
+28. **Pausas** (TR-167):
+   - Ajustes → "Pausas": pausar todas una semana desde hoy. Hoy dice que todo está en pausa y hasta cuándo, sin "Día libre"; Mes dibuja esos días con su marca y la leyenda la nombra; no llega ningún recordatorio.
+   - "Reanudar" en Hoy: lo que toca hoy vuelve, y los días ya pausados siguen en pausa.
+   - Pausar tres días pasados sin registrar de una sola actividad, desde el menú de su fila en Mes: su número sube, porque dejan de contar.
+29. **Temporizador** (TR-168), con una actividad en minutos:
+   - Tocar su fila en Hoy → "Temporizador". Empezar uno de 1 minuto con la pantalla a la vista: no se apaga, y al acabar vibra, sale el aviso y la fila queda hecha con 1 min.
+   - Otro de 1 minuto con el teléfono bloqueado: llega la notificación. En Android, con el teléfono quieto un buen rato, anotar cuánto se retrasa.
+   - Otro de 5 minutos, cerrar la app del todo y abrirla después: el día está registrado con 5 min más.
+30. **Áreas** (TR-169): poner "Salud" a una actividad y "Trabajo" a otra. Hoy, Mes y Estadísticas muestran "Todas · Salud · Trabajo"; elegir una en Hoy la deja elegida en las otras dos, y los números coinciden. Cerrar y abrir la app: vuelven a salir todas.
+31. **Recordatorio de una rutina** (TR-170): en una rutina, encender "Recordatorio" dos minutos más tarde y guardar. Llega una sola notificación con sus pasos pendientes, y tocarla abre la rutina. Con la app cerrada, igual. Sus pasos no avisan por su cuenta ese día.
+32. **Recordatorio que aprende tu hora** (TR-171): necesita siete días marcando una actividad lejos de la hora de su recordatorio. Hoy ofrece moverlo; "Ahora no" lo quita, y "Moverlo a las…" cambia la hora en el editor.
 
 ---
 
