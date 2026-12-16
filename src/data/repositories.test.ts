@@ -39,12 +39,13 @@ async function databaseOf100(): Promise<SqlDriver> {
 const run: Activity = { id: 'run', name: 'Run', icon: 'run', color: 'sky', record: 'check', unit: null, minimal: null, start: '2026-10-01', end: null, reminder: null, archived: false, archivedOn: null, freq: { type: 'daily' } };
 
 describe.skipIf(!sqlite)('SQLite schema and activities', () => {
-  it('creates a new database at the current version, with the archive day (TR-115)', async () => {
+  it('creates a new database at the current version, with the archive day (TR-115) and the family links', async () => {
     const db = open();
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(2);
-    expect(await version(db)).toBe(2);
+    expect(SCHEMA_VERSION).toBe(3);
+    expect(await version(db)).toBe(3);
     expect(await columns(db, 'activities')).toContain('archived_on');
+    expect(await columns(db, 'family_links')).toEqual(['activity_id', 'app', 'ref', 'scheme']);
   });
   it("brings build 1.0.0's database to the current version, keeping what it had, and does it once", async () => {
     const db = await databaseOf100();
@@ -124,5 +125,80 @@ describe.skipIf(!sqlite)('a backup written into SQLite (TR-66)', () => {
     expect(await contents(db)).toEqual(before);
     await writeImport(db, { wipe: false, settings: {}, activities: [walk], logs: [] }); // no transaction was left open
     expect((await contents(db)).activities).toEqual(['run', 'walk']);
+  });
+});
+
+describe.skipIf(!sqlite)('the Trace app an activity was created for (docs/trace-family-v1.md §2)', () => {
+  const fromObjective = { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective-qa' };
+  /** A database as build 1.0.1 leaves it: schema version 2, with an activity archived on a day. */
+  async function databaseOf101(): Promise<SqlDriver> {
+    const db = open();
+    await migrate(db, MIGRATIONS.slice(0, 2));
+    await db.run(`INSERT INTO activities (id, name, icon, color, record_type, start, archived, archived_on) VALUES ('run', 'Run', 'run', 'sky', 'check', '2026-10-01', 1, '2026-11-02')`);
+    await db.run(`INSERT INTO schedules (activity_id, type) VALUES ('run', 'daily')`);
+    return db;
+  }
+
+  it("brings build 1.0.1's database to version 3, keeping its activities, with no origin on any, once", async () => {
+    const db = await databaseOf101();
+    expect(await version(db)).toBe(2);
+    expect(await migrate(db)).toBe(3);
+    const [kept] = await new ActivityRepository(db).list({ includeArchived: true });
+    expect(kept).toEqual({ ...run, archived: true, archivedOn: '2026-11-02', freq: { type: 'daily', n: undefined, times: undefined, anchor: 'calendar', days: undefined, steps: [] } });
+    expect(kept).not.toHaveProperty('family');
+    expect(await migrate(db)).toBe(3); // the next launch changes nothing
+  });
+  it('saves the origin with its activity and reads it back, by list and by id; an edit keeps it', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save({ ...run, family: fromObjective });
+    await activities.save({ ...run, id: 'walk', name: 'Walk' });
+    expect((await activities.get('run'))?.family).toEqual(fromObjective);
+    expect((await activities.list()).map((a) => a.family ?? null)).toEqual([fromObjective, null]);
+    await activities.save({ ...run, name: 'Run 5 km', family: fromObjective });
+    expect(await activities.get('run')).toMatchObject({ name: 'Run 5 km', family: fromObjective });
+    // TraceMastery's skill ref, from its production build.
+    await activities.save({ ...run, family: { app: 'mastery', ref: 'tm:sk_42', scheme: 'tracemastery' } });
+    expect((await activities.get('run'))?.family).toEqual({ app: 'mastery', ref: 'tm:sk_42', scheme: 'tracemastery' });
+  });
+  it('never writes an origin the catalogue does not hold, and a save without one leaves none', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    for (const bad of [
+      { app: 'objective', ref: 'to:g1:a1', scheme: 'evil' },
+      { app: 'objective', ref: 'to:g1:a1', scheme: 'tracemastery' }, // a scheme of another app
+      { app: 'routine', ref: 'x', scheme: 'traceroutine' }, // TraceRoutine itself
+      { app: 'objective', ref: 'to g1', scheme: 'traceobjective' },
+    ]) {
+      await activities.save({ ...run, family: bad });
+      expect(await db.all('SELECT * FROM family_links'), bad.scheme).toEqual([]);
+    }
+    await activities.save({ ...run, family: fromObjective });
+    await activities.save({ ...run, family: null });
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    expect(await activities.get('run')).not.toHaveProperty('family');
+  });
+  it('reads back no origin from a row the catalogue does not hold', async () => {
+    const db = open();
+    await migrate(db);
+    await new ActivityRepository(db).save(run);
+    await db.run("INSERT INTO family_links (activity_id, app, ref, scheme) VALUES ('run', 'objective', 'to:g1:a1', 'https')");
+    expect(await new ActivityRepository(db).get('run')).not.toHaveProperty('family');
+  });
+  it('goes with its activity: deleted with it, and wiped with everything by Delete all data and a Replace', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save({ ...run, family: fromObjective });
+    await activities.delete('run');
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    await activities.save({ ...run, family: fromObjective });
+    await new SettingsRepository(db).clearAll();
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    await activities.save({ ...run, family: fromObjective });
+    await writeImport(db, { wipe: true, settings: {}, activities: [{ ...run, id: 'walk', family: { app: 'mastery', ref: 'tm:s1', scheme: 'tracemastery-dev' } }], logs: [] });
+    expect(await db.all('SELECT activity_id, app, ref, scheme FROM family_links')).toEqual([{ activity_id: 'walk', app: 'mastery', ref: 'tm:s1', scheme: 'tracemastery-dev' }]);
   });
 });

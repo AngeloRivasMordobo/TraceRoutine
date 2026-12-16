@@ -157,6 +157,8 @@
     "archive": "Archivar",
     "delete": "Eliminar actividad",
     "deleteConfirm": "¿Eliminar «{name}» y su historial?",
+    "openIn": "Abrir en {app}",
+    "backTo": "Al crearla, vuelves a {app}.",
     "today": "Hoy",
     "dateHelp": "Formato AAAA‑MM‑DD",
     "duration21": "21 días",

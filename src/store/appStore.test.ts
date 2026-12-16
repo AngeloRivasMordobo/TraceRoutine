@@ -4,7 +4,8 @@ import { addDays, isDue, pendingSince, type Activity, type Log } from '../engine
 import type { Persister } from '../data/persistence';
 import { getLang } from '../i18n';
 import { newDraft } from '../ui/editor/editorModel';
-import { appStore, bootstrapStore, ensureStore, logLookup } from './appStore';
+import { ITEM_ID } from '../family/links';
+import { appStore, bootstrapStore, ensureStore, logLookup, newId } from './appStore';
 import { isActive } from './limits';
 
 // __DEV__ is a React Native global; tests run in node.
@@ -602,5 +603,11 @@ describe('the first load, shared (TR-151)', () => {
     expect(appStore.getState().ready).toBe(true);
     await ensureStore(false);
     expect(device.loads).toBe(2);
+  });
+});
+
+describe('activity ids (docs/trace-family-v1.md §2)', () => {
+  it('always travel in a family link: newId() matches the contract’s item id pattern, so the way back is never held', () => {
+    for (let i = 0; i < 200; i++) expect(newId()).toMatch(ITEM_ID);
   });
 });

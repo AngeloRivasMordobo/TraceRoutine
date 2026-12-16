@@ -59,6 +59,22 @@ export const MIGRATIONS: Migration[] = [
     version: 2,
     statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT'],
   },
+  {
+    // The Trace app an activity was created for (docs/trace-family-v1.md §2, TR-166): its catalogue key, its `ref` and the
+    // scheme of the build that asked. One row per activity made from a family link, none for the rest; it goes with
+    // its activity. A table of its own, so the migration adds no column a second run would fail on, and stands on its
+    // own: on a branch that numbers its migrations differently (feat/v1.1 holds 3 and 4 locally on 2026-12-16), the
+    // one merged second renumbers its own, and only before a build with it reaches a phone whose data is kept.
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS family_links (
+        activity_id TEXT PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        app TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        scheme TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

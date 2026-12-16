@@ -3,6 +3,7 @@
  */
 import { isValidKey } from '../engine/dates';
 import type { Activity, Log } from '../engine/types';
+import { readOrigin } from '../family/links';
 
 export const BACKUP_VERSION = 1;
 
@@ -62,6 +63,20 @@ function isActivity(v: unknown): v is Activity {
     && maybe(f.steps, (s) => Array.isArray(s) && s.every((step) => isObject(step) && isText(step.label) && maybe(step.rest, isFlag)));
 }
 
+/**
+ * The activity with its family origin checked (docs/trace-family-v1.md §2): kept when it is a catalogue one, dropped
+ * when it is not, and the activity taken either way. The origin is what lets the editor offer «Abrir en <app>», not
+ * part of the activity's history, so a file edited by hand loses only that. An activity with none is left as it is.
+ * A build from before the family links takes the field without reading it and keeps the activity without it.
+ */
+function withCheckedFamily(a: Activity): Activity {
+  if (a.family === undefined || a.family === null) return a;
+  const family = readOrigin(a.family);
+  if (family) return { ...a, family };
+  const { family: _dropped, ...rest } = a;
+  return rest;
+}
+
 /** A log the app can keep: of an activity in the same file, on a real day, with its value, note and reason of their types. */
 function isLog(v: unknown, ids: ReadonlySet<string>): v is Log {
   return isObject(v) && isText(v.activityId) && ids.has(v.activityId) && isDate(v.date) && STATES.includes(v.state)
@@ -79,7 +94,7 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   // history without a word, and a Replace deletes what is on the phone first (TR-66). A log that does not fit is
   // only left out, as before, since what it would show cannot be drawn anyway.
   if (!b.activities.every(isActivity)) return { ok: false, error: 'not_a_backup' };
-  const activities = b.activities;
+  const activities = b.activities.map(withCheckedFamily);
   const ids = new Set(activities.map((a) => a.id));
   const logs = b.logs.filter((l) => isLog(l, ids));
   return { ok: true, backup: { version: b.version, exportedAt: b.exportedAt ?? '', activities, logs, settings: b.settings ?? {} } };
