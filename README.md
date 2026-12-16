@@ -6,7 +6,7 @@
 
 Any activity. Your real frequency. No guilt.
 
-A routine tracker where the frequency is the point: daily, every other day, every N days (anchored to the calendar or counted from the last time), fixed weekdays, X times a week, or rotating cycles with rest days. Local-first, no account, ES/EN.
+A routine tracker where the frequency is the point: daily, every other day, every N days (anchored to the calendar or counted from the last time), fixed weekdays, X times a week, or rotating cycles with rest days. Local-first, no account, ES/EN. A small non-personalised AdMob banner at the end of Today and Stats (TR-165).
 
 ## Run
 

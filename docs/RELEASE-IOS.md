@@ -1,6 +1,6 @@
 # Publicar TraceRoutine en el App Store (iOS)
 
-Guía para la primera versión en iOS (1.0.0), que sirve también para las siguientes. La 1.0.0 está publicada en el App Store desde el 4 de noviembre de 2026 (`https://apps.apple.com/us/app/traceroutine/id6825586710`, Apple ID 6825586710; comprobado el 28 de noviembre de 2026 en la ficha pública, no en App Store Connect). La 1.0.1 está en preparación desde el 28 de noviembre de 2026; su build 1.0.1 (2) está subido a TestFlight y su AAB (versionCode 3) a la prueba interna de Google Play desde el 2 de diciembre de 2026, para la QA en dispositivo, sin nada enviado a revisión (§4 y §9; lo que hay que introducir, en §8.3 de `store/app-store/APP-STORE-CONNECT.md`). Decisiones del dueño del producto, 19 de octubre de 2026:
+Guía para la primera versión en iOS (1.0.0), que sirve también para las siguientes. La 1.0.0 está publicada en el App Store desde el 4 de noviembre de 2026 (`https://apps.apple.com/us/app/traceroutine/id6825586710`, Apple ID 6825586710; comprobado el 28 de noviembre de 2026 en la ficha pública, no en App Store Connect). La 1.0.1 está en preparación desde el 28 de noviembre de 2026; su build 1.0.1 (2) está subido a TestFlight y su AAB (versionCode 3) a la prueba interna de Google Play desde el 2 de diciembre de 2026, para la QA en dispositivo, sin nada enviado a revisión (§4 y §9; lo que hay que introducir, en §8.3 de `store/app-store/APP-STORE-CONNECT.md`). Desde el 16 de diciembre de 2026 la 1.0.1 lleva los anuncios (TR-165), así que esos dos builds se sustituyen por otros nuevos, en el orden de §3 ("La 1.0.1 con anuncios"). Decisiones del dueño del producto, 19 de octubre de 2026:
 
 - **Cuenta de Apple**: membresía de organización **MORDOBO TECHNOLOGIES LLC**, Team ID **CTC5PRH3D3**. Ese nombre legal exacto va en el copyright y en los textos legales.
 - **Compilación**: los builds de tienda se hacen con **EAS** (imagen iOS fijada en `sdk-57`). No hay build local con Xcode.
@@ -25,6 +25,7 @@ No hay guía de publicación de Android en este repo; esta guía sigue el orden 
 | **Ambas plataformas** (TR-121, TR-42): las hojas inferiores suben sobre el teclado (valor con teclado decimal, la nota del día en Mes, las palabras de "Otro" al omitir, confirmación escribiendo BORRAR/DELETE); en Android, sin contar dos veces la barra de navegación que el margen de la hoja ya deja libre. **Solo iOS**: el editor desplaza el campo enfocado por encima del teclado | `src/ui/controls.tsx` (`Sheet`), `app/editor.tsx` | `iosScreens.test.ts` (la hoja va dentro de la vista que sube con el teclado, en Android con la barra descontada); que suba de verdad, solo en iPhone real, iPad y Android (§4, pasos 1 y 7) |
 | **Solo iOS**: sin tarjeta Pro en Ajustes, sin "nunca será de pago" en el editor; al llegar a 5 actividades activas, alerta neutra con "Ver mis actividades" (abre Mes) | `src/store/limits.ts` (`showsPro`, `freeLimitPrompt`, `frequencyHelp`, `PRO_ONLY_KEYS`), `app/(tabs)/settings.tsx`, `app/editor.tsx` | `src/store/limits.test.ts` (reglas y todos los textos de los diccionarios), `src/release/iosScreens.test.ts` (Ajustes y el editor renderizados como iOS y como Android, incluido pulsar "Crear" con 5 activas) |
 | **Solo iOS**: PostHog y Sentry no arrancan aunque el build lleve claves; Ajustes no muestra el interruptor de estadísticas | `src/analytics/policy.ts` (`analyticsAllowed`), `posthog.ts`, `sentry.ts`, `app/(tabs)/settings.tsx` | `src/analytics/platform.test.ts`, `iosScreens.test.ts` |
+| **Ambas plataformas** (TR-165, desde la 1.0.1): un banner de AdMob no personalizado al final de Hoy y de Estadísticas, con "Reportar anuncio" debajo y "Privacidad de anuncios" en Ajustes donde Google lo pide; nunca en la bienvenida, Mes, el editor, las hojas ni en Hoy abierto desde un recordatorio. El build de producción pide los bloques reales de `src/ads/admob.json` (apps y bloques creados en AdMob el 13 de diciembre de 2026); los de desarrollo y QA piden siempre los de prueba de Google. Sin aviso de rastreo (ATT); Android bloquea `AD_ID` | `src/ads/` (`policy.ts`, `config.ts`, `runtime.ts`, `report.ts`), `src/ui/AdSlot.tsx`, `app.config.js`, `app.json` | `src/ads/ads.test.ts`, `storeConfig.test.ts`, `appStoreDeclarations.test.ts` |
 | **Solo iOS**: la explicación previa al permiso de notificaciones tiene un único botón "Continuar" que lleva a la alerta del sistema. **Ambas plataformas**: guardar una actividad con recordatorio pide el permiso si nunca se pidió | `src/reminders/prePrompt.ts`, `src/reminders/service.ts` (`askReminderPermission`, `offerReminders`), Ajustes y editor | `src/reminders/prePrompt.test.ts`, `iosScreens.test.ts` |
 | "Borrar todos los datos" e "Importar respaldo → Reemplazar" conservan la exclusión de estadísticas y el resumen matinal (ambas plataformas) | `src/store/appStore.ts` | `appStore.test.ts` |
 | **Ambas plataformas** (TR-66): "Importar respaldo" comprueba el archivo antes de preguntar nada: uno con una actividad que la app no puede guardar no se toma ("Ese archivo no es un respaldo de TraceRoutine."), en vez de dejar fuera esa actividad y su historial. Lo que toma lo escribe todo de una vez o nada: si el teléfono rechaza una parte, "Reemplazar todo" no borra nada, "Combinar" no deja nada a medias y sale "No se pudo importar ese respaldo. Tus datos siguen como estaban.", sin "Respaldo importado", y lo que se marque, se borre o se cambie mientras se importaba no se pierde con ese fallo. Antes, un archivo así dejaba la app sin datos y sin ningún aviso. Los respaldos de la app, también los de la 1.0.0, se siguen tomando | `src/data/backup.ts` (`parseBackup`), `src/data/repositories.ts` (`writeImport`), `src/data/persistence.ts` (`importAll`), `src/store/appStore.ts` (`importSnapshot`), `app/(tabs)/settings.tsx` | `backup.test.ts`, `repositories.test.ts` (en SQLite: un fallo a mitad deja la base como estaba), `persistence.test.ts` (en SQLite, con cada llamada respondida un turno después, como en el teléfono: lo escrito mientras se importa sigue ahí tras un fallo), `appStore.test.ts`, `iosScreens.test.ts` (Ajustes, en las dos plataformas) |
@@ -172,6 +173,39 @@ npx eas-cli@latest submit --platform ios --profile production --latest
 
 > CI: el job `preview-build` de `.github/workflows/ci.yml` ya no corre en cada push a `main`: se lanza a mano (*Actions › CI › Run workflow*) eligiendo la plataforma, `android` por defecto. En iOS el perfil `preview` es distribución interna (ad hoc), que necesita dispositivos registrados y credenciales ad hoc: no elegir `ios` hasta tenerlas. Requiere el secreto `EXPO_TOKEN` en el repo (hoy no está, y por eso fallaba el job).
 
+### La 1.0.1 con anuncios: orden de publicación (decisión del dueño del 16 de diciembre de 2026)
+
+La 1.0.1 lleva el banner de TR-165 (decisión del dueño del 16 de diciembre de 2026, en `docs/backlog.md` → *Other decisions*). Los builds de tienda del 2 de diciembre de 2026, 1.0.1 (2) en TestFlight y el versionCode 3 en la prueba interna de Google Play, no llevan el SDK de anuncios: no van a revisión ni a producción, y los sustituyen builds nuevos. La política nueva (`docs/privacy.html`, del 16 de diciembre de 2026, que dice que el banner llega con la 1.0.1, aprobada por el dueño ese mismo día: «Sí, apruébalas») solo se publica cuando `docs/` llega a `main`, porque GitHub Pages sirve `/docs` de `main`. Tiene que estar publicada **antes** de cambiar cualquier declaración de anuncios en App Store Connect o Play Console y antes de que el build llegue a alguien que no sea tester interno. El orden:
+
+1. Fusionar el pull request 5 (`feat/ads` → `fix/qa-1.0.1`). Esto no publica nada.
+2. En AdMob → Configuración → Dispositivos de prueba, añadir los teléfonos de la QA: el build de producción pide los bloques reales, y los toques de un tester en anuncios reales cuentan como tráfico no válido.
+3. Compilar desde un checkout **limpio** de `fix/qa-1.0.1` (EAS sube también los cambios sin confirmar de la carpeta):
+
+   ```bash
+   git -C ~/Desktop/TraceRoutine fetch origin
+   git -C ~/Desktop/TraceRoutine worktree add ~/Desktop/TraceRoutine-release origin/fix/qa-1.0.1
+   cd ~/Desktop/TraceRoutine-release
+   npm ci
+   npm test && npm run typecheck && npm run lint
+   npx eas-cli@latest build --platform ios --profile production
+   npx eas-cli@latest build --platform android --profile production
+   npx eas-cli@latest submit --platform ios --profile production --id <id del build de iOS>
+   npx eas-cli@latest submit --platform android --profile production --id <id del build de Android>
+   ```
+
+   EAS pone los números (`appVersionSource: remote`, `autoIncrement`): se esperan 1.0.1 (3) en iOS y el versionCode 4 en Android, y se anota el que salga. El de iOS va a TestFlight (grupo interno) y el de Android a la prueba interna (`track: internal` en `eas.json`): ninguna de las dos pide App Privacy ni Seguridad de los datos. Si Play Console pide la declaración de Anuncios al crear la versión de prueba interna, la respuesta es **Sí**.
+4. La QA en dispositivo (§4), con el paso de los anuncios.
+5. Con la QA aprobada, fusionar el pull request 4 (`fix/qa-1.0.1` → `main`). GitHub Pages vuelve a publicar `/docs` en un par de minutos. Comprobarlo antes de seguir:
+
+   ```bash
+   curl -s https://angelorivasmordobo.github.io/TraceRoutine/privacy.html | grep -c "16 de diciembre de 2026"
+   curl -sI https://angelorivasmordobo.github.io/TraceRoutine/support.html | head -1
+   ```
+
+   El primero tiene que dar 1 o más, y el segundo, 200.
+6. Solo entonces, las consolas: Play Console (`store/google-play/GOOGLE-PLAY-CONSOLE.md` §4: Anuncios, Seguridad de los datos, sitio web, la viñeta de la ficha y las notas; después, pasar el AAB a producción) y App Store Connect (`store/app-store/APP-STORE-CONNECT.md` §8.3: la clasificación por edad, App Privacy publicada, la versión 1.0.1 con el build nuevo, la URL de marketing y las notas; después, enviar a revisión). En AdMob, el mensaje de GDPR de TraceRoutine con la URL de la política.
+7. Con la 1.0.1 publicada en cada tienda, "Verify app" (`app-ads.txt`) en su app de AdMob.
+
 ---
 
 ## 4. TestFlight
@@ -276,6 +310,14 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - En un build QA (`--profile qa`), solo en un teléfono de pruebas y **nunca con datos reales**, el mismo enlace abre Hoy el "26 de agosto" con Leer, Tratamiento y Regar plantas pendientes y "0 de 3 hechas". Al cerrar y abrir la app vuelve la fecha real, con esos datos.
    - Después del primer push, revisar en GitHub › Actions › E2E que pasan el job de Android del PR (3 flujos) y, lanzándolo a mano, los de Android e iOS (10 flujos).
    - Si alguno falla, el artefacto `e2e-android` o `e2e-ios` trae el informe, las capturas, los registros y el vídeo. El flujo 09 (hoja de compartir del sistema) es el que más probablemente necesite ajustar un selector.
+21. **Anuncios** (TR-165), en el iPhone y en Android, con los builds de tienda nuevos de la 1.0.1 (§3, "La 1.0.1 con anuncios") en teléfonos dados de alta en AdMob como dispositivos de prueba (el anuncio sale marcado como de prueba), o con un build QA, que pide siempre el banner de prueba de Google:
+   - Instalación nueva: en la bienvenida y en la primera actividad no sale ningún anuncio ni el mensaje de consentimiento de Google.
+   - Hoy, con actividades: al final de la lista, debajo de "Próximas", "Anuncio" / "Ad", un banner de 80 puntos de alto como mucho y debajo "Reportar anuncio" / "Report this ad". Mientras no carga no deja hueco: ninguna fila se mueve. Lo mismo al final de Estadísticas.
+   - Mes, el editor, las hojas de registrar y omitir, Importar respaldo y Borrar todos los datos: sin anuncio.
+   - Tocar un recordatorio con la app cerrada y con la app en segundo plano: Hoy se abre sin anuncio. Ir a otra pestaña y volver: sale.
+   - "Reportar anuncio" abre la app de correo con un borrador a `support@mordobo.com`, con la versión, la plataforma, "banner", el bloque de anuncios, la hora UTC y, si lo hay, el id de respuesta; nada de las rutinas.
+   - En un teléfono en España (o con VPN a un país del EEE): el mensaje de consentimiento de Google sale la primera vez que va a cargarse un anuncio, no antes, y el banner no se pide hasta contestarlo (con "No consentir", Google sirve como mucho anuncios limitados). Ajustes muestra "Privacidad de anuncios" / "Ad privacy", que abre el formulario de Google. Fuera del EEE, el Reino Unido y Suiza esa fila no sale.
+   - En el iPhone nunca sale el aviso de "permitir que la app rastree". En Play Console → Explorador de app bundles → la versión → Permisos no salen `com.google.android.gms.permission.AD_ID` ni `ACCESS_ADSERVICES_*`.
 
 ---
 
@@ -289,22 +331,35 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
 - `.env` está en `.gitignore`, así que EAS no lo sube, y en este checkout no existe.
 - Los SDK de Sentry (nativo) y PostHog (JS) quedan dentro del binario, pero inactivos: sin clave ni DSN no hacen ninguna petición de red.
 
-**Conclusión**: el build de producción no envía ningún dato.
+**Conclusión (1.0.0)**: aquel build no enviaba nada. **Desde la 1.0.1** (TR-165, decisión del dueño del 2026-12-13) el build de producción no envía nada propio: solo el SDK de anuncios de Google recoge datos, para el banner de Hoy y de Estadísticas.
 
 ### Respuesta en App Store Connect
 
-App Privacy → Empezar → "¿Usted o sus socios externos recopilan datos de esta app?" → **No, no recopilamos datos de esta app** → Publicar. La etiqueta queda en **"Datos no recopilados"**.
+**1.0.0 (hecho el 21 de octubre de 2026)**: App Privacy → "No" a si se recopilan datos → Publicar. La etiqueta quedó en **"Datos no recopilados"** (Data Not Collected), con la URL de la política `…/privacy.html#en` (registro, §7).
 
-**Hecho el 21 de octubre de 2026**: Data Not Collected, publicado, con la URL de la política `…/privacy.html#en` (registro, §7).
+**1.0.1, con anuncios (pendiente de introducir; publicarlo antes de enviar el build)**: App Privacy → Editar → "¿Usted o sus socios externos recopilan datos de esta app?" → **Sí, recopilamos datos de esta app**, con los siete tipos que Google publica para su SDK ([guía de AdMob](https://developers.google.com/admob/ios/privacy/data-disclosure)), cada uno **no vinculado** a la identidad y **sin rastreo**:
+
+| Tipo | Fines |
+|---|---|
+| Ubicación → Ubicación aproximada (Coarse Location) | Publicidad de terceros, Analítica |
+| Identificadores → ID del dispositivo (Device ID) | Publicidad de terceros, Analítica |
+| Datos de uso → Interacción con el producto (Product Interaction) | Publicidad de terceros, Analítica |
+| Datos de uso → Datos publicitarios (Advertising Data) | Publicidad de terceros, Analítica |
+| Diagnóstico → Datos de fallos (Crash Data) | Analítica |
+| Diagnóstico → Datos de rendimiento (Performance Data) | Analítica |
+| Diagnóstico → Otros datos de diagnóstico (Other Diagnostic Data) | Analítica |
+
+La etiqueta queda en **"Datos no vinculados a ti"**. Las mismas respuestas en inglés, en `store/app-store/LISTING.md` → *App Privacy*.
 
 Por qué es correcto:
 
 - No hay cuenta ni registro. Todo se guarda en SQLite en el dispositivo.
+- El SDK de anuncios de Google recibe solo `{ requestNonPersonalizedAdsOnly: true }`, nunca nada de las rutinas (`adRequestOptions`, `src/ads/policy.ts`), y recoge lo de la tabla (1.0.1).
 - Los recordatorios son notificaciones locales, sin servidor.
 - "Enviar comentarios" abre la app de correo del usuario, que es quien envía el mensaje. La app no transmite nada.
 - Exportar y respaldar usa la hoja de compartir, y el usuario elige el destino.
-- No hay publicidad, ni IDFA, ni rastreo, así que no hace falta el aviso de App Tracking Transparency.
-- Coincide con la política publicada: "La versión actual no transmite ningún dato".
+- Desde la 1.0.1 hay un banner, pero los anuncios son no personalizados: sin IDFA ni rastreo, así que no hace falta el aviso de App Tracking Transparency. Los identificadores SKAdNetwork de Google en el Info.plist no son rastreo.
+- Coincide con la política (la versión del 16 de diciembre de 2026, sección "Anuncios", que dice que el banner llega con la 1.0.1, aprobada por el dueño el 16 de diciembre de 2026 y todavía sin publicar; se publica al fusionar el pull request 4 en `main`, antes de publicar esta respuesta: §3, "La 1.0.1 con anuncios").
 
 ### Si más adelante se activan PostHog o Sentry
 
@@ -324,12 +379,12 @@ Comprobación rápida antes de cada build (segunda barrera): `npx eas-cli@latest
 
 ## 6. Clasificación por edad
 
-Cuestionario de App Store Connect (Información de la app → Clasificación por edad). Respuesta: **Ninguno / No** en todo.
+Cuestionario de App Store Connect (Información de la app → Clasificación por edad). Respuesta en la 1.0.0: **Ninguno / No** en todo. **Con la 1.0.1** (TR-165): Publicidad = **Sí**, y en "Categorías de edad y anulación" la anulación a **13+**, porque Google puede servir anuncios hasta PG (`MAX_AD_CONTENT_RATING`, `src/ads/policy.ts`).
 
 | Bloque | Pregunta | Respuesta |
 |---|---|---|
 | Controles en la app | Controles parentales · Verificación de edad | No · No |
-| Capacidades | Acceso web sin restricciones · Contenido generado por usuarios · Mensajería o chat · Redes sociales · Publicidad | No · No · No · No · No (la app solo abre su política en Safari) |
+| Capacidades | Acceso web sin restricciones · Contenido generado por usuarios · Mensajería o chat · Redes sociales · Publicidad | No · No · No · No · **Sí desde la 1.0.1** (la app solo abre su política en Safari; el banner de AdMob) |
 | Temas para adultos | Lenguaje soez o humor grosero · Terror o miedo · Alcohol, tabaco o drogas | Ninguno |
 | Médico o bienestar | Información médica o de tratamiento · Temas de salud o bienestar | Ninguno · No (*) |
 | Sexualidad o desnudez | — | Ninguno |
@@ -337,7 +392,7 @@ Cuestionario de App Store Connect (Información de la app → Clasificación por
 | Actividades de azar | Apuestas simuladas · Apuestas · Concursos · Cajas de botín | Ninguno · No · No · No |
 | Hecha para niños | — | No |
 
-Resultado esperado: **4+**.
+Resultado esperado: **4+** calculada (Publicidad = Sí no la sube); con la anulación de la 1.0.1, **13+**. Anotar la calculada que muestre App Store Connect (registro, P9).
 
 (*) Decisión del dueño, tomada e introducida el 21 de octubre de 2026: **No** (4+). TraceRoutine registra rutinas (incluida la sugerencia "Tratamiento cada 2 días") pero no da información médica ni de bienestar, y la política lo deja claro en "Aviso no médico". Responder **Sí** a "Temas de salud o bienestar" sube la clasificación a **9+**. Ojo: en Google Play la app declara la función de salud "Medication and Treatment Management" (`store/google-play/GOOGLE-PLAY-CONSOLE.md`, conflicto 1). Decidido el 27 de noviembre de 2026, al cerrar los tickets de la 1.0.1: las dos se quedan como están (Play pregunta qué funciones tiene la app; Apple, qué contenido muestra). Las respuestas en inglés, con los nombres que muestra App Store Connect, están en `store/app-store/LISTING.md`.
 
@@ -404,8 +459,10 @@ Como la app es solo para iPhone, **no hay que subir capturas de iPad**.
 - [ ] Confirmar en App Store Connect que la 1.0.0 se envió a revisión (indicado el 21 de octubre de 2026): la ficha pública la muestra publicada desde el 4 de noviembre de 2026, así que se envió y se aprobó, pero falta verlo allí, con la versión "Ready for Distribution" (§10 del registro, en verificar).
 - [ ] Confirmar la licencia del repositorio: `LICENSE` pasó del MIT de la plantilla de Expo a "todos los derechos reservados" de MORDOBO TECHNOLOGIES LLC. El repositorio es público porque sirve la política en GitHub Pages; decidir si se deja público, se hace privado (y la política se publica en otro sitio) o se elige otra licencia.
 - [ ] Confirmar que la base de datos sigue en la copia de seguridad de iCloud/Google (la política ya lo dice). La otra opción es excluirla, pero entonces restaurar un iPhone no recupera el historial.
-- [ ] Hacer los builds 1.0.1 de iOS y Android (de tienda o de desarrollo: llevan `expo-haptics`, `expo-task-manager` en Android y los iconos nuevos) y la QA del §4, con los pasos 10 a 20 de la ronda del 27 y 28 de noviembre de 2026. Los de tienda del 2 de diciembre de 2026, 1.0.1 (2) en TestFlight y versionCode 3 en la prueba interna de Google Play, sirven para esa QA salvo para el arreglo de Mes de ese mismo día (TR-164, paso 11), que es posterior: el build que vaya a revisión tiene que hacerse después.
+- [ ] Hacer los builds 1.0.1 de iOS y Android (de tienda o de desarrollo: llevan `expo-haptics`, `expo-task-manager` en Android y los iconos nuevos) y la QA del §4, con los pasos 10 a 20 de la ronda del 27 y 28 de noviembre de 2026. Los de tienda del 2 de diciembre de 2026, 1.0.1 (2) en TestFlight y versionCode 3 en la prueba interna de Google Play, no llevan el arreglo de Mes de ese mismo día (TR-164, paso 11) ni, desde la decisión del 16 de diciembre de 2026, los anuncios: se sustituyen por builds nuevos de `fix/qa-1.0.1` con el pull request 5 fusionado, en el orden de §3 ("La 1.0.1 con anuncios").
 - [x] Las 8 capturas, rehechas en las dos series y los dos idiomas (2 de diciembre de 2026, §8).
 - [ ] Después de la QA: rehacer solo la captura de una pantalla que la QA haya cambiado, y confirmar en un teléfono los fallos 1 y 8 (§4, pasos 11 y 4), que entonces pasan al historial del registro.
-- [ ] Introducir la 1.0.1 en App Store Connect: lo que lista §8.3 de `store/app-store/APP-STORE-CONNECT.md` (el What's New, la descripción sin "Pending first.", las notas con el paso 3 nuevo, las capturas, el build y, si se quiere, la URL de marketing), y anotarlo el mismo día.
+- [ ] Introducir la 1.0.1 en App Store Connect: lo que lista §8.3 de `store/app-store/APP-STORE-CONNECT.md` (el What's New, la descripción sin "Pending first.", las notas con el paso 3 nuevo y los anuncios, las capturas, el build y la URL de marketing), y anotarlo el mismo día.
+- [x] Anuncios (TR-165): las apps de AdMob (Android, vinculada a Google Play `app.traceroutine`; iOS, vinculada al App Store ID 6825586710) y un bloque `traceroutine-banner` en cada una, creados el 13 de diciembre de 2026; sus ID están en `src/ads/admob.json`.
+- [ ] Anuncios (TR-165), antes de enviar el build con anuncios: en AdMob, "Verify app" (`app-ads.txt`) en la app de Android, que hoy está en «Requires review · Limited ad serving» hasta verificarla, una vez el sitio web de su ficha de Google Play sea `https://mordobo.com/` (y en la de iOS cuando lo sea la URL de marketing), y añadir las dos apps al mensaje de GDPR de *Privacidad y mensajería* con la URL de la política; en App Store Connect, Publicidad = Sí y anulación a 13+ (§6), App Privacy (§5) y la URL de marketing `https://mordobo.com/` para `app-ads.txt` (registro, P10); en Play Console, Anuncios = Sí, Seguridad de los datos, el sitio web `https://mordobo.com/` y la viñeta de la ficha (`store/google-play/GOOGLE-PLAY-CONSOLE.md` §4); publicar la política nueva (se publica al fusionar el pull request 4 en `main`, después de la QA y antes de todo lo anterior: §3, "La 1.0.1 con anuncios"). La URL de marketing `https://mordobo.com/` está decidida (16 de diciembre de 2026).
 - [ ] En Play Console, con el AAB 1.0.1: lo que lista §4 de `store/google-play/GOOGLE-PLAY-CONSOLE.md` (las notas de la versión, el icono de 512, los permisos en el Explorador de app bundles, el gráfico de funciones y las capturas) y decidir si se introducen la ficha es-419 sin jerga y la ficha en inglés propia de `store/google-play/LISTING.md`.

@@ -112,6 +112,10 @@ describe('scripts/licenses.mjs reads a license file', () => {
     expect(splitLicense(apache).copyright).toEqual(['Copyright 2020 Posthog / Hiberly, Inc.', 'Copyright 2015 Mixpanel, Inc.']);
     expect(licenseOf(splitLicense(apache).body)).toBe('Apache-2.0');
     expect(licenseOf(splitLicense(mit('Expo')).body)).toBe('MIT');
+    // A title underlined in Markdown's way, as react-native-google-mobile-ads writes it (TR-165).
+    const underlined = 'Apache-2.0 License\n------------------\n\nCopyright (c) 2021-present Invertase Limited <oss@invertase.io>\n\nLicensed under the Apache License, Version 2.0 (the "License");\n';
+    expect(splitLicense(underlined).copyright).toEqual(['Copyright (c) 2021-present Invertase Limited <oss@invertase.io>']);
+    expect(licenseOf(splitLicense(underlined).body)).toBe('Apache-2.0');
   });
 
   it('shares one text among the packages with the same license, and keeps any other file whole', () => {

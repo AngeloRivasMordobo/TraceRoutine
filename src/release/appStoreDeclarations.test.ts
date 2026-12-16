@@ -28,6 +28,7 @@ import { describe, expect, it } from 'vitest';
 import easJson from '../../eas.json';
 import record from '../../store/app-store/app-store-declarations.json';
 import { PRIVACY_POLICY_URL, privacyPolicyUrl, SUPPORT_EMAIL } from '../about/links';
+import { adRequestOptions, MAX_AD_CONTENT_RATING, NON_PERSONALIZED_ONLY } from '../ads/policy';
 import { analyticsAllowed } from '../analytics/policy';
 import { parseBackup, toBackup } from '../data/backup';
 import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, isHit, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
@@ -191,6 +192,20 @@ const adsHits = [
   ...('GADApplicationIdentifier' in infoPlist ? ['GADApplicationIdentifier in Info.plist'] : []),
   ...(ios.config && 'googleMobileAdsAppId' in ios.config ? ['ios.config.googleMobileAdsAppId'] : []),
 ];
+/**
+ * The ads (TR-165, owner decision 2026-12-13): what an ad request carries, and the youngest age the ads suit. Google
+ * may serve ads up to MAX_AD_CONTENT_RATING; PG ("parental guidance") is above Apple's 4+ and 9+, so the App Store
+ * rating is raised to 13+ by "Age categories and override". G would need no override; T and MA need 16+ and 18+.
+ */
+const AD_RATING_AGE: Record<string, number | null> = { G: null, PG: 13, T: 16, MA: 18 };
+const adsMinimumAge = adsHits.length ? AD_RATING_AGE[MAX_AD_CONTENT_RATING] : null;
+/** Ad-request fields that would carry something of the user's routines to Google: none may appear in the app's code. */
+const AD_CONTENT_CODE = /\b(?:keywords|contentUrl|neighboringContentUrls|customTargeting|publisherProvidedId)\s*:/;
+const adContentHits = [
+  ...(isDeepStrictEqual(adRequestOptions(), { requestNonPersonalizedAdsOnly: true }) ? [] : [`adRequestOptions() is ${JSON.stringify(adRequestOptions())}, not { requestNonPersonalizedAdsOnly: true }`]),
+  ...codeMatching(AD_CONTENT_CODE).map((f) => `ad targeting fields (keywords, content URLs, custom targeting) in ${f}`),
+];
+const adsPlugin = plugins.find((p) => Array.isArray(p) && p[0] === 'react-native-google-mobile-ads') as [string, Record<string, unknown>] | undefined;
 const healthHits = [
   ...depsMatching(SDKS.health).map((d) => `${d} in dependencies`),
   ...Object.keys(infoPlist).filter((k) => /^NSHealth/.test(k)).map((k) => `${k} in Info.plist`),
@@ -847,10 +862,12 @@ const CHECKS: Record<Key, Check> = {
         ...(analyticsAllowed('ios') ? ['analyticsAllowed("ios") is true (src/analytics/policy.ts): PostHog and Sentry start on iOS'] : []),
         ...depsMatching(SDKS.collecting).map((d) => `${d} in dependencies`),
         ...backendHits,
+        // TR-165: Google's ads SDK collects device and usage data for advertising (AdMob's App Store data disclosure).
+        ...adsHits.map((h) => `${h}: the Google Mobile Ads SDK collects coarse location, device ID, product interaction, advertising data and diagnostics`),
       ];
       return { now: hits.length > 0, evidence: list(hits, 'analyticsAllowed("ios") is false and no other data-collecting SDK ships') };
     }),
-    asc: 'App Privacy → Get Started → "Yes, we collect data from this app", then every data type with its purpose, linkage and tracking (RELEASE-IOS.md §5 has the expected answers for PostHog and Sentry); App Privacy → User Privacy Choices URL, now that there is something to opt out of.',
+    asc: 'App Privacy → Get Started → "Yes, we collect data from this app", then every data type with its purpose, linkage and tracking (LISTING.md → App Privacy has the answers for the ads SDK, RELEASE-IOS.md §5 the expected ones for PostHog and Sentry); App Privacy → User Privacy Choices URL if there is a web page to opt out.',
     also: 'every "no data" and "your data stays on your device" line, word for word in CLAIMS below: docs/privacy.html ("La versión actual no transmite ningún dato"), LISTING.md (header, Description "TUS DATOS…", captions 8, App Privacy, review Notes "the app sends no data"), docs/support.html, docs/index.html (the product page), docs/RELEASE-IOS.md §5, CLAUDE.md, and the Settings footer settings.localData (src/i18n/*.json), plus the usage-stats switch that then shows in Settings (screenshot 08); on Google Play, the line "Todo vive en tu teléfono" of the listing and "YOUR DATA STAYS ON YOUR PHONE" in the English draft for 1.0.1 (store/google-play/LISTING.md).',
   },
   networkCalls: {
@@ -867,18 +884,21 @@ const CHECKS: Record<Key, Check> = {
     verify: same(() => {
       const hits = [
         ...('NSUserTrackingUsageDescription' in infoPlist ? ['NSUserTrackingUsageDescription in Info.plist'] : []),
-        ...('SKAdNetworkItems' in infoPlist ? ['SKAdNetworkItems in Info.plist'] : []),
+        ...(adsPlugin && 'userTrackingUsageDescription' in adsPlugin[1] ? ['userTrackingUsageDescription in the react-native-google-mobile-ads plugin (the ATT prompt)'] : []),
+        ...(adsHits.length && !NON_PERSONALIZED_ONLY ? ['NON_PERSONALIZED_ONLY is false (src/ads/policy.ts): personalised ads track'] : []),
         ...depsMatching(SDKS.tracking).map((d) => `${d} in dependencies`),
       ];
-      return { now: hits.length > 0, evidence: list(hits, 'no ATT string, no SKAdNetwork items and no attribution SDK') };
+      // The SKAdNetwork identifiers Google asks AdMob apps to list (the plugin's skAdNetworkItems, TR-165) are Apple's
+      // install measurement without any identifier of the person: not tracking (owner decision 2026-12-13).
+      return { now: hits.length > 0, evidence: list(hits, 'no ATT string, non-personalised ads only and no attribution SDK') };
     }),
     asc: 'App Privacy → mark every data type used for tracking; the app then needs the App Tracking Transparency prompt (NSUserTrackingUsageDescription) before tracking.',
-    also: 'docs/privacy.html ("No mostramos anuncios ni usamos identificadores publicitarios").',
+    also: 'docs/privacy.html ("Los anuncios son no personalizados" and "No mostramos anuncios personalizados ni usamos el identificador publicitario de tu teléfono"), LISTING.md → App Privacy and review Notes (no ATT prompt), and Google Play\'s advertising ID (store/google-play/GOOGLE-PLAY-CONSOLE.md).',
   },
   containsAds: {
     verify: same(() => ({ now: adsHits.length > 0, evidence: list(adsHits, 'no ads SDK, plugin or AdMob app ID in the config') })),
-    asc: 'Age Rating → Advertising = Yes; App Privacy → the data used for Third-Party Advertising (and tracking with App Tracking Transparency if ads are personalised); app-ads.txt on the developer website.',
-    also: 'docs/privacy.html (no ads), LISTING.md (storeListing.test.ts forbids "ads" in public texts) and Google Play "Contains ads".',
+    asc: 'Age Rating → Advertising = Yes (and the override, see ageRatingOverride); App Privacy → the data used for Third-Party Advertising (and tracking with App Tracking Transparency if ads are personalised); the review Notes (where the ads show, "Report this ad"); app-ads.txt on the developer website.',
+    also: 'docs/privacy.html ("Anuncios" / "Ads"), docs/support.html, LISTING.md (review Notes; storeListing.test.ts forbids "ads" in the public texts) and Google Play "Contains ads" (store/google-play/GOOGLE-PLAY-CONSOLE.md).',
   },
   inAppPurchases: {
     verify: same(() => {
@@ -912,11 +932,20 @@ const CHECKS: Record<Key, Check> = {
   },
   ageRatingOverride: {
     verify: (declared) => {
-      if (minimumAgeInCode === null) return declared === null ? null : { now: null, evidence: 'no minimum age in code, so nothing to override' };
-      const ok = typeof minimumAgeInCode === 'number' && typeof declared === 'string' && Number.parseInt(declared, 10) >= minimumAgeInCode;
-      return ok ? null : { now: `${minimumAgeInCode}+ or higher`, evidence: `minimum age ${minimumAgeInCode} in code` };
+      // The youngest age the app may be rated for: its own minimum age, and the ads' (TR-165: PG ads → 13+).
+      const reasons = [
+        ...(minimumAgeInCode !== null ? [`minimum age ${minimumAgeInCode} in code`] : []),
+        ...(adsMinimumAge !== null ? [`ads rated up to ${MAX_AD_CONTENT_RATING} (MAX_AD_CONTENT_RATING, src/ads/policy.ts) → ${adsMinimumAge}+ (owner decision 2026-12-13)`] : []),
+      ];
+      if (typeof minimumAgeInCode === 'string') return { now: 're-assess with the owner', evidence: minimumAgeInCode };
+      const needed = Math.max(minimumAgeInCode ?? 0, adsMinimumAge ?? 0);
+      const calculated = Number.parseInt(String((declarations.ageRating as { rating?: string } | null)?.rating), 10);
+      if (!needed || calculated >= needed) return declared === null ? null : { now: null, evidence: reasons.length ? `the calculated rating already covers ${reasons.join(' and ')}` : 'no minimum age in code and no ads, so nothing to override' };
+      const ok = typeof declared === 'string' && Number.parseInt(declared, 10) >= needed;
+      return ok ? null : { now: `${needed}+ or higher`, evidence: reasons.join('; ') };
     },
-    asc: 'App Information → Age Rating → "Age Categories and Override".',
+    asc: 'App Information → Age Rating → "Age Categories and Override" → Override to Higher Age Rating.',
+    also: 'LISTING.md → App information (Age rating) and Age rating (Step 3), §3 and §4 of the record, and the Google Play target audience.',
   },
   ageRatingAnswers: {
     verify: (declared) => {
@@ -1311,17 +1340,28 @@ describe('App Store declarations match the build', () => {
 // What the texts claim: every line that says what a declaration says, word for word
 // ---------------------------------------------------------------------------------------------------------
 
-type Holds = 'signIn' | 'accountCreation' | 'dataCollected' | 'networkCalls';
+type Holds = 'signIn' | 'accountCreation' | 'dataCollected' | 'networkCalls' | 'adsGetNoRoutines' | 'onlyAdsCollect' | 'tracking';
 const HOLDS: Record<Holds, { holds: boolean; stops: string }> = {
   signIn: { holds: (declarations.signIn as SignIn).mode === 'none', stops: 'signIn.mode is no longer "none"' },
   accountCreation: { holds: declarations.accountCreation === false, stops: 'accountCreation is true' },
   dataCollected: { holds: declarations.dataCollected === false, stops: 'dataCollected is true' },
   networkCalls: { holds: (declarations.networkCalls as string[]).length === 0, stops: 'networkCalls is not empty' },
+  adsGetNoRoutines: { holds: adContentHits.length === 0, stops: `an ad request can carry the app's content (${list(adContentHits, '')})` },
+  onlyAdsCollect: {
+    holds: !analyticsAllowed('ios') && depsMatching(SDKS.collecting).length === 0 && backendHits.length === 0,
+    stops: 'something besides the ads SDK collects data on iOS (analyticsAllowed("ios"), a data-collecting SDK or a backend)',
+  },
+  tracking: { holds: declarations.tracking === false, stops: 'tracking is true' },
 };
 const NO_ACCOUNT: Holds[] = ['signIn', 'accountCreation'];
-/** "Your data stays on your device" stops being true with an account (sync, a server) or with data collection. */
-const ON_DEVICE: Holds[] = ['signIn', 'accountCreation', 'dataCollected'];
-const NO_DATA: Holds[] = ['dataCollected', 'networkCalls'];
+/**
+ * "Your routines stay on your device" (TR-165, owner decision 2026-12-13, which replaced "your data stays on your
+ * device" once Google's ads SDK shipped): it stops being true with an account (sync, a server), with code of the
+ * app's own that talks to a server, or with an ad request that carries something of the routines.
+ */
+const ROUTINES_ON_DEVICE: Holds[] = ['signIn', 'accountCreation', 'networkCalls', 'adsGetNoRoutines'];
+/** "Nothing of our own is collected: only what Google's ads SDK collects, non-personalised." */
+const ONLY_ADS_DATA: Holds[] = ['onlyAdsCollect', 'networkCalls', 'tracking'];
 
 /**
  * Each quote must be in its file while every declaration it depends on holds, and gone once one stops
@@ -1348,38 +1388,86 @@ const CLAIMS: { file: string; quote: string; while: Holds[]; where?: string }[] 
   { file: 'README.md', quote: 'Local-first, no account', while: NO_ACCOUNT },
   { file: 'CLAUDE.md', quote: 'Local-first: SQLite, no account', while: NO_ACCOUNT },
 
-  { file: 'src/i18n/es.json', quote: '"localData": "Tus datos viven en tu dispositivo"', while: ON_DEVICE, where: 'Settings footer, seen in screenshot 08' },
-  { file: 'src/i18n/en.json', quote: '"localData": "Your data lives on your device"', while: ON_DEVICE, where: 'Settings footer, seen in screenshot 08' },
-  { file: LISTING, quote: '8. Tus datos viven en tu dispositivo', while: ON_DEVICE, where: 'es-MX caption 8, draft' },
-  { file: LISTING, quote: '8. Tus datos se quedan en tu móvil', while: ON_DEVICE, where: 'es-ES caption 8, draft' },
-  { file: LISTING, quote: '8. Your data lives on your device', while: ON_DEVICE, where: 'en-US caption 8' },
-  { file: LISTING, quote: 'TUS DATOS, EN TU TELÉFONO', while: ON_DEVICE, where: 'es-MX Description, draft' },
-  { file: LISTING, quote: 'TUS DATOS, EN TU MÓVIL', while: ON_DEVICE, where: 'es-ES Description, draft' },
-  { file: LISTING, quote: 'YOUR DATA STAYS ON YOUR PHONE', while: ON_DEVICE, where: 'en-US Description' },
-  { file: 'store/app-store/screenshots/README.md', quote: '"Tus datos viven en tu dispositivo" / "Your data lives on your device" footer', while: ON_DEVICE, where: 'screenshot 08' },
-  { file: 'docs/privacy.html', quote: '<h2>Tus datos viven en tu dispositivo</h2>', while: ON_DEVICE },
-  { file: 'docs/privacy.html', quote: '<h2>Your data lives on your device</h2>', while: ON_DEVICE },
-  { file: 'docs/privacy.html', quote: 'no sube tus datos a ningún servidor', while: ON_DEVICE },
-  { file: 'docs/privacy.html', quote: 'uploads nothing to any server', while: ON_DEVICE },
-  { file: 'docs/support.html', quote: 'la app no los envía a ningún sitio', while: ON_DEVICE },
-  { file: 'docs/support.html', quote: 'the app sends them nowhere', while: ON_DEVICE },
-  { file: 'docs/index.html', quote: 'Sin cuenta: tus datos viven en tu dispositivo.', while: ON_DEVICE, where: 'product page, the Marketing URL to be' },
-  { file: 'docs/index.html', quote: 'No account: your data lives on your device.', while: ON_DEVICE, where: 'product page, the Marketing URL to be' },
-  { file: PLAY_LISTING, quote: '• Todo vive en tu teléfono, sin cuenta ni registro', while: ON_DEVICE, where: 'Google Play, es-419 full description, live' },
-  { file: PLAY_LISTING, quote: '• Everything lives on your phone, no account or registration required', while: ON_DEVICE, where: "Google Play, en-US full description: Google's automatic translation of the es-419 one" },
-  { file: PLAY_LISTING, quote: 'YOUR DATA STAYS ON YOUR PHONE', while: ON_DEVICE, where: 'Google Play, en-US full description of its own, a draft for 1.0.1 (not entered)' },
-  { file: PLAY_LISTING, quote: '• No account, no sign-up: everything is stored on your phone.', while: ON_DEVICE, where: 'Google Play, en-US full description of its own, a draft for 1.0.1 (not entered)' },
+  // TR-165 (owner decision 2026-12-13): once Google's ads SDK shipped, "your data" became "your routines", which the ads
+  // never get. The lines below are the new wording, word for word.
+  { file: 'src/i18n/es.json', quote: '"localData": "Tus rutinas viven en tu dispositivo"', while: ROUTINES_ON_DEVICE, where: 'Settings footer, seen in screenshot 08' },
+  { file: 'src/i18n/en.json', quote: '"localData": "Your routines live on your device"', while: ROUTINES_ON_DEVICE, where: 'Settings footer, seen in screenshot 08' },
+  { file: LISTING, quote: '8. Tus rutinas viven en tu dispositivo', while: ROUTINES_ON_DEVICE, where: 'es-MX caption 8, draft' },
+  { file: LISTING, quote: '8. Tus rutinas se quedan en tu móvil', while: ROUTINES_ON_DEVICE, where: 'es-ES caption 8, draft' },
+  { file: LISTING, quote: '8. Your routines live on your device', while: ROUTINES_ON_DEVICE, where: 'en-US caption 8' },
+  { file: LISTING, quote: 'TUS RUTINAS, EN TU TELÉFONO', while: ROUTINES_ON_DEVICE, where: 'es-MX Description, draft' },
+  { file: LISTING, quote: 'TUS RUTINAS, EN TU MÓVIL', while: ROUTINES_ON_DEVICE, where: 'es-ES Description, draft' },
+  { file: LISTING, quote: 'YOUR ROUTINES STAY ON YOUR PHONE', while: ROUTINES_ON_DEVICE, where: 'en-US Description' },
+  { file: LISTING, quote: 'No account, no sign-up: your routines are stored on your device.', while: ROUTINES_ON_DEVICE, where: 'en-US Description' },
+  { file: LISTING, quote: 'Sin cuenta ni registro: tus rutinas se guardan en tu dispositivo.', while: ROUTINES_ON_DEVICE, where: 'es-MX and es-ES Description, drafts' },
+  { file: 'store/app-store/screenshots/README.md', quote: '"Tus rutinas viven en tu dispositivo" / "Your routines live on your device" footer', while: ROUTINES_ON_DEVICE, where: 'screenshot 08' },
+  { file: 'docs/privacy.html', quote: '<h2>Tus rutinas viven en tu dispositivo</h2>', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/privacy.html', quote: '<h2>Your routines live on your device</h2>', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/privacy.html', quote: 'no sube tus rutinas a ningún servidor', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/privacy.html', quote: 'uploads none of your routines to any server', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/privacy.html', quote: 'Nada de tus rutinas, de sus nombres ni de tus notas llega a Google ni a ningún anunciante.', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/privacy.html', quote: 'Nothing of your routines, their names or your notes reaches Google or any advertiser.', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/support.html', quote: 'la app no envía tus rutinas a ningún sitio', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/support.html', quote: 'the app sends your routines nowhere', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/support.html', quote: 'nada de tus rutinas llega a Google', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/support.html', quote: 'nothing of your routines reaches Google', while: ROUTINES_ON_DEVICE },
+  { file: 'docs/index.html', quote: 'Sin cuenta: tus rutinas viven en tu dispositivo.', while: ROUTINES_ON_DEVICE, where: 'product page, the Marketing URL to be' },
+  { file: 'docs/index.html', quote: 'No account: your routines live on your device.', while: ROUTINES_ON_DEVICE, where: 'product page, the Marketing URL to be' },
+  { file: PLAY_LISTING, quote: '• Tus rutinas viven en tu teléfono, sin cuenta ni registro', while: ROUTINES_ON_DEVICE, where: 'Google Play, es-419 full description (the live one, to change in Play Console, and the draft)' },
+  { file: PLAY_LISTING, quote: '• Your routines live on your phone, no account or registration required', while: ROUTINES_ON_DEVICE, where: "Google Play, en-US full description: Google's automatic translation of the es-419 one" },
+  { file: PLAY_LISTING, quote: 'YOUR ROUTINES STAY ON YOUR PHONE', while: ROUTINES_ON_DEVICE, where: 'Google Play, en-US full description of its own, a draft for 1.0.1 (not entered)' },
+  { file: PLAY_LISTING, quote: '• No account, no sign-up: your routines are stored on your phone.', while: ROUTINES_ON_DEVICE, where: 'Google Play, en-US full description of its own, a draft for 1.0.1 (not entered)' },
 
-  { file: LISTING, quote: 'no analytics or crash reporting', while: NO_DATA, where: 'header' },
-  { file: LISTING, quote: '**No, we do not collect data from this app**', while: NO_DATA, where: 'App Privacy' },
+  { file: LISTING, quote: 'no analytics or crash reporting of its own', while: ONLY_ADS_DATA, where: 'header' },
   { file: LISTING, quote: '**No network code.**', while: ['networkCalls'], where: 'App Privacy' },
-  { file: LISTING, quote: 'the app sends no data (App Privacy: Data Not Collected)', while: NO_DATA, where: 'review Notes' },
-  { file: RECORD, quote: '**No, no recopilamos datos de esta app**', while: NO_DATA, where: '§7' },
-  { file: 'docs/privacy.html', quote: 'La versión actual no transmite ningún dato', while: NO_DATA },
-  { file: 'docs/privacy.html', quote: 'The current version transmits no data', while: NO_DATA },
-  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía ningún dato', while: NO_DATA, where: '§5' },
-  { file: 'docs/RELEASE-IOS.md', quote: '**No, no recopilamos datos de esta app**', while: NO_DATA, where: '§5' },
-  { file: 'CLAUDE.md', quote: 'iOS v1 collects nothing ("Data Not Collected" on the App Store)', while: NO_DATA },
+  { file: LISTING, quote: "Apart from what Google's ads SDK collects (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere.", while: [...ONLY_ADS_DATA, ...ROUTINES_ON_DEVICE], where: 'review Notes' },
+  { file: LISTING, quote: 'The ads are non-personalised, so there is no App Tracking Transparency prompt and no IDFA', while: ['tracking'], where: 'review Notes' },
+  { file: RECORD, quote: '**Sí, recopilamos datos de esta app**', while: ONLY_ADS_DATA, where: '§7, the ads SDK only' },
+  { file: 'docs/privacy.html', quote: 'La versión actual no envía estadísticas ni reportes de fallos: lo único que sale del teléfono es lo que recoge el SDK de anuncios de Google para mostrar el banner.', while: ONLY_ADS_DATA },
+  { file: 'docs/privacy.html', quote: "The current version sends no usage statistics or crash reports: the only data that leaves the phone is what Google's ads SDK collects to show the banner.", while: ONLY_ADS_DATA },
+  { file: 'docs/privacy.html', quote: 'Los anuncios son <strong>no personalizados</strong>', while: ['tracking'] },
+  { file: 'docs/privacy.html', quote: 'The ads are <strong>non-personalised</strong>', while: ['tracking'] },
+  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía nada propio: solo el SDK de anuncios de Google recoge datos', while: ONLY_ADS_DATA, where: '§5' },
+  { file: 'CLAUDE.md', quote: "On iOS the app collects nothing of its own: the only data that leaves the iPhone is what Google's ads SDK collects for the banner", while: ONLY_ADS_DATA },
+];
+
+/**
+ * The lines that said no data at all leaves the device, word for word as they were until TR-165 (owner decision
+ * 2026-12-13). Untrue while dataCollected is true: none may come back.
+ */
+const RETIRED: { file: string; quote: string }[] = [
+  { file: 'src/i18n/es.json', quote: '"localData": "Tus datos viven en tu dispositivo"' },
+  { file: 'src/i18n/en.json', quote: '"localData": "Your data lives on your device"' },
+  { file: LISTING, quote: '8. Tus datos viven en tu dispositivo' },
+  { file: LISTING, quote: '8. Tus datos se quedan en tu móvil' },
+  { file: LISTING, quote: '8. Your data lives on your device' },
+  { file: LISTING, quote: 'TUS DATOS, EN TU TELÉFONO' },
+  { file: LISTING, quote: 'TUS DATOS, EN TU MÓVIL' },
+  { file: LISTING, quote: 'YOUR DATA STAYS ON YOUR PHONE' },
+  { file: LISTING, quote: '**No, we do not collect data from this app**' },
+  { file: LISTING, quote: 'the app sends no data (App Privacy: Data Not Collected)' },
+  { file: LISTING, quote: 'This version has no in-app purchases, no subscriptions and no ads' },
+  { file: 'store/app-store/screenshots/README.md', quote: '"Tus datos viven en tu dispositivo" / "Your data lives on your device" footer' },
+  { file: 'docs/privacy.html', quote: '<h2>Tus datos viven en tu dispositivo</h2>' },
+  { file: 'docs/privacy.html', quote: '<h2>Your data lives on your device</h2>' },
+  { file: 'docs/privacy.html', quote: 'no sube tus datos a ningún servidor' },
+  { file: 'docs/privacy.html', quote: 'uploads nothing to any server' },
+  { file: 'docs/privacy.html', quote: 'La versión actual no transmite ningún dato' },
+  { file: 'docs/privacy.html', quote: 'The current version transmits no data' },
+  { file: 'docs/privacy.html', quote: 'No mostramos anuncios ni usamos identificadores publicitarios.' },
+  { file: 'docs/privacy.html', quote: 'No ads and no advertising identifiers.' },
+  { file: 'docs/support.html', quote: 'la app no los envía a ningún sitio' },
+  { file: 'docs/support.html', quote: 'the app sends them nowhere' },
+  { file: 'docs/index.html', quote: 'Sin cuenta: tus datos viven en tu dispositivo.' },
+  { file: 'docs/index.html', quote: 'No account: your data lives on your device.' },
+  { file: PLAY_LISTING, quote: '• Todo vive en tu teléfono, sin cuenta ni registro' },
+  { file: PLAY_LISTING, quote: '• Everything lives on your phone, no account or registration required' },
+  { file: PLAY_LISTING, quote: 'YOUR DATA STAYS ON YOUR PHONE' },
+  { file: PLAY_LISTING, quote: '• No account, no sign-up: everything is stored on your phone.' },
+  { file: RECORD, quote: '**No, no recopilamos datos de esta app**' },
+  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía ningún dato' },
+  { file: 'docs/RELEASE-IOS.md', quote: '**No, no recopilamos datos de esta app**' },
+  { file: 'CLAUDE.md', quote: 'iOS v1 collects nothing ("Data Not Collected" on the App Store)' },
 ];
 
 describe('App Store declarations: what the texts claim', () => {
@@ -1402,6 +1490,10 @@ describe('App Store declarations: what the texts claim', () => {
       }
     }
     expect(problems, 'texts that no longer match the declarations').toEqual([]);
+  });
+  it('never brings back a retired "no data leaves the device" line while data is collected', () => {
+    const back = HOLDS.dataCollected.holds ? [] : RETIRED.filter((r) => read(r.file).includes(r.quote)).map((r) => `${r.file}: "${r.quote}"`);
+    expect(back, 'dataCollected is true (the ads SDK, TR-165): rewrite these as the lines of CLAIMS say it now').toEqual([]);
   });
 });
 
@@ -1738,7 +1830,17 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
     { claim: 'supportsTablet is false', holds: d.supportsTablet === false, phrases: [['notes', 'routine tracker for iPhone'], ['notes', 'The app is for iPhone; on iPad it runs in iPhone compatibility mode.']] },
     { claim: 'pushNotifications is false', holds: d.pushNotifications === false, phrases: [['notes', 'reminders (local notifications only)']] },
     { claim: 'permissions has "notifications"', holds: d.permissions.includes('notifications'), phrases: [['notes', 'the notification permission is requested after a short explanation']] },
-    { claim: 'inAppPurchases and containsAds are false', holds: !d.inAppPurchases && !d.containsAds, phrases: [['notes', 'This version has no in-app purchases, no subscriptions and no ads']] },
+    { claim: 'inAppPurchases is false', holds: !d.inAppPurchases, phrases: [['notes', 'This version has no in-app purchases and no subscriptions.']] },
+    {
+      // TR-165: one banner at the end of Today and of Stats, "Report this ad" under it, and Google's form in Settings.
+      claim: 'containsAds is true: the banner of Today and Stats, its report link and "Ad privacy"',
+      holds: d.containsAds === true && todayScreen.includes('<AdSlot placement="today" />') && read('app/(tabs)/stats.tsx').includes('<AdSlot placement="stats" />') && read('src/ui/AdSlot.tsx').includes("t('ads.report')") && read('app/(tabs)/settings.tsx').includes("t('ads.privacy')"),
+      phrases: [
+        ['notes', 'It shows one small Google AdMob banner at the end of Today and at the end of Stats'],
+        ['notes', `under it, "${ui('en', 'ads.report')}" opens Mail with a report to ${d.supportEmail}`],
+        ['notes', `Settings shows "${ui('en', 'ads.privacy')}"`],
+      ],
+    },
     { claim: 'readsHealthData is false', holds: !d.readsHealthData, phrases: [['notes', 'reads no health data (no HealthKit)']] },
     {
       claim: 'the "Free day" screen of Today (today.freeDay)',

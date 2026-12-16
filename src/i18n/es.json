@@ -252,7 +252,7 @@
     "exportCsv": "Exportar CSV",
     "backup": "Respaldo",
     "deleteAll": "Borrar todos los datos",
-    "localData": "Tus datos viven en tu dispositivo",
+    "localData": "Tus rutinas viven en tu dispositivo",
     "pro": "TraceRoutine Pro",
     "proBody": "Actividades ilimitadas, widget de cuadrícula, estadísticas avanzadas, plantillas y compartir tu mes. Las frecuencias nunca se cobran.",
     "freeLimit": "Gratis: hasta {limit} actividades activas — te quedan {left}",
@@ -471,5 +471,21 @@
   "notFound": {
     "body": "Esta pantalla no existe.",
     "goToday": "Ir a Hoy"
+  },
+  "ads": {
+    "label": "Anuncio",
+    "report": "Reportar anuncio",
+    "reportNoMail": "No hay ninguna app de correo configurada. Escríbenos a {email} y cuéntanos qué anuncio era.",
+    "privacy": "Privacidad de anuncios",
+    "privacyHelp": "Cambia lo que aceptaste para los anuncios",
+    "reportSubject": "Reportar un anuncio · TraceRoutine",
+    "reportPrompt": "¿Qué tenía de malo este anuncio?",
+    "reportDetails": "Sobre el anuncio (lo escribe la app; no se envía nada más):",
+    "reportApp": "App",
+    "reportFormat": "Formato",
+    "reportBanner": "banner",
+    "reportUnit": "Bloque de anuncios",
+    "reportResponse": "Id de respuesta",
+    "reportSeen": "Reportado el"
   }
 }

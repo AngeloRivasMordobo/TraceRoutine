@@ -4,6 +4,8 @@
 
 The order and captions come from [`../LISTING.md`](../LISTING.md) ("Screenshot captions" and "Screenshots"). Upload the files in number order. If only 5 are uploaded, use 1, 2, 4, 5 and 6.
 
+**To retake before 1.0.1 goes up (TR-165, 2026-12-13):** `08-settings` in both languages, whose footer now reads "Tus rutinas viven en tu dispositivo" / "Your routines live on your device", and its 6.3-inch copy. A QA build shows Google's test banner at the end of Today and Stats: retake `01`, `04` and `06` only if the banner shows in the frame, and leave it out (it is a test ad) unless Angelo decides otherwise.
+
 **These files show the 1.0.1 screens.** They were taken before the review on a real iPhone (`docs/RELEASE-IOS.md` §4): if that review changes a screen, retake that one in both languages and make its 6.3-inch copy again. They are not in App Store Connect yet: the 6.3-inch `en-US/` set goes up with version 1.0.1 (`../APP-STORE-CONNECT.md` §8.3). The 1.0.0 set, the one entered on 2026-10-21, is in the repo's history up to commit `c309a61`. What changed from it:
 
 - every screen, in the dark theme: the tertiary words (Today's gesture hint, Month's help, the trend's axes, Settings' footer and carets, placeholders) and the tabs not shown read one step lighter (TR-147, TR-134);
@@ -39,4 +41,4 @@ The sample data is made up: [`../sample-data/sample-en.json`](../sample-data/sam
 | `05-month.png` | Month: October grid with done, minimum, skipped, not done and off days, today marked, 90% overall | Tu mes en una cuadrícula | Tu mes en una cuadrícula | Your month in one grid |
 | `06-stats.png` | Stats: 90% for October, per activity with the month's average on Read, Guitar and Meditate, best month, best and worst weekday (Tuesday, Friday), 12-week trend | Constancia, no rachas | Constancia, no rachas | Consistency, not streaks |
 | `07-reminders.png` | Settings on a fresh install: "Activar avisos" / "Turn on reminders" tapped, with the explanation "Un aviso, solo los días que toca" / "One heads-up, only on due days" | Un aviso, solo los días que toca | Un aviso, solo los días que toca | One heads-up, only on due days |
-| `08-settings.png` | Settings: language, theme, reminders on, morning summary, export, backup, privacy and the "Tus datos viven en tu dispositivo" / "Your data lives on your device" footer | Tus datos viven en tu dispositivo | Tus datos se quedan en tu móvil | Your data lives on your device |
+| `08-settings.png` | Settings: language, theme, reminders on, morning summary, export, backup, privacy and the "Tus rutinas viven en tu dispositivo" / "Your routines live on your device" footer (to retake: the files were captured before TR-165 changed the footer) | Tus rutinas viven en tu dispositivo | Tus rutinas se quedan en tu móvil | Your routines live on your device |
