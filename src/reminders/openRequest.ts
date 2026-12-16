@@ -14,14 +14,20 @@ export interface OpenRequest {
 }
 
 let pending: OpenRequest | null = null;
+/** How many times a reminder has asked for Today in this session (TR-165: Today shows no ad until the user leaves it). */
+let opens = 0;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 /** Ask for Today, pointing out `focus`. A newer tap replaces one still waiting. */
 export function requestToday(focus: string | null, routine?: string): void {
   pending = routine ? { focus, routine } : { focus };
+  opens += 1;
   emit();
 }
+
+/** How many reminders have opened Today in this session: Today's banner waits until the user leaves Today after the last one. */
+export const reminderOpens = (): number => opens;
 
 /** The request waiting, if any, left where it is. */
 export const peekOpenRequest = (): OpenRequest | null => pending;

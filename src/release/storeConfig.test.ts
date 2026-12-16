@@ -221,6 +221,11 @@ describe('Android permissions (TR-162)', () => {
   };
   const TEMPLATE = "Expo's template";
   /**
+   * Google's ads SDK (play-services-ads and the libraries it brings, from Maven, TR-165) declares the advertising ID
+   * permissions in its own AAR manifests, which Gradle merges into the app's and which no node_modules manifest shows.
+   */
+  const ADS_MAVEN = 'play-services-ads (Maven)';
+  /**
    * Every permission the Android build can declare: who declares it (Expo's template, which prebuild starts the
    * manifest from, or a shipped module's own manifest, "(debug)" for one only a development build merges), and what in
    * the app needs it. Build 1.0.0 declared every one. One nothing in the app uses is blocked: app.json's
@@ -230,11 +235,18 @@ describe('Android permissions (TR-162)', () => {
     'android.permission.POST_NOTIFICATIONS': { by: ['expo-notifications'], needs: 'the reminders: Android 13 and later ask for it before the first one' },
     'android.permission.RECEIVE_BOOT_COMPLETED': { by: ['expo-notifications'], needs: "the reminders after a restart: expo-notifications plans them again, and the reminder task's receiver (expo-task-manager) listens for it too" },
     'android.permission.VIBRATE': { by: [TEMPLATE, 'expo-haptics'], needs: 'the light tap of done and the minimum (expo-haptics, TR-40)' },
-    'android.permission.INTERNET': { by: [TEMPLATE, '@sentry/react-native', 'expo-file-system'], needs: 'a development build loading its JavaScript, and PostHog and Sentry once a build carries their keys (TR-104)' },
-    'android.permission.ACCESS_NETWORK_STATE': { by: ['@sentry/react-native'], needs: 'Sentry, which waits for a connection to send a crash report' },
+    'android.permission.INTERNET': { by: [TEMPLATE, '@sentry/react-native', 'expo-file-system', 'react-native-google-mobile-ads'], needs: 'the banner (TR-165), a development build loading its JavaScript, and PostHog and Sentry once a build carries their keys (TR-104)' },
+    'android.permission.ACCESS_NETWORK_STATE': { by: ['@sentry/react-native', 'react-native-google-mobile-ads'], needs: 'the ads SDK, which asks for a banner only with a connection, and Sentry, which waits for one to send a crash report' },
+    'android.permission.WAKE_LOCK': { by: ['react-native-google-mobile-ads'], needs: "the ads SDK (TR-165), which declares it for its own work in the background; it was on 1.0.0's Play page already (\"prevent device from sleeping\")" },
     'android.permission.READ_EXTERNAL_STORAGE': { by: [TEMPLATE, 'expo-file-system'], unused: "a backup or a CSV is written in the app's cache and handed to the share sheet, and an import reads the copy the file picker leaves in the cache" },
     'android.permission.WRITE_EXTERNAL_STORAGE': { by: [TEMPLATE, 'expo-file-system'], unused: 'the same: nothing is written outside the app' },
     'android.permission.SYSTEM_ALERT_WINDOW': { by: [TEMPLATE, 'react-native (debug)'], unused: "nothing draws over other apps; in a development build only React Native's performance monitor would" },
+    // Owner decision 2026-12-13 (TR-165): every ad is non-personalised, so the advertising ID and Android's Privacy
+    // Sandbox APIs are not used, and Play Console's "Advertising ID" stays "No" (store/google-play/GOOGLE-PLAY-CONSOLE.md).
+    'com.google.android.gms.permission.AD_ID': { by: [ADS_MAVEN], unused: 'every ad is non-personalised (src/ads/policy.ts): no advertising ID is read' },
+    'android.permission.ACCESS_ADSERVICES_AD_ID': { by: [ADS_MAVEN], unused: "the same, through Android's Privacy Sandbox" },
+    'android.permission.ACCESS_ADSERVICES_ATTRIBUTION': { by: [ADS_MAVEN], unused: 'no ad attribution: the app measures no installs or conversions' },
+    'android.permission.ACCESS_ADSERVICES_TOPICS': { by: [ADS_MAVEN], unused: 'no interest-based ads (Topics): every ad is non-personalised' },
   };
   const BLOCKED = Object.keys(PERMISSIONS).filter((p) => PERMISSIONS[p].unused).sort();
   const RECORD = 'store/google-play/GOOGLE-PLAY-CONSOLE.md §2 says what the build declares: update it with this table';
@@ -274,22 +286,32 @@ describe('Android permissions (TR-162)', () => {
     return out;
   }
 
-  it('blocks storage and drawing over other apps, which nothing in the app uses, and nothing else', () => {
-    // Build 1.0.0's Google Play page listed them: "read the contents of your USB storage", "modify or delete the contents of
-    // your USB storage" and "draw over other apps" (store/google-play/LISTING.md).
-    expect(appJson.expo.android.blockedPermissions).toEqual(['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE', 'android.permission.SYSTEM_ALERT_WINDOW']);
+  it('blocks storage, drawing over other apps and the advertising ID, which nothing in the app uses, and nothing else', () => {
+    // Build 1.0.0's Google Play page listed the first three: "read the contents of your USB storage", "modify or delete
+    // the contents of your USB storage" and "draw over other apps" (store/google-play/LISTING.md). The advertising ID
+    // ones came with the ads SDK (TR-165, owner decision 2026-12-13: non-personalised ads only).
+    expect(appJson.expo.android.blockedPermissions).toEqual([
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'com.google.android.gms.permission.AD_ID',
+      'android.permission.ACCESS_ADSERVICES_AD_ID',
+      'android.permission.ACCESS_ADSERVICES_ATTRIBUTION',
+      'android.permission.ACCESS_ADSERVICES_TOPICS',
+    ]);
     expect([...appJson.expo.android.blockedPermissions].sort()).toEqual(BLOCKED);
     for (const [permission, { needs, unused }] of Object.entries(PERMISSIONS)) expect(!!needs !== !!unused, `${permission}: what needs it, or why nothing does`).toBe(true);
   });
 
   it("knows every permission Expo's template or a shipped module declares, and who declares it", async () => {
-    const table = Object.fromEntries(Object.entries(PERMISSIONS).map(([permission, { by }]) => [permission, [...by].sort()]));
+    // The ads SDK's Maven libraries are not in node_modules: what they declare is checked blocked, below and above.
+    const table = Object.fromEntries(Object.entries(PERMISSIONS).filter(([, { by }]) => !by.includes(ADS_MAVEN)).map(([permission, { by }]) => [permission, [...by].sort()]));
     expect(await declared(), `a module declares a new permission, or no longer one: say what needs it or block it. ${RECORD}`).toEqual(table);
   });
 
-  it('never blocks one the reminders, their task after a restart, the haptics or the network need', async () => {
+  it('never blocks one the reminders, their task after a restart, the haptics, the network or the banner need', async () => {
     const manifests = await moduleManifests();
-    for (const name of ['expo-notifications', 'expo-task-manager', 'expo-haptics', '@sentry/react-native']) {
+    for (const name of ['expo-notifications', 'expo-task-manager', 'expo-haptics', '@sentry/react-native', 'react-native-google-mobile-ads']) {
       const theirs = manifests.filter((m) => m.by === name).flatMap((m) => usesPermissions(m.xml));
       expect(theirs.filter((p) => BLOCKED.includes(p)), name).toEqual([]);
     }

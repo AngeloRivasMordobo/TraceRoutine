@@ -15,7 +15,7 @@ import type { CellLook, Theme } from './tokens';
 
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
 
-const { ACTIVITY_COLOR_KEYS, accentRamp, activityColor, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine, withAppearance } = await import('./tokens');
+const { ACTIVITY_COLOR_KEYS, accentRamp, activityColor, activityColors, cellFocusRing, cellLook, DISABLED_OPACITY, dark, fieldFocus, fieldRest, focusRing, light, mix, neutral, PRESS_SCALE, pressScale, rgba, STATE_TINT, stateFill, stateInk, stateLine, withAppearance } = await import('./tokens');
 
 /** WCAG relative luminance of a #rrggbb colour, or of an `rgb(r, g, b)` (from mix()). */
 function luminance(colour: string): number {
@@ -173,6 +173,14 @@ describe('interaction states, defined once (TR-150)', () => {
     // It drew the border alone. The ring is the one a control takes for keyboard focus; a field takes it from a tap too.
     for (const th of [dark, light]) expect(fieldFocus(th)).toEqual({ borderColor: th.accent, ...focusRing(th) });
     expect(fieldFocus(light)).toMatchObject({ outlineWidth: 2, outlineColor: light.accent, outlineOffset: 2 });
+  });
+  it('gives a text field its ring from the start, unseen, so that focus changes nothing but colours (TR-173)', () => {
+    // An outline that came with focus made Android drop the field's padding, and its words jumped against the border.
+    for (const th of [dark, light]) {
+      expect(fieldRest(th)).toEqual({ ...fieldFocus(th), outlineColor: 'transparent', borderColor: undefined });
+      const changed = Object.entries(fieldFocus(th)).filter(([key, value]) => (fieldRest(th) as Record<string, unknown>)[key] !== value).map(([key]) => key);
+      expect(changed).toEqual(['borderColor', 'outlineColor']);
+    }
   });
   it('types every word of the app into the shared Input, so every field takes that look', () => {
     // The editor's fields, the value and a day's note, the words for "Other" and the word that confirms Delete all data.

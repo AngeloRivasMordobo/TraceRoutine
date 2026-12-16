@@ -209,9 +209,24 @@ describe('store listing: app information', () => {
     expect(md).toContain('`2026 MORDOBO TECHNOLOGIES LLC`');
     expect(md).toContain('`CTC5PRH3D3`');
   });
-  it('declares no data collected and no tracking, as the iOS build does', () => {
-    expect(md).toContain('**No, we do not collect data from this app**');
+  it("declares the data Google's ads SDK collects, none linked and none used for tracking, as the iOS build does", () => {
+    // From 1.0.1 (TR-165, owner decision 2026-12-13) the binary carries Google Mobile Ads: App Privacy lists what Google
+    // publishes for its SDK. Every ad is non-personalised (src/ads/policy.ts), so nothing is linked and nothing tracks.
+    expect(md).toContain('**Yes, we collect data from this app**');
+    expect(md).not.toContain('**No, we do not collect data from this app**');
     expect(md).toContain('Tracking: **No**');
+    const privacy = md.slice(md.indexOf('## App Privacy'), md.indexOf('## Age rating'));
+    const types = [...privacy.matchAll(/^\| ([A-Z][\w ]+ › [\w ]+?)(?: \(.*?\))? \| ([^|]+) \| (\w+) \| (\w+) \|$/gm)];
+    expect(types.map((m) => m[1])).toEqual([
+      'Location › Coarse Location',
+      'Identifiers › Device ID',
+      'Usage Data › Product Interaction',
+      'Usage Data › Advertising Data',
+      'Diagnostics › Crash Data',
+      'Diagnostics › Performance Data',
+      'Diagnostics › Other Diagnostic Data',
+    ]);
+    for (const [, type, , linked, tracking] of types) expect([type, linked, tracking]).toEqual([type, 'No', 'No']);
   });
   it('keeps the review notes in English with no sign-in, and the non-medical notice', () => {
     expect(notes).toContain('There is no account or sign-in');

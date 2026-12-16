@@ -2204,7 +2204,9 @@ describe('A text field being typed in (TR-150)', () => {
         expect(rest).toHaveLength(6);
         for (const tag of rest) {
           expect(tag).toContain(`data-border-color="${th.line}"`);
-          expect(tag).not.toContain('data-outline-color');
+          // The ring is there from the start, unseen, and no tint of React Native's hides it once it is the accent (TR-173).
+          expect(tag).toContain('data-outline-color="transparent"');
+          expect(tag).toContain('data-untinted="true"');
         }
         focus.all = true;
         const typed = fields(render(Editor, 'android', 'en', mode).html);

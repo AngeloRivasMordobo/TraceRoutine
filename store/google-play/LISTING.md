@@ -7,7 +7,7 @@ Los textos de la ficha de TraceRoutine en Google Play (`app.traceroutine`) tal c
 - **Idiomas**: la ficha está en **español (Latinoamérica), es-419**, su idioma predeterminado. El inglés que muestra la página con `hl=en_US` es la **traducción automática de Google Play**, no una ficha introducida: los datos de la página dicen que se tradujo de "Spanish (Latin America)" a "English (United States)", su descripción breve pasa de los 80 caracteres que admite Play y se le nota la máquina ("RELAXABLE REMINDERS" por "RECORDATORIOS TRANQUILOS"). Que no haya una traducción introducida: (verificar en Play Console) → Traducciones.
 - **Lo que no está aquí**: el gráfico de funciones y las capturas de Play, y los datos de contacto del desarrollador que muestra la página. El correo es el del §1 del registro; el teléfono y la dirección no se escriben en este repositorio, que es público. El icono de la ficha que hay que subir con la 1.0.1 sí está: `store/google-play/icon-512.png` (TR-72, [§4 del registro](GOOGLE-PLAY-CONSOLE.md#4-versión-101-por-introducir)); el que se ve hoy en la página es el de la 1.0.0.
 - **Para la 1.0.1** (al final de este archivo, por introducir): las notas de la versión en es-419 y en-US, un borrador de la ficha es-419 sin jerga y una ficha en inglés propia. `src/release/playListing.test.ts` comprueba sus límites y sus cifras como las de la ficha publicada.
-- **Al cambiar la ficha** en Play Console: copiar aquí el texto nuevo el mismo día, con la fecha, y una línea en el historial del registro. La frase de "sin cuenta" y "tus datos en tu teléfono" está en `CLAIMS` (`src/release/appStoreDeclarations.test.ts`), y las cifras que cita la descripción (5 activas, 12 semanas) se comparan con el código en `src/release/playListing.test.ts`.
+- **Al cambiar la ficha** en Play Console: copiar aquí el texto nuevo el mismo día, con la fecha, y una línea en el historial del registro. La frase de "sin cuenta" y "tus rutinas en tu teléfono" está en `CLAIMS` (hasta TR-165 decía que todo vivía en el teléfono; esa línea, en `RETIRED`, no puede volver mientras la app lleve anuncios) (`src/release/appStoreDeclarations.test.ts`), y las cifras que cita la descripción (5 activas, 12 semanas) se comparan con el código en `src/release/playListing.test.ts`.
 
 ---
 
@@ -59,7 +59,7 @@ ESTADÍSTICAS QUE AYUDAN
 • Tendencia de 12 semanas
 
 TUS DATOS SON TUYOS
-• Todo vive en tu teléfono, sin cuenta ni registro
+• Tus rutinas viven en tu teléfono, sin cuenta ni registro
 • Exporta CSV o guarda un respaldo JSON para cambiar de teléfono
 • Español e inglés · Tema oscuro y claro
 
@@ -68,7 +68,7 @@ Gratis hasta 5 actividades activas.
 TraceRoutine no es un dispositivo médico y no diagnostica, trata ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional de la salud.
 ```
 
-(verificar en Play Console)
+(verificar en Play Console) **Una línea por cambiar (TR-165, 2026-12-13)**: la primera viñeta de "TUS DATOS SON TUYOS" ya está aquí con el texto nuevo, "• Tus rutinas viven en tu teléfono, sin cuenta ni registro". La publicada dice que todo vive en el teléfono, y deja de ser verdad con el build que lleva el SDK de anuncios de Google, que recoge datos del dispositivo. Se cambia en Play Console (Ficha principal → Descripción completa, pasa por revisión) antes de que ese build llegue a producción, o se introduce el borrador es-419 de abajo, que ya la lleva.
 
 ### Notas de la versión 1.0.0 (máx. 500)
 
@@ -118,7 +118,7 @@ HELPFUL STATISTICS
 • 12-week trend
 
 YOUR DATA IS YOURS
-• Everything lives on your phone, no account or registration required
+• Your routines live on your phone, no account or registration required
 • Export CSV or save a JSON backup to switch phones
 • Spanish and English • Dark and light themes
 
@@ -126,6 +126,8 @@ Free for up to 5 active activities.
 
 TraceRoutine is not a medical device and does not diagnose, treat, or prevent any condition. Medication or treatment reminders are for organizational purposes only; always consult a healthcare professional.
 ```
+
+La viñeta "• Your routines live on your phone, no account or registration required" es la traducción que se espera de la viñeta es-419 nueva (TR-165); hoy la página muestra la de la publicada, que dice que todo vive en el teléfono. Google la vuelve a traducir cuando cambie la es-419.
 
 ## Lo que dice la página pública (27 de noviembre de 2026)
 
@@ -220,7 +222,7 @@ ESTADÍSTICAS QUE AYUDAN
 • Tendencia de 12 semanas
 
 TUS DATOS SON TUYOS
-• Todo vive en tu teléfono, sin cuenta ni registro
+• Tus rutinas viven en tu teléfono, sin cuenta ni registro
 • Exporta CSV o guarda un respaldo JSON para cambiar de teléfono
 • Fechas de inicio y fin, con atajos de 21 días, 4 semanas o 3 meses
 • Español e inglés · Tema oscuro, claro o automático
@@ -271,8 +273,8 @@ Consistency is measured over the days that were due: the minimum counts, off day
 REMINDERS WITHOUT NAGGING
 One heads-up per activity, only on the days it's due. The optional morning summary folds today's list into a single notification. From an activity's notification you can mark it done or minimum without opening the app.
 
-YOUR DATA STAYS ON YOUR PHONE
-• No account, no sign-up: everything is stored on your phone.
+YOUR ROUTINES STAY ON YOUR PHONE
+• No account, no sign-up: your routines are stored on your phone.
 • Export to CSV, which opens in Excel or Sheets, or save a JSON backup to switch phones without losing anything.
 • Delete all your data from Settings whenever you like.
 

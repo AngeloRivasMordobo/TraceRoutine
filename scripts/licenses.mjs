@@ -32,8 +32,8 @@ const OPENINGS = [
 ];
 
 /**
- * A license file split into the copyright lines at its head (after a title such as "MIT License", if any) and the
- * license itself, from the first line that is neither.
+ * A license file split into the copyright lines at its head (after a title such as "MIT License", if any, and its
+ * underline) and the license itself, from the first line that is none of these.
  * @param {string} text
  * @returns {{ copyright: string[]; body: string }}
  */
@@ -47,6 +47,7 @@ export function splitLicense(text) {
     if (!line) continue;
     if (COPYRIGHT.test(line)) copyright.push(line);
     else if (!titled && !copyright.length && line.length <= 40 && /licen[cs]e/i.test(line)) titled = true;
+    else if (titled && !copyright.length && /^[-=_*]{3,}$/.test(line)) continue; // the title's underline (react-native-google-mobile-ads)
     else break;
   }
   return { copyright, body: lines.slice(i).join('\n').trim() };

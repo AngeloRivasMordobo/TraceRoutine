@@ -10,6 +10,7 @@ import { clock, todayEntries, type TodayEntry } from '@/src/routines/routineMode
 import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useActivity, useAppStore, useLog, useLogLookup, useTimer } from '@/src/store/appStore';
 import { counts, timeLeft, type ActivityTimer } from '@/src/timer/timerModel';
+import { AdSlot } from '@/src/ui/AdSlot';
 import type { TodayLayout } from '@/src/ui/appearance';
 import { AreaFilter, useShownActivities, useShownArea } from '@/src/ui/AreaFilter';
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
@@ -236,6 +237,9 @@ export default function TodayScreen() {
                 <WellnessPicker date={today} ground={th.bg} />
               </View>
             )}
+            {/* The banner (TR-165): after everything Today lists, never between rows, and no space until an ad has
+                loaded, so no row moves under a finger. Not while a reminder opened Today (src/ads/policy.ts). */}
+            {hasActive && <AdSlot placement="today" />}
           </>
         }
       />

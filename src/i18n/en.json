@@ -361,7 +361,7 @@
     "exportCsv": "Export CSV",
     "backup": "Backup",
     "deleteAll": "Delete all data",
-    "localData": "Your data lives on your device",
+    "localData": "Your routines live on your device",
     "pro": "TraceRoutine Pro",
     "proBody": "Unlimited activities, grid widget, advanced stats, templates and month sharing. Frequencies are never paid.",
     "freeLimit": "Free: up to {limit} active activities — {left} left",
@@ -812,5 +812,21 @@
     "leftPhraseMore": "What do I have left today in {app}",
     "activity": "Activity",
     "which": "Which activity?"
+  },
+  "ads": {
+    "label": "Ad",
+    "report": "Report this ad",
+    "reportNoMail": "No mail app is set up. Write to {email} and tell us which ad it was.",
+    "privacy": "Ad privacy",
+    "privacyHelp": "Change what you agreed to for ads",
+    "reportSubject": "Report an ad · TraceRoutine",
+    "reportPrompt": "What was wrong with this ad?",
+    "reportDetails": "About the ad (written in by the app, nothing else is sent):",
+    "reportApp": "App",
+    "reportFormat": "Format",
+    "reportBanner": "banner",
+    "reportUnit": "Ad unit",
+    "reportResponse": "Response id",
+    "reportSeen": "Reported at"
   }
 }
