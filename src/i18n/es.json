@@ -763,6 +763,7 @@
     "twoWeeks": "2 semanas",
     "pick": "Elegir día",
     "lastDay": "Último día en pausa",
+    "summary": "En pausa {dates}",
     "now": "En pausa",
     "next": "Próximas",
     "past": "Anteriores",

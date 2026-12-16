@@ -3498,7 +3498,7 @@ describe('Pauses (TR-167)', () => {
       expect(route.navigated).toEqual(['/pauses']);
       const { text, html } = render(Pauses, os, 'en');
       expect(text).toContain('Paused days are not due, send no reminder and do not count, for or against you.');
-      expect(text).toContain('Paused now Aug 27 to Sep 2');
+      expect(text).toContain('Paused Aug 27 to Sep 2');
       expect(chosen(html)).toEqual(['All', 'Walk', 'Read', '1 week']);
       pressId('pause-create');
       expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-27', to: '2026-09-02' }], [{ from: '2026-08-27', to: '2026-09-02' }]]);

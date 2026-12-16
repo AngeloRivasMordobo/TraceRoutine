@@ -150,7 +150,7 @@ export default function PausesScreen() {
                 <DateField testID="pause-to" value={pause.to ?? from} min={from} onChange={setPicked} accessibilityLabel={t('pauses.lastDay')} />
               </View>
             )}
-            <Text style={[styles.dates, { color: th.muted }]}>{`${t('pauses.now')} ${pauseDates(pause)}`}</Text>
+            <Text style={[styles.dates, { color: th.muted }]}>{t('pauses.summary', { dates: pauseDates(pause) })}</Text>
             <Button testID="pause-create" label={t('pauses.pause')} onPress={create} style={styles.create} />
           </View>
         ) : (

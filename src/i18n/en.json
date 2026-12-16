@@ -763,6 +763,7 @@
     "twoWeeks": "2 weeks",
     "pick": "Pick a day",
     "lastDay": "Last paused day",
+    "summary": "Paused {dates}",
     "now": "Paused now",
     "next": "Coming up",
     "past": "Past",
