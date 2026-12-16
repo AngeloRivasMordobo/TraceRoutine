@@ -677,6 +677,23 @@
     "nothingDue": "Nothing in this routine is due today.",
     "backToToday": "Back to Today"
   },
+  "timer": {
+    "open": "Timer",
+    "minutes": "Minutes",
+    "adds": "Today already has {value} min. These are added to them.",
+    "day": "Today: {value} min",
+    "logNow": "Log {n} min",
+    "discard": "Discard",
+    "logged": "{name}: {n} min logged",
+    "notify": "Tell me when it ends",
+    "upTitle": "Time's up",
+    "upBody": "{name} · {n} min",
+    "left": "{time} left",
+    "stopped": "stopped, {time} left",
+    "otherTitle": "There is already a timer",
+    "otherBody": "{name} has run {n} min. They are logged, and this one starts.",
+    "otherOk": "Log and start"
+  },
   "pauses": {
     "title": "Pauses",
     "back": "Back",

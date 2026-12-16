@@ -5,9 +5,10 @@ import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, inWindow, isDue, isHit, isPaused, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup, type PauseGroup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
-import { todayEntries, type TodayEntry } from '@/src/routines/routineModel';
+import { clock, todayEntries, type TodayEntry } from '@/src/routines/routineModel';
 import { routineDetail } from '@/src/routines/routineText';
-import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
+import { appStore, useActivity, useAppStore, useLog, useLogLookup, useTimer } from '@/src/store/appStore';
+import { counts, timeLeft, type ActivityTimer } from '@/src/timer/timerModel';
 import type { TodayLayout } from '@/src/ui/appearance';
 import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
@@ -69,6 +70,7 @@ export default function TodayScreen() {
   const layout = useAppStore((s) => s.todayLayout);
   const blocks = layout === 'blocks';
   const wellness = useAppStore((s) => s.wellness);
+  const timer = useTimer();
   useAppStore((s) => s.lang);
   const L = useLogLookup();
   // Keyboard focus draws Nocturne's ring on every control here, as tokens.ts defines it (TR-150).
@@ -179,6 +181,7 @@ export default function TodayScreen() {
                 <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.emptyTitle')}</Text>
               </View>
             )}
+            {timer && <TimerEntry key={timer.activityId} timer={timer} />}
           </View>
         }
         renderItem={({ item: row }) =>
@@ -287,6 +290,41 @@ function RoutineEntry({ entry }: { entry: TodayEntry }) {
 }
 
 /**
+ * The timer that is on (TR-168), with the time left, over the list: a tap opens it. It draws itself again each second,
+ * and the rest of Today stays as it is.
+ */
+function TimerEntry({ timer }: { timer: ActivityTimer }) {
+  const th = useTheme();
+  const router = useRouter();
+  const ui = usePressState();
+  const activity = useActivity(timer.activityId);
+  const [now, setNow] = useState(() => Date.now());
+  const counting = counts(timer, now);
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  if (!activity) return null;
+  const line = t(counting ? 'timer.left' : 'timer.stopped', { time: clock(timeLeft(timer, now)) });
+  return (
+    <Pressable
+      testID="today-timer"
+      accessibilityRole="button"
+      accessibilityLabel={`${activity.name}, ${line}`}
+      onPress={() => router.navigate({ pathname: '/timer', params: { activity: activity.id } })}
+      {...ui.handlers}
+      style={[styles.routine, { borderColor: th.accentLine, backgroundColor: stateFill(th, 'primary', ui) }, ui.focused && focusRing(th)]}>
+      <UIIcon name="timer" color={th.accentText} size={15} />
+      <Text style={[styles.routineName, { color: th.text }]}>
+        {activity.name}
+        <Text style={[styles.routineDetail, { color: th.subtle }]}>{` · ${line}`}</Text>
+      </Text>
+      <UIIcon name="forward" color={th.faint} size={13} />
+    </Pressable>
+  );
+}
+
+/**
  * A row of "Coming up": a tap opens the activity's editor. Pressed or hovered it takes a secondary control's tint,
  * which the canvas leaves out; keyboard focus rings it inside, as a row it is (TR-150).
  */
@@ -385,6 +423,8 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   const checkUi = usePressState();
   const menuUi = usePressState();
   const hit = st === 'done' || st === 'min';
+  /** An activity logged in minutes can be timed (TR-168). */
+  const openTimer = a.record === 'minutes' ? () => router.navigate({ pathname: '/timer', params: { activity: a.id } }) : undefined;
 
   const pan = useMemo(() => {
     // The row springs back once let go; under Reduce Motion it is put back at once (TR-75).
@@ -462,9 +502,10 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   // The sheets a row or a tile opens: the skip sheet or the value sheet, and the menu.
   const sheets = (
     <>
-      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} />}
+      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} onTimer={openTimer} />}
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={a.name}>
         <Button testID="row-menu-minimum" label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
+        {openTimer && <Button testID="row-menu-timer" label={t('timer.open')} variant="secondary" onPress={() => { setSheet(null); openTimer(); }} />}
         <Button testID="row-menu-skip" label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
         <Button label={t('today.edit')} variant="ghost" onPress={() => { setSheet(null); router.push({ pathname: '/editor', params: { id: a.id } }); }} />
       </Sheet>

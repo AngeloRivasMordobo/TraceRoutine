@@ -714,3 +714,37 @@ describe('midnight with the app open (TR-160)', () => {
     });
   }
 });
+
+describe('the end of a timer (TR-168)', () => {
+  const reading: Activity = { ...gym, id: 'read', name: 'Read', record: 'minutes', reminder: null };
+  const ID = `timer:read:${DAY}`;
+  for (const os of ['ios', 'android'] as const) {
+    it(`is planned with the reminders, says how long it was, and goes when the timer is paused or dropped (${os})`, async () => {
+      disk.activities = [gym, reading];
+      const app = await start(os);
+      app.appStore.startTimer('read', 20, Date.now());
+      await app.rescheduleReminders();
+      await app.rescheduleReminders(); // any change plans everything again
+      expect(native.scheduled.filter((id) => id === ID)).toHaveLength(1);
+      expect(native.scheduled).toContain(`act:gym:${DAY}`);
+      expect(native.contentOf[ID]).toEqual({ title: "Time's up", body: 'Read · 20 min', data: { activityId: 'read', date: DAY, timer: true }, at: Date.now() + 20 * 60_000 });
+      expect(native.categoryOf[ID]).toBeUndefined(); // no Done: the app logs the minutes itself
+      app.appStore.toggleTimer(Date.now() + 1000);
+      await app.rescheduleReminders();
+      expect(native.scheduled).not.toContain(ID);
+      app.appStore.toggleTimer(Date.now() + 1000);
+      await app.rescheduleReminders();
+      expect(native.scheduled).toContain(ID);
+      app.appStore.discardTimer();
+      await app.rescheduleReminders();
+      expect(native.scheduled).not.toContain(ID);
+    });
+  }
+  it('opens Today at its activity when tapped, and logs nothing itself', async () => {
+    disk.activities = [reading];
+    const app = await start('ios');
+    await app.handleResponse(app.fromListener(tap('expo.modules.notifications.actions.DEFAULT', ID, { activityId: 'read', date: DAY, timer: true })));
+    expect(app.takeOpenRequest()).toEqual({ focus: 'read' });
+    expect(disk.writes).toEqual([]);
+  });
+});

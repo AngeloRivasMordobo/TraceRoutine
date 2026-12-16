@@ -255,7 +255,7 @@ export function clock(ms: number): string {
  * least 1, when a timer ran; with no timer, or one never started, it logs no value. One logged as an amount, or as a
  * check alone, logs no value: a timer says nothing about pages.
  */
-export function timedValue(activity: Activity, timer: Timer | undefined, now: number, minutes: number | null): number | null {
+export function timedValue(activity: Pick<Activity, 'record'>, timer: Timer | undefined, now: number, minutes: number | null): number | null {
   if (activity.record !== 'minutes' || !timer || minutes === null) return null;
   const ran = ranMs(timer, now, minutes);
   return ran > 0 ? Math.max(1, Math.round(ran / MINUTE_MS)) : null;

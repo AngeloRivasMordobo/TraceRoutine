@@ -677,6 +677,23 @@
     "nothingDue": "Hoy no toca nada de esta rutina.",
     "backToToday": "Volver a Hoy"
   },
+  "timer": {
+    "open": "Temporizador",
+    "minutes": "Minutos",
+    "adds": "Hoy ya tienes {value} min. Estos se suman.",
+    "day": "Hoy: {value} min",
+    "logNow": "Anotar {n} min",
+    "discard": "Descartar",
+    "logged": "{name}: {n} min anotados",
+    "notify": "Avisarme al terminar",
+    "upTitle": "Se acabó el tiempo",
+    "upBody": "{name} · {n} min",
+    "left": "quedan {time}",
+    "stopped": "detenido, quedan {time}",
+    "otherTitle": "Ya hay un temporizador",
+    "otherBody": "{name} lleva {n} min. Se anotan y empieza este.",
+    "otherOk": "Anotar y empezar"
+  },
   "pauses": {
     "title": "Pausas",
     "back": "Volver",

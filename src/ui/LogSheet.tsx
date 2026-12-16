@@ -20,8 +20,11 @@ const REASONS = ['noTime', 'sick', 'travel', 'other'] as const;
 /** A day's note is a few words (TR-121): it is capped at the length of a short message. */
 const NOTE_MAX = 140;
 
-/** `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. */
-export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void }) {
+/**
+ * `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. `onTimer`
+ * opens the activity's timer in place of writing the minutes (TR-168): Today passes it for one logged in minutes.
+ */
+export function LogSheet({ activity, date, mode, visible, onClose, onDone, onTimer }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void; onTimer?: () => void }) {
   const th = useTheme();
   const log = useLog(activity.id, date);
   // The sheet is mounted only while open, so initial state is read once per opening.
@@ -132,6 +135,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
         </View>
       )}
       <Button testID="log-confirm" label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
+      {mode === 'value' && onTimer && <Button testID="log-timer" label={t('timer.open')} variant="secondary" onPress={() => { onClose(); onTimer(); }} />}
       {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); trackDone(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>

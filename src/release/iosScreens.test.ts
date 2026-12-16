@@ -142,6 +142,7 @@ vi.mock('expo-haptics', () => ({
   selectionAsync: async () => { haptics.played.push('selection'); },
   performAndroidHapticsAsync: async (type: string) => { haptics.played.push(`android:${type}`); },
 }));
+vi.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));
 /** The haptic of each moment on each platform (src/ui/haptics.ts): done, a save and a Month tap. */
 const FEEL = {
   done: { ios: 'impact:light', android: 'android:confirm' },
@@ -3217,6 +3218,114 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       expect(isArchived('read')).toBe(false);
     });
   }
+});
+
+describe("The timer of an activity logged in minutes (TR-168)", () => {
+  let TimerScreen: ComponentType;
+  const NOW = new Date('2026-08-27T12:00:00').getTime();
+  beforeAll(async () => {
+    TimerScreen = (await import('../../app/timer')).default;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+    appStore.upsertActivity({ ...newDraft('read', '2026-08-01'), name: 'Read', reminder: null, record: 'minutes', freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('tidy', '2026-08-01'), name: 'Tidy', reminder: null, record: 'minutes', freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    route.params = { activity: 'read' };
+  });
+  afterEach(() => {
+    route.params = {};
+    appStore.discardTimer();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const later = (minutes: number) => vi.setSystemTime(NOW + minutes * 60_000);
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+  const logOf = (id: string) => appStore.getState().logs[`${id}|2026-08-27`];
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`is offered by Today where minutes are logged, and nowhere else (${os})`, () => {
+      const opened: string[] = [];
+      const sheet = (onTimer?: () => void) =>
+        function ValueSheet() {
+          return createElement(LogSheet, { activity: appStore.getState().activities.find((a) => a.id === 'read')!, date: '2026-08-27', mode: 'value', visible: true, onClose: () => { opened.push('closed'); }, onTimer });
+        };
+      expect(render(sheet(() => { opened.push('timer'); }), os, 'es').text).toContain('Temporizador');
+      pressId('log-timer');
+      expect(opened).toEqual(['closed', 'timer']);
+      expect(render(sheet(), os, 'es').text).not.toContain('Temporizador');
+    });
+    it(`counts down, pauses and logs the minutes it ran (${os})`, () => {
+      const { text } = render(TimerScreen, os, 'en');
+      expect(text).toContain('Read 20:00');
+      expect(text).toContain('Start timer');
+      pressId('timer-start');
+      expect(appStore.timer()).toEqual({ activityId: 'read', date: '2026-08-27', minutes: 20, timer: { ranMs: 0, since: NOW } });
+      later(7);
+      const counting = render(TimerScreen, os, 'en').text;
+      expect(counting).toContain('Read 13:00 Pause');
+      expect(counting).toContain('Log 7 min Discard');
+      expect(render(Today, os, 'en').text).toContain('Read · 13:00 left');
+      press('Read, 13:00 left');
+      expect(route.navigated).toEqual([{ pathname: '/timer', params: { activity: 'read' } }]);
+      render(TimerScreen, os, 'en');
+      pressId('timer-toggle');
+      later(30);
+      expect(render(Today, os, 'es').text).toContain('Read · detenido, quedan 13:00');
+      expect(render(TimerScreen, os, 'es').text).toContain('Read 13:00 Continuar');
+      pressId('timer-log');
+      expect(logOf('read')).toMatchObject({ state: 'done', value: 7 });
+      expect(appStore.timer()).toBeNull();
+      expect(currentToast()).toBe('Read: 7 min anotados');
+      expect(haptics.played.at(-1)).toBe(FEEL.done[os]);
+    });
+  }
+  it('starts at the last minutes logged, says what the day already has, and adds to it', () => {
+    appStore.setLog('read', '2026-08-26', 'done', { value: 35 });
+    appStore.setLog('read', '2026-08-27', 'min', { value: 10 });
+    const { text } = render(TimerScreen, 'ios', 'es');
+    expect(text).toContain('Read 35:00');
+    expect(text).toContain('Hoy ya tienes 10 min. Estos se suman.');
+    pressId('timer-minutes-5');
+    pressId('timer-start'); // the choice is drawn on the next render, so this one starts at 35
+    later(4);
+    render(TimerScreen, 'ios', 'es');
+    pressId('timer-log');
+    expect(logOf('read')).toMatchObject({ state: 'done', value: 14 });
+  });
+  it('drops the timer with nothing logged', () => {
+    appStore.startTimer('read', 20, NOW);
+    later(5);
+    render(TimerScreen, 'ios', 'en');
+    pressId('timer-discard');
+    expect(appStore.timer()).toBeNull();
+    expect(logOf('read')).toBeUndefined();
+  });
+  it('asks before taking the place of another that has run, and logs it', () => {
+    appStore.startTimer('tidy', 20, NOW);
+    later(3);
+    render(TimerScreen, 'ios', 'en');
+    pressId('timer-start');
+    expect(alerts[0]).toMatchObject({ title: 'There is already a timer', body: 'Tidy has run 3 min. They are logged, and this one starts.' });
+    expect(appStore.timer()?.activityId).toBe('tidy');
+    tapAlert('Log and start');
+    expect(logOf('tidy')).toMatchObject({ state: 'done', value: 3 });
+    expect(appStore.timer()?.activityId).toBe('read');
+  });
+  it('has nothing to time for an activity that is only checked, or that is not there', () => {
+    for (const activity of ['walk', 'gone']) {
+      route.params = { activity };
+      render(TimerScreen, 'ios', 'en');
+      expect(pressables.some((p) => p.testID === 'timer-start'), activity).toBe(false);
+      expect(pressables.some((p) => p.label === t('notFound.goToday', undefined, 'en')), activity).toBe(true);
+    }
+  });
 });
 
 describe('Pauses (TR-167)', () => {

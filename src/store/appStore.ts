@@ -14,6 +14,7 @@ import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
 import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
+import { liveTimer, minutesRun, newTimer, readTimer, toggled, valueWith, type ActivityTimer } from '../timer/timerModel';
 import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
@@ -45,6 +46,8 @@ export interface AppState extends Appearance {
   dailyNotes: Record<DateKey, DailyNote>;
   /** The routines, in the user's order (TR-94). Never changed in place: each change makes a new list. */
   routines: readonly Routine[];
+  /** The countdown of an activity logged in minutes (TR-168), as it is kept; `appStore.timer()` gives the one to show. */
+  timer: ActivityTimer | null;
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -68,6 +71,7 @@ let state: AppState = {
   wellness: false,
   dailyNotes: {},
   routines: [],
+  timer: null,
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -137,6 +141,12 @@ function changeActivities(ids: readonly string[], change: (a: Activity) => Activ
   void persister.importAll({ wipe: false, settings: {}, activities: changed, logs: [] });
 }
 
+/** Keeps `timer`, or none, in the state and in the settings. */
+function saveTimer(timer: ActivityTimer | null): void {
+  emit({ timer });
+  void persister.setSetting('timer', timer ? JSON.stringify(timer) : '');
+}
+
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
 export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
   persister = await createPersister();
@@ -180,6 +190,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     wellness: snap.settings.wellness === '1',
     dailyNotes: byDay(snap.dailyNotes ?? []),
     routines: tidyRoutines(snap.routines ?? [], new Set(activities.map((a) => a.id))),
+    timer: readTimer(snap.settings.timer),
   });
 }
 
@@ -258,6 +269,7 @@ export const appStore = {
       wellness: false,
       dailyNotes: {},
       routines: [], // the wipe took them
+      timer: null,
     });
   },
   setLang(lang: Lang) {
@@ -458,6 +470,40 @@ export const appStore = {
     emit({ routines });
     void persister.saveRoutines(routines);
   },
+  /** The timer there is to show (TR-168): none once its activity is gone, archived or no longer logged in minutes. */
+  timer(): ActivityTimer | null {
+    return liveTimer(state.timer, state.activities);
+  },
+  /** Starts a countdown of `minutes` for that activity, which will log today. It takes the place of any other. */
+  startTimer(activityId: string, minutes: number, now: number) {
+    saveTimer(newTimer(activityId, state.today, minutes, now));
+  },
+  /** Pauses the timer, or lets it count again. */
+  toggleTimer(now: number) {
+    const timer = appStore.timer();
+    if (timer) saveTimer(toggled(timer, now));
+  },
+  /** Drops the timer and logs nothing. */
+  discardTimer() {
+    if (state.timer) saveTimer(null);
+  },
+  /**
+   * Ends the timer and logs its day done with the minutes it ran, on top of the ones the day has (`valueWith`). Says
+   * what it logged, or null when there was nothing to log.
+   */
+  finishTimer(now: number): { activity: Activity; minutes: number } | null {
+    const timer = appStore.timer();
+    const activity = timer && state.activities.find((a) => a.id === timer.activityId);
+    const minutes = timer ? minutesRun(timer, now) : 0;
+    if (!timer || !activity || !minutes) {
+      appStore.discardTimer();
+      return null;
+    }
+    const value = valueWith(state.logs[logKey(activity.id, timer.date)] ?? null, minutes);
+    saveTimer(null);
+    void appStore.setLog(activity.id, timer.date, 'done', { value });
+    return { activity, minutes };
+  },
   setMorningSummary(morningSummary: boolean) {
     emit({ morningSummary });
     void persister.setSetting('morningSummary', morningSummary ? '1' : '0');
@@ -552,7 +598,8 @@ export const appStore = {
       ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
-    emit({ activities: [...byId.values()], logs, dailyNotes, routines });
+    // A Replace wiped the settings, the timer's with them.
+    emit({ activities: [...byId.values()], logs, dailyNotes, routines, ...(mode === 'replace' ? { timer: null } : {}) });
     return archived;
   },
   /**
@@ -573,7 +620,7 @@ export const appStore = {
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).
-    emit({ activities: [], logs: {}, routines: [], onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
+    emit({ activities: [], logs: {}, routines: [], timer: null, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
   },
 };
 
@@ -612,6 +659,11 @@ export function useDailyNote(date: DateKey): DailyNote | null {
 
 export function useActivity(id: string | undefined): Activity | undefined {
   return useAppStore((s) => s.activities.find((a) => a.id === id));
+}
+
+/** The timer there is to show (TR-168). */
+export function useTimer(): ActivityTimer | null {
+  return useAppStore(() => appStore.timer());
 }
 
 export function useRoutine(id: string | undefined): Routine | undefined {

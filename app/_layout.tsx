@@ -15,6 +15,7 @@ import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/re
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
 import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
 import { watchMidnight } from '@/src/store/midnight';
+import { watchTimer } from '@/src/timer/watch';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -41,6 +42,7 @@ function RootLayout() {
     let stopWatching: (() => void) | undefined;
     let stopAnalytics: (() => void) | undefined;
     let stopSeeds: (() => void) | undefined;
+    let stopTimer: (() => void) | undefined;
     // Shared with a reminder's background task, which may have loaded the store first (TR-151).
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
@@ -51,6 +53,8 @@ function RootLayout() {
       startSentry();
       initPostHog();
       stopAnalytics = watchStoreForAnalytics();
+      // A timer that ended while the app was closed is logged now (TR-168).
+      stopTimer = watchTimer(AppState);
       try {
         await configureNotifications();
         await rescheduleReminders();
@@ -66,7 +70,7 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopTimer?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
@@ -118,6 +122,8 @@ function RootStack() {
           <Stack.Screen name="run" />
           {/* Pauses (TR-167), opened from Settings or from a row's menu in Month. */}
           <Stack.Screen name="pauses" />
+          {/* The timer of an activity logged in minutes (TR-168), full screen, opened from Today. */}
+          <Stack.Screen name="timer" />
         </Stack.Protected>
       </Stack>
     </>
