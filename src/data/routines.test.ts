@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Activity } from '../engine/types';
 import type { Routine } from '../routines/routineModel';
-import { saveActivityAsBefore } from '../test/oldDatabase';
+import { saveActivityAsBefore, saveLogAsBefore } from '../test/oldDatabase';
 import { parseBackup, toBackup, BACKUP_VERSION } from './backup';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { createMemoryPersister, createSqlitePersister, type Persister } from './persistence';
@@ -49,7 +49,7 @@ async function databaseBefore(): Promise<SqlDriver> {
   const db = open();
   await migrate(db, BEFORE);
   await saveActivityAsBefore(db, make('water'));
-  await new LogRepository(db).set('water', '2026-10-02', 'done', { value: null, note: 'cold' });
+  await saveLogAsBefore(db, { activityId: 'water', date: '2026-10-02', state: 'done', note: 'cold' });
   return db;
 }
 /** A phone's database at the current version, with three activities. */

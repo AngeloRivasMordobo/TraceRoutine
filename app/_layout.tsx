@@ -9,6 +9,7 @@ import 'react-native-reanimated';
 import { initPostHog } from '@/src/analytics/posthog';
 import { initSentry, startSentry, wrapRoot } from '@/src/analytics/sentry';
 import { watchStoreForAnalytics } from '@/src/analytics/watch';
+import { watchHealth } from '@/src/health/watch';
 import { editorScreenId } from '@/src/navigation/links';
 import { applyQaSeeds } from '@/src/navigation/qaSeed';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
@@ -41,6 +42,7 @@ function RootLayout() {
     let stopWatching: (() => void) | undefined;
     let stopAnalytics: (() => void) | undefined;
     let stopSeeds: (() => void) | undefined;
+    let stopHealth: (() => void) | undefined;
     // Shared with a reminder's background task, which may have loaded the store first (TR-151).
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
@@ -57,6 +59,9 @@ function RootLayout() {
       } finally {
         // Even when this first plan fails, every later change plans the reminders again.
         stopWatching = watchStoreForReminders();
+        // Activities linked to the phone's health store (TR-101), once the reminders follow the store: a day it logs
+        // loses its reminder. A build without the link starts nothing.
+        stopHealth = watchHealth(Platform.OS, AppState);
       }
     });
     // "Today" follows the clock: just after midnight with the app on screen, and at each return to the foreground
@@ -66,7 +71,7 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopHealth?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded

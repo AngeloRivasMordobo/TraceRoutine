@@ -3,18 +3,19 @@
  * settings. The engine reads logs through `LogLookup`; `loadLogLookup` builds one from a date range.
  */
 import { tidyPauses } from '../engine/pauses';
-import type { Activity, DateKey, Log, LogLookup, LogState, Pause } from '../engine/types';
+import type { Activity, DateKey, HealthLink, Log, LogLookup, LogState, Pause } from '../engine/types';
+import { tidyHealthLink } from '../health/link';
 import type { Routine } from '../routines/routineModel';
 import type { DailyNote, Mood } from '../wellness/dailyNotes';
 import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
   id: string; name: string; icon: string; color: string; record_type: Activity['record'];
-  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null; pauses: string | null;
+  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null; pauses: string | null; health: string | null;
   type: Activity['freq']['type']; n: number | null; days: string | null; times: number | null; anchor: 'calendar' | 'relative';
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
-interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null }
+interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null; origin: string | null }
 interface RoutineRow extends Row { id: string; name: string }
 interface RoutineStepRow extends Row { routine_id: string; activity_id: string; minutes: number | null }
 
@@ -27,12 +28,20 @@ function pausesOf(json: string | null): Pause[] {
   try { return tidyPauses(JSON.parse(json)); } catch { return []; }
 }
 
+/** The health goal in an activity's row (TR-101). Text that is no link is none. */
+function healthOf(json: string | null): HealthLink | null {
+  if (!json) return null;
+  try { return tidyHealthLink(JSON.parse(json)); } catch { return null; }
+}
+
 function toActivity(r: ActivityRow, steps: StepRow[]): Activity {
   const pauses = pausesOf(r.pauses);
+  const health = healthOf(r.health);
   return {
     id: r.id, name: r.name, icon: r.icon, color: r.color, record: r.record_type,
     unit: r.unit, minimal: r.minimal, start: r.start, end: r.end, reminder: r.reminder, archived: !!r.archived, archivedOn: r.archived_on ?? null,
     ...(pauses.length ? { pauses } : {}),
+    ...(health ? { health } : {}),
     freq: {
       type: r.type, n: r.n ?? undefined, times: r.times ?? undefined, anchor: r.anchor,
       days: r.days ? (JSON.parse(r.days) as number[]) : undefined,
@@ -60,12 +69,12 @@ export class ActivityRepository {
   async save(a: Activity): Promise<void> {
     const f = a.freq;
     await this.db.run(
-      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on, pauses)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on, pauses, health)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET name=excluded.name, icon=excluded.icon, color=excluded.color, record_type=excluded.record_type,
          unit=excluded.unit, minimal=excluded.minimal, start=excluded.start, end=excluded.end, reminder=excluded.reminder, archived=excluded.archived,
-         archived_on=excluded.archived_on, pauses=excluded.pauses`,
-      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null, a.pauses?.length ? JSON.stringify(a.pauses) : null],
+         archived_on=excluded.archived_on, pauses=excluded.pauses, health=excluded.health`,
+      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null, a.pauses?.length ? JSON.stringify(a.pauses) : null, a.health ? JSON.stringify(a.health) : null],
     );
     await this.db.run(
       `INSERT INTO schedules (activity_id, type, n, days, times, anchor) VALUES (?,?,?,?,?,?)
@@ -103,9 +112,9 @@ export class LogRepository {
 
   async upsert(log: Log): Promise<void> {
     await this.db.run(
-      `INSERT INTO logs (activity_id, date, state, value, note, reason, updated_at) VALUES (?,?,?,?,?,?, datetime('now'))
-       ON CONFLICT(activity_id, date) DO UPDATE SET state=excluded.state, value=excluded.value, note=excluded.note, reason=excluded.reason, updated_at=excluded.updated_at`,
-      [log.activityId, log.date, log.state, log.value ?? null, log.note ?? null, log.reason ?? null],
+      `INSERT INTO logs (activity_id, date, state, value, note, reason, origin, updated_at) VALUES (?,?,?,?,?,?,?, datetime('now'))
+       ON CONFLICT(activity_id, date) DO UPDATE SET state=excluded.state, value=excluded.value, note=excluded.note, reason=excluded.reason, origin=excluded.origin, updated_at=excluded.updated_at`,
+      [log.activityId, log.date, log.state, log.value ?? null, log.note ?? null, log.reason ?? null, log.origin ?? null],
     );
   }
 
@@ -120,7 +129,7 @@ export class LogRepository {
     let sql = 'SELECT * FROM logs WHERE date BETWEEN ? AND ?';
     if (activityId) { sql += ' AND activity_id = ?'; params.push(activityId); }
     const rows = await this.db.all<LogRow>(sql, params);
-    return rows.map((r) => ({ activityId: r.activity_id, date: r.date, state: r.state, value: r.value, note: r.note, reason: r.reason }));
+    return rows.map((r) => ({ activityId: r.activity_id, date: r.date, state: r.state, value: r.value, note: r.note, reason: r.reason, ...(r.origin === 'health' ? { origin: 'health' as const } : {}) }));
   }
 
   /** Builds the engine's `LogLookup` from every log up to `to` (relative rules need history). */

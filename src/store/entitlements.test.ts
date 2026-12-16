@@ -46,8 +46,8 @@ describe('how a Pro feature shows', () => {
     expect(pro.proAccess('android', false)).toBe('locked');
     expect(pro.proAccess('ios', false)).toBe('hidden');
   });
-  it('names the three features Plan §10 puts in Pro, and no frequency', async () => {
+  it('names the four features Plan §10 puts in Pro, and no frequency', async () => {
     const pro = await load(false);
-    expect([...pro.PRO_FEATURES]).toEqual(['shareMonth', 'templates', 'advancedStats']);
+    expect([...pro.PRO_FEATURES]).toEqual(['shareMonth', 'templates', 'advancedStats', 'health']);
   });
 });

@@ -74,6 +74,18 @@ export interface Pause {
   to: DateKey | null;
 }
 
+/** What the phone's health store can confirm (TR-101): the day's steps, a workout, or the night's sleep. */
+export type HealthMetric = 'steps' | 'workout' | 'sleep';
+
+/**
+ * A goal the health store confirms for an activity (TR-101): that many steps, minutes of one workout, or hours of sleep.
+ * A day that reaches it is logged on its own (src/health). The engine does not read it.
+ */
+export interface HealthLink {
+  metric: HealthMetric;
+  goal: number;
+}
+
 /**
  * Something the user keeps up, with its own frequency. It can only be due inside its window, from `start` to
  * `end`, both included (no `end`: open-ended). An archived activity keeps its logs, and `dueToday` leaves it out.
@@ -101,6 +113,8 @@ export interface Activity {
   archivedOn?: DateKey | null;
   /** The dates it is paused over, the earliest first, none overlapping (`tidyPauses`). None for most. */
   pauses?: readonly Pause[];
+  /** The health goal that logs it on its own (TR-101). None for most. */
+  health?: HealthLink | null;
   freq: FrequencyRule;
 }
 
@@ -116,6 +130,8 @@ export interface Log {
   value?: number | null;
   note?: string | null;
   reason?: string | null;
+  /** 'health': the app logged it from the health store (TR-101). Left out once the user logs the day. */
+  origin?: 'health' | null;
 }
 
 /**

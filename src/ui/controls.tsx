@@ -40,14 +40,15 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   );
 }
 
-export function Stepper({ value, min, max, onChange, accessibilityLabel }: { value: number; min: number; max: number; onChange: (v: number) => void; accessibilityLabel: string }) {
+/** `by` is what each tap adds or takes away, and `text` the number as it is written ("7,5"). */
+export function Stepper({ value, min, max, by = 1, text = String(value), onChange, accessibilityLabel }: { value: number; min: number; max: number; by?: number; text?: string; onChange: (v: number) => void; accessibilityLabel: string }) {
   const th = useTheme();
   const step = (delta: number) => () => onChange(Math.min(max, Math.max(min, value + delta)));
   return (
     <View style={styles.stepper}>
-      <StepButton glyph="−" label={`${accessibilityLabel} −`} disabled={value <= min} onPress={step(-1)} />
-      <Text style={[styles.stepValue, { color: th.accentText }]} accessibilityLabel={`${accessibilityLabel}: ${value}`}>{value}</Text>
-      <StepButton glyph="+" label={`${accessibilityLabel} +`} disabled={value >= max} onPress={step(1)} />
+      <StepButton glyph="−" label={`${accessibilityLabel} −`} disabled={value <= min} onPress={step(-by)} />
+      <Text style={[styles.stepValue, { color: th.accentText }]} accessibilityLabel={`${accessibilityLabel}: ${text}`}>{text}</Text>
+      <StepButton glyph="+" label={`${accessibilityLabel} +`} disabled={value >= max} onPress={step(by)} />
     </View>
   );
 }

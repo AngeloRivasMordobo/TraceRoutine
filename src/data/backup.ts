@@ -4,6 +4,7 @@
 import { isValidKey } from '../engine/dates';
 import { tidyPauses } from '../engine/pauses';
 import type { Activity, Log } from '../engine/types';
+import { tidyHealthLink } from '../health/link';
 import { tidyRoutines, type Routine } from '../routines/routineModel';
 import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
 
@@ -11,7 +12,7 @@ import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
  * Still 1 with the days' moods and hours of sleep (TR-95) and with the routines (TR-94): each is one more list in the
  * file, which a backup made before them lacks and a build that knows none leaves unread, so a backup of 1.1 still
  * goes into 1.0, with everything but those two, and 1.0's into 1.1. An activity's pauses (TR-167) travel the same way,
- * as one more field of it.
+ * as one more field of it, and so do its health goal and a log's origin (TR-101).
  */
 export const BACKUP_VERSION = 1;
 
@@ -100,12 +101,14 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   // only left out, as before, since what it would show cannot be drawn anyway.
   if (!b.activities.every(isActivity)) return { ok: false, error: 'not_a_backup' };
   // An activity's pauses (TR-167) as it can keep them: one that says no real dates is left out, never the activity.
-  const activities = b.activities.map(({ pauses, ...a }): Activity => {
+  // So is its health goal (TR-101), and a log's origin that is not one the app knows.
+  const activities = b.activities.map(({ pauses, health, ...a }): Activity => {
     const kept = tidyPauses(pauses);
-    return kept.length ? { ...a, pauses: kept } : a;
+    const link = tidyHealthLink(health);
+    return { ...a, ...(kept.length ? { pauses: kept } : {}), ...(link ? { health: link } : {}) };
   });
   const ids = new Set(activities.map((a) => a.id));
-  const logs = b.logs.filter((l) => isLog(l, ids));
+  const logs = b.logs.filter((l) => isLog(l, ids)).map(({ origin, ...l }): Log => (origin === 'health' && l.state !== 'skip' ? { ...l, origin } : l));
   // A routine is only a way to run activities, so one that does not fit is left out like a log, and the rest of the
   // file is taken: a step naming an activity the file does not have goes, and a routine left with no step with it
   // (TR-94). A backup made before routines has none.

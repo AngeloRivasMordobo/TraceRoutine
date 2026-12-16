@@ -10,6 +10,7 @@ import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
+import { readUndone, withUndone } from '../health/undone';
 import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
@@ -88,6 +89,11 @@ let pinnedToday: DateKey | null = null;
  * button is tapped, and a change tells no listener.
  */
 let lastShareMonth: string | null = null;
+/**
+ * The days the user emptied on an activity linked to the phone's health store (TR-101, src/health/undone.ts), which its
+ * checks leave empty. Like `lastTab` it is not in `AppState`: only the checks read it.
+ */
+let healthUndone: ReadonlySet<string> = new Set();
 
 /** The grace days a setting holds ("0", "1" or "2"), or the default for anything else. */
 function readGrace(value: string | undefined): GraceDays {
@@ -162,6 +168,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
   lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
+  healthUndone = readUndone(snap.settings.healthUndone);
   emit({
     ready: true,
     lang,
@@ -240,6 +247,7 @@ export const appStore = {
     setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
     lastShareMonth = null;
+    healthUndone = new Set();
     setI18nLang(seed.lang);
     emit({
       today: seed.today,
@@ -338,8 +346,27 @@ export const appStore = {
     const keepValue = 'value' in extra || prev?.value == null || !isHit(prev.state) || !isHit(next) ? {} : { value: prev.value };
     if (next) logs[key] = { activityId, date, state: next, ...keepNote, ...keepValue, ...extra };
     else delete logs[key];
+    // Emptied by the user: the health checks leave that day alone (TR-101). Any other log made here has no `origin`, so
+    // one Health had made is the user's from now on.
+    if (!next && state.activities.some((a) => a.id === activityId && a.health)) {
+      healthUndone = withUndone(healthUndone, key, state.today);
+      void persister.setSetting('healthUndone', JSON.stringify([...healthUndone]));
+    }
     emit({ logs });
     return persister.setLog(activityId, date, next, next ? logs[key] : {});
+  },
+  /** The days the user emptied that a health check must leave empty (TR-101), as `logKey` writes them. */
+  healthUndone(): ReadonlySet<string> {
+    return healthUndone;
+  },
+  /**
+   * Logs what the phone's health store confirmed (TR-101), all in one step: the screens change once, so the reminders
+   * are planned once. `healthLogs` (src/health/health.ts) picked the days on the state as it is now, so nothing the
+   * user logged or undid is among them.
+   */
+  logFromHealth(found: readonly Log[]): Promise<void> {
+    emit({ logs: { ...state.logs, ...Object.fromEntries(found.map((l) => [logKey(l.activityId, l.date), l])) } });
+    return persister.importAll({ wipe: false, settings: {}, activities: [], logs: [...found] });
   },
   /**
    * The Month grid's tap (TR-51): the day's next state in done → minimum → skipped → empty, which it returns. A
@@ -550,6 +577,7 @@ export const appStore = {
       seeded: '1',
       lastTab,
       ...(lastShareMonth ? { lastShareMonth } : {}),
+      ...(healthUndone.size ? { healthUndone: JSON.stringify([...healthUndone]) } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
     emit({ activities: [...byId.values()], logs, dailyNotes, routines });
@@ -570,6 +598,7 @@ export const appStore = {
     // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
+    healthUndone = new Set(); // the days went with the activities
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).

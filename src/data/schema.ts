@@ -17,6 +17,12 @@ export interface Migration {
  */
 export const ROUTINES_SCHEMA_VERSION = 4;
 
+/**
+ * The version of the migration that adds the health link and where a log came from (TR-101). Renumbered as
+ * ROUTINES_SCHEMA_VERSION is, here and nowhere else, and with the same warning.
+ */
+export const HEALTH_SCHEMA_VERSION = 6;
+
 const migrations: Migration[] = [
   {
     version: 1,
@@ -108,6 +114,12 @@ const migrations: Migration[] = [
     // weekdays. NULL for one with none.
     version: 5,
     statements: ['ALTER TABLE activities ADD COLUMN pauses TEXT'],
+  },
+  {
+    // The health goal an activity is linked to, as JSON (TR-101), and 'health' on a log the app made from it. NULL for
+    // the rest. The readings are not kept: only the log, with its value where it has one.
+    version: HEALTH_SCHEMA_VERSION,
+    statements: ['ALTER TABLE activities ADD COLUMN health TEXT', 'ALTER TABLE logs ADD COLUMN origin TEXT'],
   },
 ];
 

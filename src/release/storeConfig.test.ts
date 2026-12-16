@@ -3,6 +3,7 @@
  * prompt, Spanish and English listed on the App Store, EAS builds on the SDK 57 image and an
  * EAS Submit profile for App Store Connect. Android's live configuration must not move.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import appJson from '../../app.json';
 import easJson from '../../eas.json';
+import { PRIVACY_POLICY_URL } from '../about/links';
 
 // The tokens pick the monospace face per platform; the colours are all this file needs.
 vi.mock('react-native', () => ({ Platform: { select: (o: Record<string, unknown>) => o.default } }));
@@ -242,6 +244,97 @@ describe('Android permissions (TR-162)', () => {
     expect(entries.filter((e) => e.$['tools:node'] === 'remove').map((e) => e.$['android:name']).sort()).toEqual(BLOCKED);
     expect(entries.filter((e) => !e.$['tools:node']).map((e) => e.$['android:name']).sort()).toEqual(['android.permission.INTERNET', 'android.permission.VIBRATE']);
     expect(manifest?.manifest.$?.['xmlns:tools']).toBe('http://schemas.android.com/tools');
+  });
+});
+
+describe('The health link (TR-101)', () => {
+  // EXPO_PUBLIC_HEALTH=1 brings in HealthKit and Health Connect. App Store Connect and Google Play ask for a declaration
+  // the day a store build carries them, so without the flag a build must carry nothing: no entitlement, no purpose
+  // string, no permission, no library. Both states are read from what prebuild and autolinking make of them.
+  type Exp = { plugins?: (string | [string, unknown])[]; ios?: { entitlements?: Record<string, unknown>; infoPlist?: Record<string, string> }; android?: { permissions?: string[] }; _internal?: { autolinkedModules?: string[] } };
+  type Introspected = { _internal?: { modResults?: { android?: { manifest?: unknown; gradleProperties?: { key?: string; value?: string }[] } } } };
+  const { getPrebuildConfigAsync } = require('@expo/prebuild-config') as { getPrebuildConfigAsync: (projectRoot: string, options: Record<string, unknown>) => Promise<{ exp: Exp }> };
+  const { compileModsAsync } = require('expo/config-plugins') as { compileModsAsync: (config: object, options: Record<string, unknown>) => Promise<Introspected> };
+  const health = require('../../plugins/withHealth.js') as { PERMISSIONS: string[]; POLICY: string; mainActivity: (src: string) => string };
+  const LIBRARIES = ['@kingstinct/react-native-healthkit', '@react-native-healthkit/core', 'react-native-health-connect', 'react-native-nitro-modules'];
+  const READS = ['android.permission.health.READ_EXERCISE', 'android.permission.health.READ_SLEEP', 'android.permission.health.READ_STEPS'];
+
+  async function build(flag: '1' | undefined) {
+    vi.stubEnv('EXPO_PUBLIC_HEALTH', flag);
+    try {
+      const { exp: iosExp } = await getPrebuildConfigAsync(root, { platforms: ['ios'], bundleIdentifier: ios.bundleIdentifier });
+      const { exp } = await getPrebuildConfigAsync(root, { platforms: ['android'], packageName: appJson.expo.android.package });
+      const android = (await compileModsAsync(exp, { projectRoot: root, platforms: ['android'], introspect: true, assertMissingModProviders: false }))._internal?.modResults?.android;
+      return { ios: iosExp, android: exp, manifest: JSON.stringify(android?.manifest), minSdk: android?.gradleProperties?.find((p) => p.key === 'android.minSdkVersion')?.value };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+  /** The native libraries autolinking hands each platform's build, as Gradle and CocoaPods ask it for them. */
+  function linked(platform: 'ios' | 'android', flag: string): { name: string; root: string }[] {
+    const cli = join(root, 'node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js');
+    const out = execFileSync(process.execPath, [cli, 'react-native-config', '--platform', platform, '--json'], { cwd: root, env: { ...process.env, EXPO_PUBLIC_HEALTH: flag }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return Object.entries((JSON.parse(out) as { dependencies: Record<string, { root: string }> }).dependencies).map(([name, d]) => ({ name, root: d.root }));
+  }
+  const healthOnes = (found: { root: string }[]) => LIBRARIES.filter((name) => found.some((d) => d.root.endsWith(join('node_modules', name))));
+
+  it('is in no EAS profile, and the flag is read only where it turns something on', () => {
+    for (const [name, profile] of Object.entries(easJson.build as Record<string, { env?: Record<string, string> }>)) expect(profile.env ?? {}, name).not.toHaveProperty('EXPO_PUBLIC_HEALTH');
+    const code = ['app', 'src', 'plugins', 'scripts'].flatMap((dir) => (readdirSync(join(root, dir), { recursive: true }) as string[]).map((rel) => join(dir, rel)).filter((file) => /\.(tsx?|m?js)$/.test(file) && !/\.test\.tsx?$/.test(file)));
+    const readers = [...code, 'index.ts', 'app.config.js', 'metro.config.js', 'react-native.config.js'].filter((file) => readFileSync(join(root, file), 'utf8').includes('process.env.EXPO_PUBLIC_HEALTH'));
+    expect(readers).toEqual([join('src', 'health', 'flag.ts'), join('src', 'health', 'native.android.ts'), join('src', 'health', 'native.ios.ts'), 'app.config.js', 'react-native.config.js']);
+    // Only those two load the libraries, behind the flag written out in full, so a bundle without it drops them.
+    for (const [file, library] of [['native.ios.ts', LIBRARIES[0]], ['native.android.ts', LIBRARIES[2]]]) expect(readFileSync(join(root, 'src/health', file), 'utf8')).toMatch(new RegExp(`process\\.env\\.EXPO_PUBLIC_HEALTH === '1' \\? \\(await import\\('\\./\\w+'\\)\\)\\.\\w+\\(await import\\('${library}'\\)\\) : null;`));
+    for (const file of code.filter((f) => !/native\.(ios|android)\.ts$/.test(f))) expect(readFileSync(join(root, file), 'utf8'), file).not.toMatch(/^import (?!type\b)[^;]*(?:healthkit|health-connect)'/m);
+  });
+
+  it('adds nothing to a build made without the flag, as every store build is', async () => {
+    const off = await build(undefined);
+    expect(off.ios.ios?.entitlements ?? {}).not.toHaveProperty('com.apple.developer.healthkit');
+    expect(Object.keys(off.ios.ios?.infoPlist ?? {}).filter((k) => /Health/.test(k))).toEqual([]);
+    expect(JSON.stringify([off.ios.plugins, off.android.plugins])).not.toMatch(/health/i);
+    expect(off.manifest).toContain('android.permission.INTERNET');
+    expect(off.manifest).not.toMatch(/health/i);
+    expect(off.minSdk).toBeUndefined();
+    for (const platform of ['ios', 'android'] as const) {
+      expect(healthOnes(linked(platform, '')), platform).toEqual([]);
+      expect((platform === 'ios' ? off.ios : off.android)._internal?.autolinkedModules?.filter((m) => /health|nitro/.test(m)), platform).toEqual([]);
+    }
+  }, 60_000);
+
+  it('adds, with the flag, what reading three kinds of data takes and no more: nothing written, nothing in the background', async () => {
+    const on = await build('1');
+    expect(Object.keys(on.ios.ios?.entitlements ?? {})).toEqual(['com.apple.developer.healthkit']);
+    expect(Object.keys(on.ios.ios?.infoPlist ?? {}).filter((k) => /Health|Background/.test(k))).toEqual(['NSHealthShareUsageDescription']);
+    expect([...health.PERMISSIONS].sort()).toEqual(READS);
+    expect([...new Set(on.manifest?.match(/android\.permission\.health\.\w+/g))].sort()).toEqual(READS);
+    // The two ways Health Connect opens the app to say why it asks: Android 13 and earlier, and 14 on.
+    for (const action of ['androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE', 'android.intent.action.VIEW_PERMISSION_USAGE']) expect(on.manifest).toContain(action);
+    expect(on.minSdk).toBe('26');
+    expect(healthOnes(linked('ios', '1'))).toEqual([LIBRARIES[0], LIBRARIES[1], LIBRARIES[3]]);
+    expect(healthOnes(linked('android', '1'))).toEqual([LIBRARIES[2]]);
+  }, 60_000);
+
+  it("says why in each of the app's languages, and leads to the app's own policy", () => {
+    const locales = (appJson.expo.ios.infoPlist.CFBundleLocalizations as string[]).map((lang) => JSON.parse(readFileSync(join(root, `locales/${lang}.health.json`), 'utf8')) as { ios: Record<string, string> });
+    const why = locales.map((l) => l.ios.NSHealthShareUsageDescription);
+    expect(new Set(why).size).toBe(2);
+    for (const text of why) {
+      expect(text.length).toBeGreaterThan(60);
+      expect(text).not.toContain('"'); // Expo writes it into .strings as it is
+    }
+    // Over the strings of every other build, so one added there is not missed here.
+    for (const [i, lang] of ['en', 'es'].entries()) expect(locales[i].ios).toMatchObject((JSON.parse(readFileSync(join(root, `locales/${lang}.json`), 'utf8')) as { ios: Record<string, string> }).ios);
+    expect(health.POLICY).toBe(PRIVACY_POLICY_URL);
+  });
+
+  it("hands Health Connect the activity as Android makes it, where the template's MainActivity calls super.onCreate", () => {
+    const src = 'class MainActivity : ReactActivity() {\n  override fun onCreate(savedInstanceState: Bundle?) {\n    super.onCreate(null)\n  }\n}\n';
+    const out = health.mainActivity(src);
+    expect(out).toMatch(/super\.onCreate\(null\)\n[^\n]*\n\s+dev\.matinzd\.healthconnect\.permissions\.HealthConnectPermissionDelegate\.setPermissionDelegate\(this\)/);
+    expect(out.match(/fun onNewIntent/g)).toHaveLength(1);
+    expect(health.mainActivity(out)).toBe(out); // prebuild run again changes nothing
+    expect(() => health.mainActivity('class MainActivity {}')).toThrow();
   });
 });
 

@@ -34,6 +34,7 @@ import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_T
 import { SentenceEditor } from '@/src/ui/editor/SentenceEditor';
 import { SENTENCE_ERRORS } from '@/src/ui/editor/sentenceModel';
 import { haptic } from '@/src/ui/haptics';
+import { HealthSection } from '@/src/ui/health/HealthSection';
 import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -743,6 +744,10 @@ export default function EditorScreen() {
             <Toggle value={!!draft.reminder} onValueChange={(on) => patch({ reminder: on ? '08:00' : null })} accessibilityLabel={t('editor.reminder')} />
           </View>
           <ErrorText>{err('time')}</ErrorText>
+          {/* The health goal that marks it done on its own (TR-101). Not on the first activity's editor, a guided step. */}
+          {firstParam !== '1' && (
+            <HealthSection activity={draft} onChange={(health) => patch({ health })} onLocked={() => (touched ? askDiscard(() => leaveTo('/(tabs)/settings')) : leaveTo('/(tabs)/settings'))} />
+          )}
 
           <View style={{ height: space[10] }} />
           {createButton}

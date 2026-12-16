@@ -12,7 +12,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { parseBackup, toBackup } from '../data/backup';
-import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule } from '../engine';
+import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule, type HealthLink, type Log } from '../engine';
+import { setHealthStatus } from '../health/status';
+import type { HealthStatus } from '../health/store';
 import { formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
 import { goOn, pauseTimer, runSteps, startRun, startTimer, STEP_SETTLE_MS, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run, type RunStep } from '../routines/routineModel';
@@ -31,6 +33,7 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft, toggleWeekday } from '../ui/editor/editorModel';
 import { BlankFields } from '../ui/editor/SentenceEditor';
 import { BLANK_LABEL, BLANKS, sentenceText, type Blank } from '../ui/editor/sentenceModel';
+import { HealthSection } from '../ui/health/HealthSection';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
@@ -207,6 +210,17 @@ vi.mock('../store/entitlements', async (importOriginal) => {
   const real = await importOriginal<typeof import('../store/entitlements')>();
   return { ...real, hasPro: () => pro.on, proAccess: (os: string, has: boolean = pro.on) => real.proAccess(os, has) };
 });
+// Whether the build carries the health link (TR-101): no store build does, so none here unless a case sets
+// `health.build`. How it then shows is the real `proAccess`. The phone's health store is a stand-in, with each metric the
+// app asked the user for.
+const health = vi.hoisted(() => ({ build: false, asked: [] as string[] }));
+vi.mock('../health/flag', async () => {
+  const { proAccess } = await import('../store/entitlements');
+  return { get HEALTH_BUILD() { return health.build; }, healthAccess: (os: string) => (health.build ? proAccess(os) : 'hidden') };
+});
+vi.mock('../health/native', () => ({
+  loadHealthStore: async () => ({ status: async () => 'ask', request: async (metric: string) => { health.asked.push(metric); }, read: async () => 0 }),
+}));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
 // moment it loads; no reminder has been tapped.
@@ -3318,6 +3332,159 @@ describe('Pauses (TR-167)', () => {
     const { text } = render(Pauses, 'ios', 'en');
     expect(text).toContain('Create an activity to be able to pause it.');
     expect(pressables.some((p) => p.testID === 'pause-create')).toBe(false);
+  });
+});
+
+describe('The health link (TR-101)', () => {
+  // "Complete it from Health" in the editor, and a day it logged on Today and Month. A Pro feature of a build made with
+  // EXPO_PUBLIC_HEALTH=1: no store build is, so the store's screens say nothing of it.
+  const OSES = ['ios', 'android'] as const;
+  const STORE = { ios: { en: 'Health', es: 'Salud' }, android: { en: 'Health Connect', es: 'Health Connect' } } as const;
+  const title = (os: 'ios' | 'android', lang: Lang) => t('health.title', { store: STORE[os][lang] }, lang);
+  const ANY_HEALTH = /Health|Salud\b/;
+  const today = () => appStore.getState().today;
+  const save = (over: Partial<Activity> = {}) => appStore.upsertActivity({ ...newDraft('walk', addDays(today(), -5)), name: 'Walk', freq: { type: 'daily' }, ...over });
+  const logged = (over: Partial<Log> = {}) => appStore.logFromHealth([{ activityId: 'walk', date: today(), state: 'done', origin: 'health', ...over }]);
+  /** The editor of "Walk", linked to a goal, with what the phone's health store says of it. */
+  const editing = (os: 'ios' | 'android', lang: Lang, link: HealthLink | null, status?: HealthStatus, over: Partial<Activity> = {}) => {
+    save({ health: link, ...over });
+    if (link && status) setHealthStatus(link.metric, status);
+    route.params = { id: 'walk' };
+    return render(Editor, os, lang);
+  };
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+  beforeEach(() => { health.build = true; pro.on = true; });
+  afterEach(() => {
+    health.build = false;
+    health.asked = [];
+    pro.on = false;
+    hideToast();
+    appStore.setLog('walk', today(), null);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of OSES) {
+    for (const lang of LANGS) {
+      it(`is nowhere in a store build, Pro or not, linked in a backup or not (${os}, ${lang})`, () => {
+        health.build = false;
+        for (const on of [true, false]) {
+          pro.on = on;
+          expect(editing(os, lang, { metric: 'steps', goal: 8000 }, 'ready').text).not.toMatch(ANY_HEALTH);
+          expect(pressables.filter((p) => p.testID?.startsWith('health'))).toEqual([]);
+        }
+      });
+      it(`offers the three goals, none chosen, once the build carries it (${os}, ${lang})`, () => {
+        const { text } = editing(os, lang, null);
+        expect(text).toContain(title(os, lang));
+        expect(text).toContain(t('health.help', { store: STORE[os][lang], n: 3 }, lang));
+        const chips = pressables.filter((p) => p.testID?.startsWith('health-'));
+        expect(chips.map((p) => [p.testID, p.label])).toEqual((['none', 'steps', 'workout', 'sleep'] as const).map((m) => [`health-${m}`, t(`health.${m}`, undefined, lang)]));
+        // Nothing is asked of the system, or said about it, until one is picked.
+        expect(text).not.toContain(t('health.private', undefined, lang));
+        expect(health.asked).toEqual([]);
+        expect(text.slice(text.indexOf(title(os, lang)))).not.toMatch(PURCHASE_WORDS);
+      });
+      it(`says the goal, and what to do when nothing arrives, in the platform's own words (${os}, ${lang})`, () => {
+        const { text } = editing(os, lang, { metric: 'sleep', goal: 7.5 }, 'ready');
+        expect(text).toContain(`${lang === 'es' ? '7,5' : '7.5'} + ${t('health.sleepGoal', undefined, lang)}`);
+        expect(text).toContain(t('health.private', undefined, lang));
+        // iOS never says whether reading was refused, so the app says where to look, and claims nothing.
+        expect(text).toContain(t(os === 'ios' ? 'health.nothingIos' : 'health.nothingAndroid', undefined, lang));
+        expect(text.includes('Health Connect')).toBe(os === 'android');
+      });
+    }
+    it(`asks the system for a metric as it is picked, for that one alone (${os})`, async () => {
+      editing(os, 'en', null);
+      pressId('health-workout');
+      await settle();
+      expect(health.asked).toEqual(['workout']);
+      pressId('health-none'); // already so
+      await settle();
+      expect(health.asked).toHaveLength(1);
+    });
+  }
+
+  it('is not drawn at all on iOS without Pro, and locked on Android, where a tap leads to Settings', () => {
+    pro.on = false;
+    for (const lang of LANGS) {
+      expect(editing('ios', lang, { metric: 'steps', goal: 8000 }, 'ready').text).not.toMatch(ANY_HEALTH);
+      const { text } = editing('android', lang, null);
+      expect(text).toContain(`${title('android', lang)} ${t('health.lockedHelp', undefined, lang)} Pro`);
+      expect(pressables.filter((p) => p.testID?.startsWith('health')).map((p) => p.testID)).toEqual(['health-locked']);
+    }
+    pressId('health-locked');
+    expect({ alerts, backs: route.backs, pushed: route.pushed }).toEqual({ alerts: [], backs: 1, pushed: ['/(tabs)/settings'] });
+  });
+  it('is left out of the first activity, a guided step', () => {
+    route.params = { first: '1', name: 'Walk' };
+    expect(render(Editor, 'ios', 'en').text).not.toMatch(ANY_HEALTH);
+  });
+  it('changes the goal by the steps of its metric, and says what a shorter workout and the number do', () => {
+    const changes: unknown[] = [];
+    const section = (over: Partial<Activity>) => function Harness() {
+      return createElement(HealthSection, { activity: { ...newDraft('walk', today()), ...over }, onChange: (link) => changes.push(link), onLocked: () => {} });
+    };
+    render(section({ health: { metric: 'steps', goal: 8000 } }), 'ios', 'en');
+    press('steps in the day +');
+    const workout = render(section({ health: { metric: 'workout', goal: 20 }, record: 'minutes', minimal: 'Stretch' }), 'ios', 'en').text;
+    press('min in one workout −');
+    expect(changes).toEqual([{ metric: 'steps', goal: 8500 }, { metric: 'workout', goal: 15 }]);
+    expect(workout).toContain('A shorter one counts as the minimum. The day also keeps the number Health gives.');
+    const pages = render(section({ health: { metric: 'steps', goal: 8000 }, record: 'amount', unit: 'pages', minimal: '1 page' }), 'ios', 'en').text;
+    expect(pages).not.toContain('keeps the number');
+    expect(pages).not.toContain('counts as the minimum');
+    pressId('health-none');
+    expect(changes.at(-1)).toBeNull();
+  });
+  it('offers the step that is left: the question again, Health Connect itself, or Google Play', () => {
+    const link = { metric: 'steps', goal: 8000 } as const;
+    const buttons = () => pressables.filter((p) => ['health-allow', 'health-open', 'health-install'].includes(p.testID ?? '')).map((p) => p.label);
+    expect(editing('android', 'en', link, 'install').text).toContain("Health Connect isn't on this phone or needs an update.");
+    expect(buttons()).toEqual(['Open Google Play']);
+    expect(editing('android', 'es', link, 'ask').text).toContain('Health Connect aún no le deja leer este dato a TraceRoutine.');
+    expect(buttons()).toEqual(['Permitir', 'Abrir Health Connect']);
+    editing('ios', 'en', link, 'ask');
+    expect(buttons()).toEqual(['Allow']);
+    expect(editing('ios', 'en', link, 'unavailable').text).toContain("Health isn't available on this device.");
+    expect(buttons()).toEqual([]);
+  });
+
+  for (const os of OSES) {
+    for (const lang of LANGS) {
+      it(`says quietly that a day came from it, on Today, on Month and in its sheet, until the user taps it (${os}, ${lang})`, async () => {
+        const from = `${lang === 'es' ? 'por' : 'from'} ${STORE[os][lang]}`;
+        save({ health: { metric: 'steps', goal: 8000 } });
+        await logged();
+        const row = () => pressables.find((p) => p.testID === 'row-walk')!.label!;
+        const cell = () => pressables.find((p) => p.testID === `cell-walk-${today()}`)!.label!;
+        const sheet = () => render(() => createElement(LogSheet, { activity: appStore.getState().activities[0], date: today(), mode: 'full', visible: true, onClose: () => {} }), os, lang).text;
+        const { text } = render(Today, os, lang);
+        expect(text).toContain(from);
+        expect(row()).toContain(from);
+        render(Month, os, lang);
+        expect(cell()).toMatch(new RegExp(`${t('states.done', undefined, lang)}.* · ${from}$`));
+        expect(sheet()).toContain(t('health.logged', { from }, lang));
+        // A tap on Today undoes it, as any done day; done again, it is the user's.
+        render(Today, os, lang);
+        pressId('check-walk');
+        expect(appStore.getState().logs[`walk|${today()}`]).toBeUndefined();
+        render(Today, os, lang);
+        pressId('check-walk');
+        expect(appStore.getState().logs[`walk|${today()}`]).toMatchObject({ state: 'done' });
+        for (const screen of [Today, Month]) expect(render(screen, os, lang).text).not.toContain(from);
+        expect(cell()).not.toContain(from);
+        expect(sheet()).not.toContain(from);
+      });
+    }
+  }
+  it('draws the day as any other: the same cell, done or minimum', async () => {
+    save({ minimal: 'Round the block', health: { metric: 'workout', goal: 20 } });
+    for (const state of ['done', 'min'] as const) {
+      await logged({ state });
+      const theirs = render(Month, 'ios', 'en').html.replaceAll(' · from Health', '');
+      appStore.setLog('walk', today(), state);
+      expect(render(Month, 'ios', 'en').html).toBe(theirs);
+    }
   });
 });
 
