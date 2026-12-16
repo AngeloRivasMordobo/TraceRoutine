@@ -36,6 +36,7 @@ import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
 import { ShareMonthSheet } from '../ui/share/ShareMonthSheet';
 import { ShareYearSheet } from '../ui/share/ShareYearSheet';
+import { SiriSheet } from '../ui/shortcuts/SiriSheet';
 import { templatesFlow } from '../ui/templates/flow';
 import { ReorderRows } from '../ui/ReorderRows';
 import { RoutineForm } from '../ui/routines/RoutineForm';
@@ -328,6 +329,35 @@ describe('Settings on Android, as live on Google Play', () => {
     expect(text).toContain(t('settings.privacy', undefined, 'en'));
     expect(text).toContain(t('settings.analytics', undefined, 'en'));
   });
+});
+
+describe('Siri and Shortcuts in Settings (TR-172)', () => {
+  const row = () => pressables.find((p) => p.testID === 'settings-siri');
+  for (const lang of LANGS) {
+    it(`has a row on iOS, and none on Android, which has neither (${lang})`, () => {
+      const title = t('shortcuts.title', undefined, lang);
+      expect(render(Settings, 'ios', lang).text).toContain(title);
+      expect(row()?.label).toBe(title);
+      expect(render(Settings, 'android', lang).text).not.toMatch(/Siri|Atajos|Shortcuts/);
+      expect(row()).toBeUndefined();
+    });
+    it(`opens two phrases to say, with an activity of the user's, and how an automation marks one (${lang})`, () => {
+      const sheet = () => render(() => createElement(SiriSheet, { visible: true, onClose: () => {} }), 'ios', lang).text;
+      expect(sheet()).toContain(t('shortcuts.quoted', { phrase: t('shortcuts.markPhrase', { activity: t('shortcuts.example', undefined, lang), app: 'TraceRoutine' }, lang) }, lang));
+      const yoga = { ...newDraft('yoga', appStore.getState().today), name: 'Yoga' };
+      appStore.upsertActivity(yoga);
+      try {
+        const text = sheet();
+        expect(text).toContain(lang === 'es' ? '«Marca Yoga en TraceRoutine»' : '“Mark Yoga in TraceRoutine”');
+        expect(text).toContain(lang === 'es' ? '«Qué me queda hoy en TraceRoutine»' : "“What's left today in TraceRoutine”");
+        expect(text).toContain('NFC');
+        expect(text).toContain(t('shortcuts.markTitle', undefined, lang)); // the action's name, as the Shortcuts app lists it
+        expect(text).not.toMatch(PURCHASE_WORDS);
+      } finally {
+        appStore.deleteActivity('yoga');
+      }
+    });
+  }
 });
 
 describe('Importing a backup in Settings (TR-66)', () => {

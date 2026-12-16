@@ -37,6 +37,7 @@ import { HandTapIcon } from 'phosphor-react-native/src/icons/HandTap';
 import { HeartIcon } from 'phosphor-react-native/src/icons/Heart';
 import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
 import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
+import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
 import { PauseIcon } from 'phosphor-react-native/src/icons/Pause';
@@ -133,6 +134,8 @@ export const UI = {
   play: PlayIcon,
   /** Pauses (TR-167): their row in Settings and the card on Today. */
   pause: PauseIcon,
+  /** Siri and Shortcuts (TR-172): their row in Settings on iOS. */
+  microphone: MicrophoneIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

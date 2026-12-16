@@ -155,6 +155,9 @@ vi.mock('expo-task-manager', () => ({
     native.defined[name] = executor;
   },
 }));
+/** What the icon's shortcuts are told is due, by id, each time (TR-172): the module is native, and the task loads it. */
+const icon = vi.hoisted(() => ({ due: [] as string[][] }));
+vi.mock('../shortcuts/native', () => ({ shortcutsNative: { marks: () => '[]', publish: (_: unknown, due: string[]) => { icon.due.push(due); } } }));
 vi.mock('../data/persistence', () => {
   const persister = (): Persister => ({
     load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0', ...disk.settings } }),
@@ -325,6 +328,7 @@ describe('the background task (Android, TR-151)', () => {
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
     expect(app.toasts).toEqual(['Gym: done']);
     expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
+    expect(icon.due.at(-1), "the app icon's shortcuts stop offering it").toEqual([]);
   });
   it('takes nothing that is not a tap', async () => {
     const app = await start('android', { loaded: false });

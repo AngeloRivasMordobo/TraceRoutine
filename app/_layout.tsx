@@ -13,6 +13,7 @@ import { editorScreenId } from '@/src/navigation/links';
 import { applyQaSeeds } from '@/src/navigation/qaSeed';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
+import { startShortcuts } from '@/src/shortcuts/service';
 import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
 import { watchMidnight } from '@/src/store/midnight';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
@@ -41,6 +42,7 @@ function RootLayout() {
     let stopWatching: (() => void) | undefined;
     let stopAnalytics: (() => void) | undefined;
     let stopSeeds: (() => void) | undefined;
+    let stopShortcuts: (() => void) | undefined;
     // Shared with a reminder's background task, which may have loaded the store first (TR-151).
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
@@ -51,6 +53,8 @@ function RootLayout() {
       startSentry();
       initPostHog();
       stopAnalytics = watchStoreForAnalytics();
+      // Days marked from Siri, the Shortcuts app or the app icon (TR-172): logged before the reminders are planned.
+      stopShortcuts = startShortcuts();
       try {
         await configureNotifications();
         await rescheduleReminders();
@@ -66,7 +70,7 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopShortcuts?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded

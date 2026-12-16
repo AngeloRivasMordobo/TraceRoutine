@@ -104,6 +104,9 @@ async function saveLang(lang: Lang): Promise<void> {
 }
 
 const listeners = new Set<() => void>();
+/** Told as everything is wiped, before the screens change (`onWipe`). */
+const wipeListeners = new Set<() => void>();
+const wiped = () => wipeListeners.forEach((l) => l());
 function emit(next: Partial<AppState>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
@@ -206,6 +209,14 @@ export const appStore = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
+  /**
+   * Told when everything is deleted or replaced (Delete all data, a backup's Replace, a QA seed): what waits outside
+   * the database, the days marked from Siri or the launcher (TR-172), belonged to what was here and goes with it.
+   */
+  onWipe(l: () => void) {
+    wipeListeners.add(l);
+    return () => { wipeListeners.delete(l); };
+  },
   refreshToday() {
     const today = pinnedToday ?? todayKey();
     if (today !== state.today) emit({ today });
@@ -235,6 +246,7 @@ export const appStore = {
       ...(onboarded ? { onboarded: '1' } : {}),
     };
     await persister.importAll({ wipe: true, settings, activities, logs });
+    wiped();
     pinnedToday = seed.today;
     setProForQa(seed.pro);
     setEditorVariantForQa(seed.editor ?? 'form');
@@ -552,6 +564,7 @@ export const appStore = {
       ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
+    if (mode === 'replace') wiped();
     emit({ activities: [...byId.values()], logs, dailyNotes, routines });
     return archived;
   },
@@ -570,6 +583,7 @@ export const appStore = {
     // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
+    wiped();
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).
