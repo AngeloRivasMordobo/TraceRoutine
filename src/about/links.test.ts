@@ -73,9 +73,12 @@ describe('privacy policy text (docs/privacy.html)', () => {
       expect(half).toContain('mailto:support@mordobo.com');
       expect(half).toContain('© 2026 MORDOBO TECHNOLOGIES LLC');
     }
-    // The draft with the ads section (TR-165, owner decision 2026-12-13); GitHub Pages publishes it when it reaches main.
-    expect(es).toContain('Última actualización: 13 de diciembre de 2026');
-    expect(en).toContain('Last updated: December 13, 2026');
+    // The version with the ads section (TR-165, owner decisions 2026-12-13 and 2026-12-16), which says the banner comes
+    // with 1.0.1, so it is true while 1.0.0 is still live. GitHub Pages publishes it when it reaches main (pull request 4).
+    expect(es).toContain('Última actualización: 16 de diciembre de 2026');
+    expect(en).toContain('Last updated: December 16, 2026');
+    expect(es).toContain('Desde la versión 1.0.1, la app muestra un anuncio pequeño');
+    expect(en).toContain('From version 1.0.1, the app shows one small ad');
   });
   it('says in each language that a system backup may hold a copy, and that we cannot reach it', () => {
     // expo-sqlite keeps the database in Documents on iOS, which iCloud and computer backups include.

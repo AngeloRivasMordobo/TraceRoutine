@@ -399,10 +399,10 @@ Health & Fitness and Medical are avoided on purpose: TraceRoutine tracks any act
 |---|---|
 | Version | 1.0.1, the next one (from `app.json`; EAS sets the build number). 1.0.0 was entered on 2026-10-21 and is live on the App Store since 2026-11-04; 1.0.1 is not in App Store Connect yet ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §8.3) |
 | Support URL | en-US: `https://angelorivasmordobo.github.io/TraceRoutine/support.html#en` (entered) · es-MX and es-ES: `https://angelorivasmordobo.github.io/TraceRoutine/support.html` (drafts, not entered) |
-| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For 1.0.1, with the ads (TR-165): `https://mordobo.com/`, so AdMob finds `https://mordobo.com/app-ads.txt`, which lists the publisher (owner to confirm; record P10). The other candidate was `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), whose domain has no `app-ads.txt`; it links Google Play and, since 2026-11-28, the App Store listing, `https://apps.apple.com/us/app/traceroutine/id6825586710` (Apple ID 6825586710, read on the public App Store). `mordobo.com` does not present the app (yet): it is the company site. |
+| Marketing URL | Empty in 1.0.0 (optional; entered empty on 2026-10-21). For 1.0.1, with the ads (TR-165): `https://mordobo.com/`, so AdMob finds `https://mordobo.com/app-ads.txt`, which lists the publisher (decided on 2026-12-16 with the owner's decision of that day; record P10). The other candidate was `https://angelorivasmordobo.github.io/TraceRoutine/`, the product page (`docs/index.html`, TR-84), whose domain has no `app-ads.txt`; it links Google Play and, since 2026-11-28, the App Store listing, `https://apps.apple.com/us/app/traceroutine/id6825586710` (Apple ID 6825586710, read on the public App Store). `mordobo.com` does not present the app (yet): it is the company site. |
 | Copyright | `2026 MORDOBO TECHNOLOGIES LLC` |
 | Routing App Coverage File | None |
-| Build | 1.0.0 (1) for 1.0.0 (EAS production, `sdk-57` image). 1.0.1 has no build yet: EAS numbers it (`appVersionSource: remote`, `autoIncrement`) |
+| Build | 1.0.0 (1) for 1.0.0 (EAS production, `sdk-57` image). For 1.0.1, a production build made from `fix/qa-1.0.1` after pull request 5 (the ads) is merged: EAS numbers it (`appVersionSource: remote`, `autoIncrement`; 1.0.1 (3) expected). Build 1.0.1 (2) of 2026-12-02 has no ads SDK and is superseded (owner decision 2026-12-16) |
 | Version release | **Automatically release this version** (owner decision, 2026-10-21, the same for the three apps): it goes live as soon as App Review approves it |
 
 **URL check**: `privacy.html` → **200** (2026-10-20), and the published page names MORDOBO TECHNOLOGIES LLC and `support@mordobo.com`. `support.html` (`docs/support.html`) → **200** since PR #2 was merged into `main` on 2026-10-21 (GitHub Pages serves `/docs` from `main`); checked again on 2026-10-22. Both have to answer 200 before every submission:
@@ -431,7 +431,7 @@ Before the app can be distributed in the EU (Spain is a target market), the EU D
 
 ## App Privacy
 
-**Answer from 1.0.1** (TR-165, owner decision 2026-12-13; 1.0.0 was published as "Data Not Collected"): App Privacy → Edit → "Do you or your third-party partners collect data from this app?" → **Yes, we collect data from this app**, with the data types Google publishes for the Google Mobile Ads SDK ([AdMob's App Store data disclosure](https://developers.google.com/admob/ios/privacy/data-disclosure)), then Publish, **before** the 1.0.1 build is submitted. The label then reads **Data Not Linked to You**.
+**Answer from 1.0.1** (TR-165, owner decision 2026-12-13; 1.0.0 was published as "Data Not Collected"): App Privacy → Edit → "Do you or your third-party partners collect data from this app?" → **Yes, we collect data from this app**, with the data types Google publishes for the Google Mobile Ads SDK ([AdMob's App Store data disclosure](https://developers.google.com/admob/ios/privacy/data-disclosure)), then Publish, **after** the new privacy policy is live (pull request 4 merged into `main`, which GitHub Pages publishes) and **before** 1.0.1 is submitted for review. The label then reads **Data Not Linked to You**.
 
 | Data type (App Store Connect name) | Purposes | Linked to the user | Used for tracking |
 |---|---|---|---|
