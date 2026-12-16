@@ -415,6 +415,13 @@ export function focusRing(th: Theme, inset = false) {
 export const fieldFocus = (th: Theme) => ({ borderColor: th.accent, ...focusRing(th) });
 
 /**
+ * A text field at rest: the same ring, unseen. React Native makes a view's outline the first time it has one, and sets
+ * the view's background again for it; Android then gives a text field the padding of its own default background, and its
+ * words jumped against the border as it was tapped (TR-173). With the ring there from the start only its colour changes.
+ */
+export const fieldRest = (th: Theme) => ({ ...focusRing(th), outlineColor: 'transparent' });
+
+/**
  * Keyboard focus on a Month cell: the ring 2 inside it, since the next day is a point and a half away. On a done day
  * (`solid`) the hue swallowed the accent (1.0 to 1.6:1), so the ring takes the ink drawn on a solid hue (`onAccent`),
  * at 5.7:1 or more; on every other day it is the accent, at 4.2:1 or more on what it lies on (TR-150).
