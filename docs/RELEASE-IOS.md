@@ -3,7 +3,7 @@
 Guía para la primera versión en iOS (1.0.0), que sirve también para las siguientes. La 1.0.0 está publicada en el App Store desde el 4 de noviembre de 2026 (`https://apps.apple.com/us/app/traceroutine/id6825586710`, Apple ID 6825586710; comprobado el 28 de noviembre de 2026 en la ficha pública, no en App Store Connect). La 1.0.1 está en preparación desde el 28 de noviembre de 2026; su build 1.0.1 (2) está subido a TestFlight y su AAB (versionCode 3) a la prueba interna de Google Play desde el 2 de diciembre de 2026, para la QA en dispositivo, sin nada enviado a revisión (§4 y §9; lo que hay que introducir, en §8.3 de `store/app-store/APP-STORE-CONNECT.md`). Decisiones del dueño del producto, 19 de octubre de 2026:
 
 - **Cuenta de Apple**: membresía de organización **MORDOBO TECHNOLOGIES LLC**, Team ID **CTC5PRH3D3**. Ese nombre legal exacto va en el copyright y en los textos legales.
-- **Compilación**: los builds de tienda se hacen con **EAS** (imagen iOS fijada en `sdk-57`). No hay build local con Xcode.
+- **Compilación**: los builds de tienda se hacen con **EAS** (imagen iOS fijada en `sdk-57`, que usa Xcode 26.6). No hay build local con Xcode. **No pasar a Xcode 27 (imágenes `latest` o `sdk-58`) sin más**: compilada con él, la app se cierra al abrir en iOS 27, porque ese SDK exige las escenas de UIKit. En SDK 57 se activan con `ios.enableSceneSupport` de `expo-build-properties` y `expo` 57.0.23 o posterior; SDK 58 ya las trae.
 - **Solo iPhone** (`ios.supportsTablet: false`): no hay capturas ni diseño de iPad. Aun así, el App Store deja instalar las apps de iPhone en un iPad (modo de compatibilidad) y Apple suele revisar en iPad, así que la app se prueba también ahí (§4, paso 8).
 - **Sin compras en iOS v1**: ni tarjeta Pro, ni precios, ni "Avísame cuando esté listo", ni la línea "nunca será de pago" del editor. Al llegar al límite de 5 actividades activas se muestra un mensaje neutro, sin venta. Las compras llegan en una versión posterior (TR-96). Android no cambia.
 - **Sin analítica en iOS v1**: PostHog y Sentry no arrancan en iOS aunque el build lleve claves, y Ajustes no muestra el interruptor "Compartir estadísticas de uso anónimas" (§5). Android no cambia.
@@ -95,7 +95,7 @@ Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama loca
 
 ### Versión 1.2 (en desarrollo en `feat/v1.2`)
 
-Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 28 a 33 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
+Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 28 a 34 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
 
 | Qué | Dónde | Lo protege |
 |---|---|---|
@@ -104,6 +104,7 @@ Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revis
 | **Ambas plataformas** (TR-169): áreas de vida, una por actividad y opcional. Con dos en uso, Hoy, Mes y Estadísticas pueden mostrar una sola, la misma en las tres. La comparación por área está en Estadísticas avanzadas (Pro) | `src/areas/areas.ts`, `src/ui/AreaFilter.tsx` | `src/areas/areas.test.ts`, `iosScreens.test.ts` ("Areas of life"); en dispositivo, §4 paso 30 |
 | **Ambas plataformas** (TR-170): una rutina puede tener un solo recordatorio, que sustituye a los de sus pasos ese día y abre la rutina | `src/reminders/planner.ts`, `src/ui/routines/RoutineForm.tsx` | `src/reminders/planner.test.ts`, `src/reminders/responses.test.ts`, `src/data/routines.test.ts`; en dispositivo, §4 paso 31 |
 | **Ambas plataformas** (TR-171): Hoy propone mover un recordatorio que llega lejos de la hora a la que se suele marcar la actividad. Las horas se quedan en el teléfono, ni en el respaldo ni en un evento | `src/reminders/learnedHour.ts` | `src/reminders/learnedHour.test.ts`, `iosScreens.test.ts` ("A reminder that learns the hour"); en dispositivo, §4 paso 32 |
+| **iOS** (TR-172): Siri y la app Atajos marcan una actividad ("Marca Leer en TraceRoutine") y dicen qué queda hoy, con la app cerrada. Ajustes tiene la fila "Siri y Atajos". Sin permisos, sin modo en segundo plano y sin claves nuevas en el Info.plist. **Android**: mantener presionado el icono ofrece hasta 4 actividades de hoy; tocarla abre Hoy con la actividad hecha. Necesita builds nativos nuevos en las dos | `modules/shortcuts/`, `plugins/withAppIntents.js`, `src/shortcuts/`, `src/ui/shortcuts/` | `src/shortcuts/*.test.ts`, `storeConfig.test.ts` ("Siri, the Shortcuts app and the app icon"); en dispositivo, §4 paso 34 |
 | **Ambas plataformas, solo con `EXPO_PUBLIC_HEALTH=1`** (TR-101, Pro): una actividad puede marcarse sola con los pasos del día, un entrenamiento o el sueño de Apple Salud o Health Connect. Solo lee, y solo el dato elegido; revisa hoy y los tres días anteriores al abrir, al volver y cada 5 minutos con la app abierta. No toca lo que anotó el usuario ni rellena un día que vació. Ningún perfil de EAS enciende la variable, así que un build de tienda no lleva ni la librería, ni el permiso, ni la pantalla | `src/health/`, `src/ui/health/`, `plugins/withHealth.js`, `react-native.config.js`, `locales/*.health.json` | `src/health/*.test.ts`, `src/data/health.test.ts`, `storeConfig.test.ts` ("The health link"), `iosScreens.test.ts`; en dispositivo, §4 paso 33 |
 | **Ambas plataformas**: la base de datos gana la columna `pauses` (versión 5), `area` (6), `reminder` en las rutinas (7), y `health` en las actividades con `origin` en los registros (8). Una base de una versión anterior sube de una vez y conserva todo | `src/data/schema.ts` | `src/data/repositories.test.ts`, `src/data/routines.test.ts` |
 
@@ -387,7 +388,7 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - "Guardar respaldo (JSON)", "Borrar todos los datos" (las rutinas se van) e "Importar respaldo" (vuelven). "Reemplazar todo" con un respaldo sin rutinas quita las del teléfono; "Combinar" las deja. Borrar una actividad la quita de sus rutinas; archivarla hace que la rutina la pase por alto.
    - Con "Ánimo y sueño" encendido y una rutina con pasos pendientes: Hoy muestra la entrada arriba y "ÁNIMO Y SUEÑO" al final.
 
-> **Versión 1.2 (pasos 28 a 33)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
+> **Versión 1.2 (pasos 28 a 34)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
 
 28. **Pausas** (TR-167):
    - Ajustes → "Pausas": pausar todas una semana desde hoy. Hoy dice que todo está en pausa y hasta cuándo, sin "Día libre"; Mes dibuja esos días con su marca y la leyenda la nombra; no llega ningún recordatorio.
@@ -405,6 +406,11 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - Quitarle el permiso en la app Salud: lo ya registrado sigue, y nada nuevo se marca.
    - Vaciar un día que marcó Salud, cerrar la app del todo y abrirla: sigue vacío.
    - Android 14 o posterior, y Android 9 a 13 con la app Health Connect: el permiso de cada dato, la app de Health Connect ausente o antigua, el enlace a la política desde su pantalla de permisos, y los tres datos.
+34. **Siri, Atajos y el icono** (TR-172):
+   - iPhone, **en un build firmado** (TestFlight o QA; en el simulador elegir la actividad no funcionó): en la app Atajos, los dos atajos de TraceRoutine se ejecutan y dejan elegir la actividad. Decirle a Siri, en español y en inglés, "Marca Leer en TraceRoutine" y "Qué me queda hoy en TraceRoutine", y ver si entiende el nombre de la app.
+   - Con la app cerrada del todo, marcar una con Siri y mirar Hoy después: está hecha, y su recordatorio de ese día no llega. Marcarla otra vez: dice que ya está registrada.
+   - Una automatización de Atajos al llegar a un lugar, o con una etiqueta NFC, que marque una actividad. Renombrar y archivar una actividad: la lista de Atajos lo refleja.
+   - Android: mantener presionado el icono ofrece lo de hoy. Tocar una con la app cerrada: abre Hoy, sale el aviso y la actividad deja de ofrecerse. Fijar un atajo en la pantalla de inicio y tocarlo dos veces: la segunda dice que ya está. Probar también un launcher que no sea el de Pixel.
 
 ---
 

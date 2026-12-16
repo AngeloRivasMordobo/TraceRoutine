@@ -278,6 +278,7 @@ Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsage
 | Temporizador (TR-168) | Ninguna declaración: usa las notificaciones locales que la app ya pide |
 | Recordatorio que aprende la hora (TR-171) | Ninguna declaración: las horas no salen del teléfono. App Privacy sigue en "Data Not Collected" |
 | "Pausas" en Ajustes | La captura 08 (Ajustes) cambia con la fila nueva |
+| Siri y Atajos (TR-172) | Ninguna declaración: App Privacy sigue igual, y el build no gana permisos, claves del Info.plist ni modos en segundo plano. La captura 08 (Ajustes) gana la fila "Siri y Atajos". Las notas para la revisión pueden decir dónde están los atajos, y toda frase de la ficha sobre Siri necesita su entrada en `STATEMENTS` |
 | Apple Salud (TR-101), **apagada**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagada: el build no lleva el permiso, la librería ni la pantalla (`storeConfig.test.ts` lo comprueba) |
 
 **El día que un build de tienda encienda Apple Salud** (`EXPO_PUBLIC_HEALTH=1`), que debería ser el mismo en que Pro se venda en iOS, porque sin Pro nadie llega a la función que se declara:
