@@ -15,6 +15,7 @@ import { applyQaSeeds } from '@/src/navigation/qaSeed';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
 import { todayEntries } from '@/src/routines/routineModel';
+import { startShortcuts } from '@/src/shortcuts/service';
 import { appStore, ensureStore, logLookup, useAppStore } from '@/src/store/appStore';
 import { watchMidnight } from '@/src/store/midnight';
 import { watchTimer } from '@/src/timer/watch';
@@ -46,6 +47,7 @@ function RootLayout() {
     let stopSeeds: (() => void) | undefined;
     let stopTimer: (() => void) | undefined;
     let stopHealth: (() => void) | undefined;
+    let stopShortcuts: (() => void) | undefined;
     // Shared with a reminder's background task, which may have loaded the store first (TR-151).
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
@@ -58,6 +60,8 @@ function RootLayout() {
       stopAnalytics = watchStoreForAnalytics();
       // A timer that ended while the app was closed is logged now (TR-168).
       stopTimer = watchTimer(AppState);
+      // Days marked from Siri, the Shortcuts app or the app icon (TR-172): logged before the reminders are planned.
+      stopShortcuts = startShortcuts();
       try {
         await configureNotifications();
         await rescheduleReminders();
@@ -76,7 +80,7 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopTimer?.(); stopHealth?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopTimer?.(); stopHealth?.(); stopShortcuts?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
@@ -105,7 +109,10 @@ function useTodayFromReminders(onboarded: boolean) {
     const { routines, activities, logs, today } = appStore.getState();
     if (request.routine && todayEntries(routines, activities, today, logLookup(logs)).some((e) => e.routine.id === request.routine)) {
       router.navigate({ pathname: '/run', params: { id: request.routine } });
-    } else router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
+    } else {
+      appStore.setArea(null); // what was tapped may be of another area than the one being shown (TR-169)
+      router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
+    }
   }, [request, ready, onboarded, top, router]);
 }
 

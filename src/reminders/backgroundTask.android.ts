@@ -23,6 +23,7 @@ import type { NotificationTaskPayload } from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { analyticsAllowed } from '../analytics/policy';
+import { publishShortcuts } from '../shortcuts/service';
 import { ensureStore } from '../store/appStore';
 import { fromTaskPayload } from './responses';
 import { handleResponse, RESPONSE_TASK } from './service';
@@ -40,5 +41,6 @@ TaskManager.defineTask<NotificationTaskPayload>(RESPONSE_TASK, async ({ data }) 
   const analytics = await posthog();
   analytics?.initPostHog(); // the screens' own, if they started it in this run
   await handleResponse(response);
+  publishShortcuts(); // the icon's shortcuts stop offering it (TR-172)
   await analytics?.flushAnalytics(FLUSH_WAIT_MS);
 });

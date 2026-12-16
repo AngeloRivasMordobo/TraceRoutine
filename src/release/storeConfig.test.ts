@@ -135,6 +135,82 @@ describe('Reminder buttons with the app closed (TR-151)', () => {
   });
 });
 
+describe('Siri, the Shortcuts app and the app icon (TR-172)', () => {
+  type Plugin = { (config: object): { mods?: Record<string, Record<string, unknown>> }; localesMap: (keys: string[]) => Record<string, Record<string, string>>; TABLES: Record<string, string[]> };
+  type Prebuild = { exp: { _internal?: { autolinkedModules?: string[] } } };
+  const withAppIntents = require('../../plugins/withAppIntents.js') as Plugin;
+  const { getPrebuildConfigAsync } = require('@expo/prebuild-config') as { getPrebuildConfigAsync: (projectRoot: string, options: Record<string, unknown>) => Promise<Prebuild> };
+  const module = join(root, 'modules/shortcuts');
+  const intents = readFileSync(join(module, 'app/TraceRoutineIntents.swift'), 'utf8');
+  /** The Swift without its comments: what is quoted there is no text of the app. */
+  const code = intents.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  /** A Swift text as a .strings file names it: its parameters by name. */
+  const key = (text: string) => `"${text.replace(/\\\(\\\.\$(\w+)\)/g, '${$1}').replace(/\\\(\.(\w+)\)/g, '${$1}')}"`;
+
+  it("links the app's own module on both platforms, its names as the native sides look them up", async () => {
+    for (const platform of ['ios', 'android'] as const) {
+      const { exp } = await getPrebuildConfigAsync(root, { platforms: [platform], bundleIdentifier: ios.bundleIdentifier, packageName: appJson.expo.android.package });
+      expect(exp._internal?.autolinkedModules, platform).toContain('shortcuts');
+    }
+    expect(JSON.parse(readFileSync(join(module, 'expo-module.config.json'), 'utf8'))).toEqual({
+      platforms: ['apple', 'android'],
+      apple: { modules: ['ShortcutsModule'] },
+      android: { modules: ['app.traceroutine.shortcuts.ShortcutsModule'] },
+    });
+    const swift = readFileSync(join(module, 'ios/ShortcutsModule.swift'), 'utf8');
+    const kotlin = readFileSync(join(module, 'android/src/main/java/app/traceroutine/shortcuts/ShortcutsModule.kt'), 'utf8');
+    const js = readFileSync(join(root, 'src/shortcuts/native.ts'), 'utf8');
+    for (const source of [swift, kotlin]) {
+      expect(source).toContain('Name("TraceShortcuts")');
+      for (const name of ['marks', 'drop', 'clear']) expect(source).toContain(`Function("${name}")`);
+    }
+    expect(js).toContain("requireOptionalNativeModule<ShortcutsNative>('TraceShortcuts')");
+    expect(swift).toContain('Function("write")');
+    expect(kotlin).toContain('Function("publish")');
+    // The pod asks the app's own target, by name, to tell Siri the activities' names changed.
+    expect(swift).toContain('NSClassFromString("TraceRoutineSiriNames")');
+    expect(intents).toContain('@objc(TraceRoutineSiriNames)');
+    // Expo's own generated file imports the pod as internal, and Swift refuses to build two imports that differ.
+    expect(intents).toMatch(/^internal import TraceShortcuts$/m);
+  });
+  it("puts the intents in the app's own target, where iOS looks for them, on iOS only", () => {
+    expect(appJson.expo.plugins).toContain('./plugins/withAppIntents');
+    const out = withAppIntents({ name: 'TraceRoutine', slug: 'traceroutine' });
+    expect(Object.keys(out.mods ?? {})).toEqual(['ios']);
+    expect(Object.keys(out.mods?.ios ?? {})).toEqual(['xcodeproj']); // no Info.plist key, entitlement or background mode
+    // The pod builds `ios` alone, so the intents are never in it too.
+    expect(readdirSync(join(module, 'ios')).sort()).toEqual(['ShortcutFiles.swift', 'ShortcutsModule.swift', 'TodaySheet.swift', 'TraceShortcuts.podspec']);
+  });
+  it('has every text of the intents in both languages, and every phrase naming the app', () => {
+    const phrases = [...code.matchAll(/phrases: \[([\s\S]*?)\]/g)].flatMap((m) => [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((q) => q[1]));
+    const texts = [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).filter((text) => !phrases.includes(text) && !['checkmark.circle', 'list.bullet', '\\(name)'].includes(text));
+    const tables = Object.fromEntries(Object.entries(withAppIntents.TABLES).map(([file, keys]) => [file, withAppIntents.localesMap(keys)]));
+    for (const lang of ['en', 'es']) {
+      expect(Object.keys(tables['AppShortcuts.strings'][lang]).sort(), lang).toEqual([...new Set(phrases.map(key))].sort());
+      expect(Object.keys(tables['Localizable.strings'][lang]).sort(), lang).toEqual([...new Set(texts.map(key))].sort());
+    }
+    for (const phrase of Object.values(tables['AppShortcuts.strings'].es)) expect(phrase).toContain('${applicationName}');
+    expect(tables['AppShortcuts.strings'].es['"Mark ${activity} in ${applicationName}"']).toBe('Marca ${activity} en ${applicationName}');
+    for (const [english, spanish] of Object.entries(tables['AppShortcuts.strings'].es)) expect(spanish.includes('${activity}'), english).toBe(english.includes('${activity}'));
+  });
+  it('lets no other app and no link log a day on Android: only the icon’s own shortcuts reach the activity that takes it', () => {
+    // A link reaches MainActivity, which is exported, and no code gives one a way to mark: the app's links only open screens.
+    const manifest = readFileSync(join(module, 'android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).toMatch(/android:name="\.MarkActivity"\s+android:exported="false"/);
+    expect(manifest).not.toMatch(/<intent-filter|<uses-permission|<receiver|<provider|<service/);
+    const marking = readdirSync(join(module, 'android/src/main/java/app/traceroutine/shortcuts')).filter((file) => readFileSync(join(module, 'android/src/main/java/app/traceroutine/shortcuts', file), 'utf8').includes('Marks.add('));
+    expect(marking).toEqual(['MarkActivity.kt']);
+  });
+  it('draws the icon’s shortcuts in the app’s colours: the app icon’s ground and the accent', async () => {
+    const { dark } = await import('../ui/tokens');
+    const xml = readFileSync(join(module, 'android/src/main/res/values/shortcut_colors.xml'), 'utf8');
+    expect(Object.fromEntries([...xml.matchAll(/<color name="(\w+)">(#[0-9a-f]{6})</g)].map(([, name, hex]) => [name, hex]))).toEqual({
+      shortcut_ground: appJson.expo.android.adaptiveIcon.backgroundColor,
+      shortcut_accent: dark.accent,
+    });
+  });
+});
+
 describe('Android permissions (TR-162)', () => {
   type Manifest = { manifest: { $?: Record<string, string>; 'uses-permission'?: { $: Record<string, string> }[] } };
   type AndroidPrebuild = { exp: { _internal?: { autolinkedModules?: string[] }; android?: { permissions?: string[] } } };

@@ -23,6 +23,7 @@ import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { Logo } from '@/src/ui/Logo';
+import { SiriSheet } from '@/src/ui/shortcuts/SiriSheet';
 import { TimeField } from '@/src/ui/TimeField';
 import { usePressState } from '@/src/ui/states';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
@@ -54,6 +55,7 @@ export default function SettingsScreen() {
   const [perm, setPerm] = useState<PermissionState>('undetermined');
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [typed, setTyped] = useState('');
+  const [siri, setSiri] = useState(false);
   const version = Constants.expoConfig?.version ?? '0.1';
 
   useEffect(() => { void getPermissionState().then(setPerm); }, []);
@@ -169,6 +171,8 @@ export default function SettingsScreen() {
           <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.navigate('/routines')} testID="settings-routines" />
           {/* Pauses (TR-167): vacations, trips, an illness. */}
           <ActionRow icon="pause" label={t('pauses.title')} onPress={() => router.navigate('/pauses')} testID="settings-pauses" />
+          {/* Siri and the Shortcuts app are Apple's (TR-172); Android's way in is a long press on the app's icon. */}
+          {Platform.OS === 'ios' && <ActionRow icon="microphone" label={t('shortcuts.title')} onPress={() => setSiri(true)} testID="settings-siri" />}
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
@@ -284,6 +288,7 @@ export default function SettingsScreen() {
         {/* Until the word is typed the button is disabled, and dimmed as every disabled control is (TR-150). */}
         <Button testID="delete-confirm" label={t('settings.deleteAll')} tone="danger" disabled={typed.trim().toUpperCase() !== t('settings.deleteWord')} onPress={() => void deleteAll()} style={{ marginTop: space[4] }} />
       </Sheet>
+      <SiriSheet visible={siri} onClose={() => setSiri(false)} />
       <ToastHost />
     </SafeAreaView>
   );

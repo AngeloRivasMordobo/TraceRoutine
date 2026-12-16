@@ -784,5 +784,33 @@
     "resumeLabel": "Resume {names}",
     "removeLabel": "Remove the pause of {names}",
     "untilDate": "until {to}"
+  },
+  "shortcuts": {
+    "title": "Siri and Shortcuts",
+    "intro": "Mark an activity, or ask what's left, without opening the app. Tell Siri:",
+    "quoted": "“{phrase}”",
+    "example": "Read",
+    "automation": "It can also mark itself. In the Shortcuts app, create an automation for when you arrive at a place or hold your phone to an NFC tag, and choose the action “{action}”.",
+    "done": "{name} is done for today.",
+    "already": "{name} is already logged today: {state}. Nothing changes.",
+    "notDue": "{name} isn't due today. Nothing changes.",
+    "gone": "That activity is no longer in TraceRoutine.",
+    "left": "{n} left today: {names}.",
+    "leftOne": "1 left today: {names}.",
+    "leftNone": "Nothing left for today.",
+    "stale": "Open TraceRoutine once so it can catch up, then try again.",
+    "markTitle": "Mark an activity as done",
+    "markAbout": "Marks an activity that is due today as done, without opening the app.",
+    "markSummary": "Mark {activity} as done",
+    "markShort": "Mark an activity",
+    "markPhrase": "Mark {activity} in {app}",
+    "markPhraseDone": "Mark {activity} as done in {app}",
+    "markPhraseAsk": "Mark an activity in {app}",
+    "leftTitle": "What's left today",
+    "leftAbout": "Tells you which of today's activities are still pending.",
+    "leftPhrase": "What's left today in {app}",
+    "leftPhraseMore": "What do I have left today in {app}",
+    "activity": "Activity",
+    "which": "Which activity?"
   }
 }

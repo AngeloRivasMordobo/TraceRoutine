@@ -17,7 +17,7 @@ import { QA_BUILD } from '../qa';
 import { clockTime, declinedAt, forgotten, readHours, withoutTime, withTime, type Hours } from '../reminders/learnedHour';
 import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
 import { liveTimer, minutesRun, newTimer, readTimer, toggled, valueWith, type ActivityTimer } from '../timer/timerModel';
-import type { Area } from '../areas/areas';
+import { areaOf, type Area } from '../areas/areas';
 import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
@@ -122,6 +122,9 @@ async function saveLang(lang: Lang): Promise<void> {
 }
 
 const listeners = new Set<() => void>();
+/** Told as everything is wiped, before the screens change (`onWipe`). */
+const wipeListeners = new Set<() => void>();
+const wiped = () => wipeListeners.forEach((l) => l());
 function emit(next: Partial<AppState>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
@@ -240,11 +243,22 @@ export function ensureStore(seedSamples = __DEV__, os = 'unknown'): Promise<void
   return firstLoad;
 }
 
+/** The area to show once `added` are created (TR-169): the one picked, unless it would hide one of them. */
+const areaShowing = (added: readonly Activity[]): Area | null => (added.every((a) => areaOf(a) === state.area) ? state.area : null);
+
 export const appStore = {
   getState: () => state,
   subscribe(l: () => void) {
     listeners.add(l);
     return () => listeners.delete(l);
+  },
+  /**
+   * Told when everything is deleted or replaced (Delete all data, a backup's Replace, a QA seed): what waits outside
+   * the database, the days marked from Siri or the launcher (TR-172), belonged to what was here and goes with it.
+   */
+  onWipe(l: () => void) {
+    wipeListeners.add(l);
+    return () => { wipeListeners.delete(l); };
   },
   refreshToday() {
     const today = pinnedToday ?? todayKey();
@@ -275,6 +289,7 @@ export const appStore = {
       ...(onboarded ? { onboarded: '1' } : {}),
     };
     await persister.importAll({ wipe: true, settings, activities, logs });
+    wiped();
     pinnedToday = seed.today;
     setProForQa(seed.pro);
     setEditorVariantForQa(seed.editor ?? 'form');
@@ -447,7 +462,7 @@ export const appStore = {
     const i = state.activities.findIndex((x) => x.id === a.id);
     const was = state.activities[i]?.reminder ?? null;
     const activities = i >= 0 ? state.activities.map((x) => (x.id === a.id ? a : x)) : [...state.activities, a];
-    emit({ activities });
+    emit({ activities, ...(i < 0 ? { area: areaShowing([a]) } : {}) });
     void persister.saveActivity(a);
     // A reminder that changes starts over: the usual hour is learned against the new one (TR-171).
     if (i >= 0 && state.hours[a.id] && (a.reminder ?? null) !== was) saveHours(forgotten(state.hours, a.id));
@@ -465,7 +480,7 @@ export const appStore = {
       if (passesActiveLimit(activities, a, state.today)) return false;
       activities = [...activities.filter((x) => x.id !== a.id), a];
     }
-    emit({ activities });
+    emit({ activities, area: areaShowing(list) });
     void persister.importAll({ wipe: false, settings: {}, activities: [...list], logs: [] });
     return true;
   },
@@ -674,6 +689,7 @@ export const appStore = {
       ...(healthUndone.size ? { healthUndone: JSON.stringify([...healthUndone]) } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
+    if (mode === 'replace') wiped();
     // A Replace wiped the settings, the timer's and the hours' with them.
     emit({ activities: [...byId.values()], logs, dailyNotes, routines, ...(mode === 'replace' ? { timer: null, hours: {} } : {}) });
     return archived;
@@ -694,6 +710,7 @@ export const appStore = {
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     healthUndone = new Set(); // the days went with the activities
+    wiped();
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).

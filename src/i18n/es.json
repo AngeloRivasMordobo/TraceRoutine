@@ -784,5 +784,33 @@
     "resumeLabel": "Reanudar {names}",
     "removeLabel": "Quitar la pausa de {names}",
     "untilDate": "hasta el {to}"
+  },
+  "shortcuts": {
+    "title": "Siri y Atajos",
+    "intro": "Marca una actividad o pregunta qué te queda, sin abrir la app. Díselo a Siri:",
+    "quoted": "«{phrase}»",
+    "example": "Leer",
+    "automation": "También puede marcarse sola. En la app Atajos, crea una automatización para cuando llegues a un lugar o acerques el teléfono a una etiqueta NFC, y elige la acción «{action}».",
+    "done": "{name}: hecha por hoy.",
+    "already": "{name} ya tiene registro hoy: {state}. Nada cambia.",
+    "notDue": "Hoy no toca {name}. Nada cambia.",
+    "gone": "Esa actividad ya no está en TraceRoutine.",
+    "left": "Hoy te quedan {n}: {names}.",
+    "leftOne": "Hoy te queda 1: {names}.",
+    "leftNone": "No te queda nada por hoy.",
+    "stale": "Abre TraceRoutine una vez para ponerla al día y vuelve a intentarlo.",
+    "markTitle": "Marcar una actividad como hecha",
+    "markAbout": "Marca como hecha una actividad que toca hoy, sin abrir la app.",
+    "markSummary": "Marcar {activity} como hecha",
+    "markShort": "Marcar actividad",
+    "markPhrase": "Marca {activity} en {app}",
+    "markPhraseDone": "Marca {activity} como hecha en {app}",
+    "markPhraseAsk": "Marca una actividad en {app}",
+    "leftTitle": "Qué queda hoy",
+    "leftAbout": "Dice qué actividades de hoy siguen pendientes.",
+    "leftPhrase": "Qué me queda hoy en {app}",
+    "leftPhraseMore": "Qué me falta hoy en {app}",
+    "activity": "Actividad",
+    "which": "¿Qué actividad?"
   }
 }
