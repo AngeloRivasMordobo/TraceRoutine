@@ -714,6 +714,12 @@
     "activities": "{n} actividades",
     "activitiesOne": "1 actividad"
   },
+  "hours": {
+    "offer": "Sueles marcar {name} hacia las {usual}, y su recordatorio llega a las {from}.",
+    "move": "Moverlo a las {time}",
+    "keep": "Ahora no",
+    "moved": "Recordatorio movido a las {time}"
+  },
   "pauses": {
     "title": "Pausas",
     "back": "Volver",

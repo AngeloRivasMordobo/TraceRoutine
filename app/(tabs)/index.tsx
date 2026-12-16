@@ -5,6 +5,7 @@ import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cycleStep, daysBetween, doneThisWeek, dueToday, inWindow, isDue, isHit, isPaused, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup, type PauseGroup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
+import { hourOffer, type HourOffer } from '@/src/reminders/learnedHour';
 import { clock, todayEntries, type TodayEntry } from '@/src/routines/routineModel';
 import { routineDetail } from '@/src/routines/routineText';
 import { appStore, useActivity, useAppStore, useLog, useLogLookup, useTimer } from '@/src/store/appStore';
@@ -68,6 +69,9 @@ export default function TodayScreen() {
   const activities = useAppStore((s) => s.activities);
   // The area of life being shown (TR-169): what is due, the count and what comes next are its own. Routines, pauses and
   // the timer are not a list to sort out, and stay.
+  const hours = useAppStore((s) => s.hours);
+  const morningSummary = useAppStore((s) => s.morningSummary);
+  const morningTime = useAppStore((s) => s.morningTime);
   const area = useShownArea();
   const shown = useShownActivities();
   const routines = useAppStore((s) => s.routines);
@@ -115,6 +119,8 @@ export default function TodayScreen() {
   const running = activities.filter((a) => !a.archived && inWindow(a, today));
   const allPaused = running.length > 0 && running.every((a) => isPaused(a, today));
   const pausedCard = paused.length > 0 && <PausedCard groups={paused} active={activities.filter((a) => !a.archived).length} all={allPaused} />;
+  // One reminder at a time that comes far from when its activity is logged (TR-171), over all of them, not one area's.
+  const offer = useMemo(() => hourOffer(activities, hours, { morningSummary, morningTime, routines }), [activities, hours, morningSummary, morningTime, routines]);
   const upcoming = useMemo(
     () =>
       shown
@@ -216,6 +222,7 @@ export default function TodayScreen() {
               </View>
             )}
             {!allPaused && pausedCard}
+            {offer && <HourCard offer={offer} />}
             <View style={{ marginTop: space[8] }}>
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
             {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
@@ -262,6 +269,28 @@ function PausedCard({ groups, active, all }: { groups: PauseGroup[]; active: num
           </View>
         );
       })}
+    </Card>
+  );
+}
+
+/**
+ * A reminder that comes far from when its activity is usually logged (TR-171), with the time it could come at instead.
+ * It changes only with "Move"; "Not now" puts the offer away.
+ */
+function HourCard({ offer: { activity, usual, from, to } }: { offer: HourOffer }) {
+  const th = useTheme();
+  const move = () => {
+    appStore.moveReminder(activity.id, to);
+    showToast(t('hours.moved', { time: to }));
+  };
+  return (
+    <Card style={{ marginTop: space[8] }}>
+      <Eyebrow>{t('editor.reminder')}</Eyebrow>
+      <Text style={[styles.hourText, { color: th.muted }]}>{t('hours.offer', { name: activity.name, usual, from })}</Text>
+      <View style={styles.hourActions}>
+        <TextLink testID="hour-move" label={t('hours.move', { time: to })} color={th.accent} onPress={move} style={styles.pausedAction} />
+        <TextLink testID="hour-keep" label={t('hours.keep')} color={th.muted} onPress={() => appStore.declineHour(activity.id, to)} style={styles.pausedAction} />
+      </View>
     </Card>
   );
 }
@@ -654,6 +683,8 @@ const styles = StyleSheet.create({
   pausedRow: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
   pausedText: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
   pausedAction: { minHeight: TOUCH, justifyContent: 'center' },
+  hourText: { fontFamily: font.family, fontSize: font.size.sm, lineHeight: 19 },
+  hourActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[8] },
   upRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[4], borderBottomWidth: 1 },
   upName: { flex: 1, fontFamily: font.medium, fontSize: font.size.sm },
   upWhen: { fontFamily: font.family, fontSize: font.size.xs },

@@ -3403,6 +3403,56 @@ describe('Areas of life (TR-169)', () => {
   });
 });
 
+describe('A reminder that learns the hour (TR-171)', () => {
+  const at = (date: string, time: string) => {
+    vi.setSystemTime(new Date(`${date}T${time}:00`));
+    appStore.refreshToday();
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    appStore.upsertActivity({ ...newDraft('gym', '2026-08-01'), name: 'Gym', reminder: '08:00', freq: { type: 'daily' } });
+    for (let day = 20; day <= 26; day++) {
+      at(`2026-08-${day}`, '19:10');
+      appStore.setLog('gym', `2026-08-${day}`, 'done');
+    }
+  });
+  afterEach(() => {
+    appStore.deleteActivity('gym');
+    hideToast();
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`offers on Today to move it near when the activity is logged, and moves it (${os})`, () => {
+      expect(render(Today, os, 'en').text).toContain('You usually log Gym around 19:10, and its reminder comes at 08:00. Move it to 19:00 Not now');
+      expect(render(Today, os, 'es').text).toContain('Sueles marcar Gym hacia las 19:10, y su recordatorio llega a las 08:00. Moverlo a las 19:00 Ahora no');
+      press('Moverlo a las 19:00');
+      expect(appStore.getState().activities.find((a) => a.id === 'gym')?.reminder).toBe('19:00');
+      expect(currentToast()).toBe('Recordatorio movido a las 19:00');
+      expect(appStore.getState().hours.gym).toBeUndefined(); // learned again against the new time
+      expect(render(Today, os, 'es').text).not.toContain('Sueles marcar');
+    });
+  }
+  it('puts the offer away with "Not now", the reminder as it was', () => {
+    render(Today, 'ios', 'en');
+    press('Not now');
+    expect(render(Today, 'ios', 'en').text).not.toContain('You usually log');
+    expect(appStore.getState().activities.find((a) => a.id === 'gym')?.reminder).toBe('08:00');
+  });
+  it('learns from a day marked on the day itself alone, never from one edited later, skipped or emptied', () => {
+    const known = () => Object.keys(appStore.getState().hours.gym?.at ?? {}).length;
+    expect(known()).toBe(7);
+    appStore.setLog('gym', '2026-08-10', 'done');
+    expect(known()).toBe(7);
+    appStore.setLog('gym', '2026-08-26', 'skip');
+    expect(known()).toBe(6);
+  });
+  it('is on the phone alone: in no backup', () => {
+    expect(JSON.stringify(appStore.snapshot())).not.toContain('19:10');
+  });
+});
+
 describe('Pauses (TR-167)', () => {
   // Days with nothing to do, to be reminded of or to count: their screen, Today's card, Month's days and its row menu.
   let Pauses: ComponentType;

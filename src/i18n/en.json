@@ -714,6 +714,12 @@
     "activities": "{n} activities",
     "activitiesOne": "1 activity"
   },
+  "hours": {
+    "offer": "You usually log {name} around {usual}, and its reminder comes at {from}.",
+    "move": "Move it to {time}",
+    "keep": "Not now",
+    "moved": "Reminder moved to {time}"
+  },
   "pauses": {
     "title": "Pauses",
     "back": "Back",
