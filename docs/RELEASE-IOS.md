@@ -175,7 +175,7 @@ npx eas-cli@latest submit --platform ios --profile production --latest
 
 ### La 1.0.1 con anuncios: orden de publicación (decisión del dueño del 16 de diciembre de 2026)
 
-La 1.0.1 lleva el banner de TR-165 (decisión del dueño del 16 de diciembre de 2026, en `docs/backlog.md` → *Other decisions*). Los builds de tienda del 2 de diciembre de 2026, 1.0.1 (2) en TestFlight y el versionCode 3 en la prueba interna de Google Play, no llevan el SDK de anuncios: no van a revisión ni a producción, y los sustituyen builds nuevos. La política nueva (`docs/privacy.html`, del 16 de diciembre de 2026, que dice que el banner llega con la 1.0.1) solo se publica cuando `docs/` llega a `main`, porque GitHub Pages sirve `/docs` de `main`. Tiene que estar publicada **antes** de cambiar cualquier declaración de anuncios en App Store Connect o Play Console y antes de que el build llegue a alguien que no sea tester interno. El orden:
+La 1.0.1 lleva el banner de TR-165 (decisión del dueño del 16 de diciembre de 2026, en `docs/backlog.md` → *Other decisions*). Los builds de tienda del 2 de diciembre de 2026, 1.0.1 (2) en TestFlight y el versionCode 3 en la prueba interna de Google Play, no llevan el SDK de anuncios: no van a revisión ni a producción, y los sustituyen builds nuevos. La política nueva (`docs/privacy.html`, del 16 de diciembre de 2026, que dice que el banner llega con la 1.0.1, aprobada por el dueño ese mismo día: «Sí, apruébalas») solo se publica cuando `docs/` llega a `main`, porque GitHub Pages sirve `/docs` de `main`. Tiene que estar publicada **antes** de cambiar cualquier declaración de anuncios en App Store Connect o Play Console y antes de que el build llegue a alguien que no sea tester interno. El orden:
 
 1. Fusionar el pull request 5 (`feat/ads` → `fix/qa-1.0.1`). Esto no publica nada.
 2. En AdMob → Configuración → Dispositivos de prueba, añadir los teléfonos de la QA: el build de producción pide los bloques reales, y los toques de un tester en anuncios reales cuentan como tráfico no válido.
@@ -359,7 +359,7 @@ Por qué es correcto:
 - "Enviar comentarios" abre la app de correo del usuario, que es quien envía el mensaje. La app no transmite nada.
 - Exportar y respaldar usa la hoja de compartir, y el usuario elige el destino.
 - Desde la 1.0.1 hay un banner, pero los anuncios son no personalizados: sin IDFA ni rastreo, así que no hace falta el aviso de App Tracking Transparency. Los identificadores SKAdNetwork de Google en el Info.plist no son rastreo.
-- Coincide con la política (la versión del 16 de diciembre de 2026, sección "Anuncios", que dice que el banner llega con la 1.0.1; se publica al fusionar el pull request 4 en `main`, antes de publicar esta respuesta: §3, "La 1.0.1 con anuncios").
+- Coincide con la política (la versión del 16 de diciembre de 2026, sección "Anuncios", que dice que el banner llega con la 1.0.1, aprobada por el dueño el 16 de diciembre de 2026 y todavía sin publicar; se publica al fusionar el pull request 4 en `main`, antes de publicar esta respuesta: §3, "La 1.0.1 con anuncios").
 
 ### Si más adelante se activan PostHog o Sentry
 

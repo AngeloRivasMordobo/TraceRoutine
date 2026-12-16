@@ -74,7 +74,8 @@ describe('privacy policy text (docs/privacy.html)', () => {
       expect(half).toContain('© 2026 MORDOBO TECHNOLOGIES LLC');
     }
     // The version with the ads section (TR-165, owner decisions 2026-12-13 and 2026-12-16), which says the banner comes
-    // with 1.0.1, so it is true while 1.0.0 is still live. GitHub Pages publishes it when it reaches main (pull request 4).
+    // with 1.0.1, so it is true while 1.0.0 is still live. Approved by the owner on 2026-12-16 (docs/backlog.md); a change
+    // to its text needs a new approval. GitHub Pages publishes it when it reaches main (pull request 4).
     expect(es).toContain('Última actualización: 16 de diciembre de 2026');
     expect(en).toContain('Last updated: December 16, 2026');
     expect(es).toContain('Desde la versión 1.0.1, la app muestra un anuncio pequeño');
