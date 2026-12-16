@@ -319,7 +319,7 @@ Recorded on 2026-12-02, as v1.1 was built in five packages and merged into `feat
 
 ### Version 1.2 (on `feat/v1.2`)
 
-Recorded on 2026-12-16, from the owner's survey of features for the Trace apps of that day. The canvas draws none of it: every screen is built from the app's own parts and tokens. Everything here is free except the comparison of areas, which sits in the advanced stats.
+Recorded on 2026-12-16, from the owner's survey of features for the Trace apps of that day. The canvas draws none of it: every screen is built from the app's own parts and tokens. Two things here are Pro: the comparison of areas, which sits in the advanced stats, and the link to Apple Health and Health Connect (TR-101). The rest is free.
 
 - **A pause, not a vacation mode** (TR-167): dates on an activity, for one, several or all of them, with an end or "until I resume". A paused day is not due, so nothing that reads the engine needed a rule of its own.
 - **A pause and the limit** (TR-167): a paused activity still counts toward the 5 active ones. Otherwise pausing would be a way around the limit.
@@ -336,6 +336,11 @@ Recorded on 2026-12-16, from the owner's survey of features for the Trace apps o
 - **The learned hour asks** (TR-171): a reminder never moves on its own. It takes seven of the last ten days, 70 % of them within 45 minutes of the middle one, and a reminder 45 minutes or more away.
 - **The learned hour stays on the phone** (TR-171): the hours are a setting, in no backup and no event. The ticket asked for them in the backup; they say when someone is at home or awake, and a new phone learns them again in a week.
 - **What the hour measures** (TR-171): when a day is marked, not when the activity is done. Someone who marks everything at night is offered the night, and the card says "you usually log".
+- **Health reads, and nothing else** (TR-101): steps, workouts and sleep, each asked for only when an activity is linked to it. The app writes nothing to Apple Health nor Health Connect and keeps no reading: only the day's log, with its minutes or steps where the activity logs those.
+- **Health never overrules the user** (TR-101): it marks only a due day with no log, today and the three days before, and may raise a log of its own when a watch hands the rest over late. A day the user empties stays empty, and one they log is theirs.
+- **The longest workout, not the sum** (TR-101): two ten-minute walks are not a twenty-minute workout. A shorter workout counts as the minimum only where the activity has one; steps and sleep have no smaller version.
+- **Checked while the app is open** (TR-101): as it opens, as it comes back and every five minutes. Background reading needs another permission on Android and a background mode on iOS.
+- **Off in every store build** (TR-101): `EXPO_PUBLIC_HEALTH=1` turns on the libraries, the permissions and the screens at once, and no EAS profile sets it. Turning it on changes the health answers in both consoles, and drops Android 7. On iOS it waits for Pro to be on sale: until then nobody could reach the feature the app declares.
 - **Not built: triggers by place or NFC** (the survey marks them low priority and niche). Place asks for the location permission all the time, which both stores review by hand and which breaks "your data stays on your phone" in people's eyes; NFC needs tags bought and stuck. iOS's Shortcuts app already offers both as automations over TR-172's actions, with no permission in the app.
 
 ## Progress

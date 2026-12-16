@@ -278,6 +278,17 @@ Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsage
 | Temporizador (TR-168) | Ninguna declaración: usa las notificaciones locales que la app ya pide |
 | Recordatorio que aprende la hora (TR-171) | Ninguna declaración: las horas no salen del teléfono. App Privacy sigue en "Data Not Collected" |
 | "Pausas" en Ajustes | La captura 08 (Ajustes) cambia con la fila nueva |
+| Apple Salud (TR-101), **apagada**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagada: el build no lleva el permiso, la librería ni la pantalla (`storeConfig.test.ts` lo comprueba) |
+
+**El día que un build de tienda encienda Apple Salud** (`EXPO_PUBLIC_HEALTH=1`), que debería ser el mismo en que Pro se venda en iOS, porque sin Pro nadie llega a la función que se declara:
+
+1. Cuenta de desarrollador: activar HealthKit en el App ID y renovar el perfil de aprovisionamiento.
+2. Clasificación por edad → "Health or wellness topics": de No a Sí, con la edad que resulte.
+3. Notas para la revisión: quitar "reads no health data (no HealthKit)" y decir dónde está la función y qué lee.
+4. App Privacy: los datos no salen del teléfono, así que "Data Not Collected" puede seguir. Confirmarlo al volver a publicar.
+5. `docs/privacy.html` y `docs/support.html`, en los dos idiomas: qué se lee, solo si se enlaza una actividad, que no se envía, y cómo quitar el permiso.
+6. `app-store-declarations.json`: `readsHealthData`, la clasificación por edad y el texto del permiso. Las pruebas fallan en esos cuatro puntos con la variable puesta.
+7. Decidir antes lo de la copia de iCloud ([`v1.2-decisiones.md`](../../docs/v1.2-decisiones.md)).
 
 ## 9. Información para la revisión (App Review Information)
 

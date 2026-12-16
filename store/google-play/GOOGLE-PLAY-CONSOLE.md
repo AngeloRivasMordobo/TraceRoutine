@@ -148,6 +148,14 @@ La política de privacidad y la página de soporte son las mismas para las dos t
 |---|---|
 | Pausas, áreas, un recordatorio por rutina y el recordatorio que aprende la hora (TR-167, TR-169, TR-170, TR-171) | Ninguna declaración: todo queda en el teléfono. Se pueden contar en las notas de la versión y en la descripción |
 | Temporizador (TR-168) | Ninguna declaración, y ningún permiso nuevo: no se pide el de alarmas exactas, que Play exige justificar, así que el aviso del final puede llegar tarde con el teléfono inactivo |
+| Health Connect (TR-101), **apagado**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagado: el manifiesto no nombra ningún dato de salud (`storeConfig.test.ts` lo comprueba) |
+
+**El día que un build de tienda encienda Health Connect** (`EXPO_PUBLIC_HEALTH=1`):
+
+1. Contenido de la app → Apps de salud: declarar Health Connect y justificar cada permiso (`READ_STEPS`, `READ_EXERCISE` y `READ_SLEEP`, solo lectura).
+2. Revisar Seguridad de los datos (nada sale del teléfono) y la clasificación del contenido.
+3. La app pasa a necesitar Android 8: los teléfonos con Android 7 dejan de recibir actualizaciones.
+4. §2 de este registro: los tres permisos y la fila de Health Connect. `docs/privacy.html` y `docs/support.html`, como en iOS.
 
 ## Conflictos con iOS
 

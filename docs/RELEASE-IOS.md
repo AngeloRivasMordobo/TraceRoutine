@@ -95,7 +95,7 @@ Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama loca
 
 ### Versión 1.2 (en desarrollo en `feat/v1.2`)
 
-Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 28 a 32 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
+Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 28 a 33 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
 
 | Qué | Dónde | Lo protege |
 |---|---|---|
@@ -104,7 +104,8 @@ Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revis
 | **Ambas plataformas** (TR-169): áreas de vida, una por actividad y opcional. Con dos en uso, Hoy, Mes y Estadísticas pueden mostrar una sola, la misma en las tres. La comparación por área está en Estadísticas avanzadas (Pro) | `src/areas/areas.ts`, `src/ui/AreaFilter.tsx` | `src/areas/areas.test.ts`, `iosScreens.test.ts` ("Areas of life"); en dispositivo, §4 paso 30 |
 | **Ambas plataformas** (TR-170): una rutina puede tener un solo recordatorio, que sustituye a los de sus pasos ese día y abre la rutina | `src/reminders/planner.ts`, `src/ui/routines/RoutineForm.tsx` | `src/reminders/planner.test.ts`, `src/reminders/responses.test.ts`, `src/data/routines.test.ts`; en dispositivo, §4 paso 31 |
 | **Ambas plataformas** (TR-171): Hoy propone mover un recordatorio que llega lejos de la hora a la que se suele marcar la actividad. Las horas se quedan en el teléfono, ni en el respaldo ni en un evento | `src/reminders/learnedHour.ts` | `src/reminders/learnedHour.test.ts`, `iosScreens.test.ts` ("A reminder that learns the hour"); en dispositivo, §4 paso 32 |
-| **Ambas plataformas**: la base de datos gana la columna `pauses` (versión 5), `area` (6) y `reminder` en las rutinas (7). Una base de una versión anterior sube de una vez y conserva todo | `src/data/schema.ts` | `src/data/repositories.test.ts`, `src/data/routines.test.ts` |
+| **Ambas plataformas, solo con `EXPO_PUBLIC_HEALTH=1`** (TR-101, Pro): una actividad puede marcarse sola con los pasos del día, un entrenamiento o el sueño de Apple Salud o Health Connect. Solo lee, y solo el dato elegido; revisa hoy y los tres días anteriores al abrir, al volver y cada 5 minutos con la app abierta. No toca lo que anotó el usuario ni rellena un día que vació. Ningún perfil de EAS enciende la variable, así que un build de tienda no lleva ni la librería, ni el permiso, ni la pantalla | `src/health/`, `src/ui/health/`, `plugins/withHealth.js`, `react-native.config.js`, `locales/*.health.json` | `src/health/*.test.ts`, `src/data/health.test.ts`, `storeConfig.test.ts` ("The health link"), `iosScreens.test.ts`; en dispositivo, §4 paso 33 |
+| **Ambas plataformas**: la base de datos gana la columna `pauses` (versión 5), `area` (6), `reminder` en las rutinas (7), y `health` en las actividades con `origin` en los registros (8). Una base de una versión anterior sube de una vez y conserva todo | `src/data/schema.ts` | `src/data/repositories.test.ts`, `src/data/routines.test.ts` |
 
 ---
 
@@ -386,7 +387,7 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - "Guardar respaldo (JSON)", "Borrar todos los datos" (las rutinas se van) e "Importar respaldo" (vuelven). "Reemplazar todo" con un respaldo sin rutinas quita las del teléfono; "Combinar" las deja. Borrar una actividad la quita de sus rutinas; archivarla hace que la rutina la pase por alto.
    - Con "Ánimo y sueño" encendido y una rutina con pasos pendientes: Hoy muestra la entrada arriba y "ÁNIMO Y SUEÑO" al final.
 
-> **Versión 1.2 (pasos 28 a 32)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
+> **Versión 1.2 (pasos 28 a 33)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
 
 28. **Pausas** (TR-167):
    - Ajustes → "Pausas": pausar todas una semana desde hoy. Hoy dice que todo está en pausa y hasta cuándo, sin "Día libre"; Mes dibuja esos días con su marca y la leyenda la nombra; no llega ningún recordatorio.
@@ -399,6 +400,11 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
 30. **Áreas** (TR-169): poner "Salud" a una actividad y "Trabajo" a otra. Hoy, Mes y Estadísticas muestran "Todas · Salud · Trabajo"; elegir una en Hoy la deja elegida en las otras dos, y los números coinciden. Cerrar y abrir la app: vuelven a salir todas.
 31. **Recordatorio de una rutina** (TR-170): en una rutina, encender "Recordatorio" dos minutos más tarde y guardar. Llega una sola notificación con sus pasos pendientes, y tocarla abre la rutina. Con la app cerrada, igual. Sus pasos no avisan por su cuenta ese día.
 32. **Recordatorio que aprende tu hora** (TR-171): necesita siete días marcando una actividad lejos de la hora de su recordatorio. Hoy ofrece moverlo; "Ahora no" lo quita, y "Moverlo a las…" cambia la hora en el editor.
+33. **Salud** (TR-101, solo en un build hecho con `EXPO_PUBLIC_HEALTH=1` y Pro encendido). En el simulador de iOS 26.5 ya pasó; **en Android no se ha ejecutado nunca**:
+   - iPhone con reloj: en el editor, "Marcar sola con Salud" → "Entrenamiento". El permiso pide solo ese dato. Hacer un entrenamiento: la actividad queda hecha en menos de 15 minutos con la app abierta, y Hoy dice "por Salud". Lo mismo con una noche real de sueño.
+   - Quitarle el permiso en la app Salud: lo ya registrado sigue, y nada nuevo se marca.
+   - Vaciar un día que marcó Salud, cerrar la app del todo y abrirla: sigue vacío.
+   - Android 14 o posterior, y Android 9 a 13 con la app Health Connect: el permiso de cada dato, la app de Health Connect ausente o antigua, el enlace a la política desde su pantalla de permisos, y los tres datos.
 
 ---
 
