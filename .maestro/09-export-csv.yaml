@@ -1,0 +1,19 @@
+# TR-76 · flow 9: export CSV, up to the share sheet, from the sample in Spanish. The system's share sheet comes up
+# with the activities' file and, once closed, with the logs', both named after the pinned day; then Settings is back.
+appId: app.traceroutine
+name: Export CSV
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-export-csv
+- assertVisible: traceroutine-activities-2026-08-26(\.csv)?
+- runFlow: common/close-share-sheet.yaml
+- assertVisible: traceroutine-logs-2026-08-26(\.csv)?
+- runFlow: common/close-share-sheet.yaml
+- assertVisible: Exportar CSV

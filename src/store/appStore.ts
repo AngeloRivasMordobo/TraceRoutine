@@ -3,13 +3,16 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
-import { isActive, passesActiveLimit } from './limits';
+import { isTab, type TabKey } from '../navigation/links';
+import type { QaSeed } from '../navigation/qaSeed';
+import { QA_BUILD } from '../qa';
+import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { sampleActivities, sampleLogs } from './sample';
 
 export interface AppState {
@@ -47,17 +50,39 @@ let state: AppState = {
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
 let followSystemLang = false;
+/**
+ * The tab the app was last on, which it reopens on (TR-146). It is not in `AppState`: the tabs read it once, as they
+ * first draw, and a change tells no listener, since every store change reschedules the reminders.
+ */
+let lastTab: TabKey = 'index';
+/**
+ * The day a QA build's seed link pinned "today" to (TR-76, `seedForQa`), until the app is relaunched: it lives in
+ * memory only. Never set in any other build, where "today" follows the clock.
+ */
+let pinnedToday: DateKey | null = null;
 
-/** Save a language the app should start in; on iOS, with the device language it was saved against. */
+/** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
+function langSettings(lang: Lang): Record<string, string> {
+  return followSystemLang ? { lang, deviceLang: langFromLocales(deviceLocaleTags()) } : { lang };
+}
 async function saveLang(lang: Lang): Promise<void> {
-  await persister.setSetting('lang', lang);
-  if (followSystemLang) await persister.setSetting('deviceLang', langFromLocales(deviceLocaleTags()));
+  for (const [key, value] of Object.entries(langSettings(lang))) await persister.setSetting(key, value);
 }
 
 const listeners = new Set<() => void>();
 function emit(next: Partial<AppState>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
+}
+
+/**
+ * A backup's activities as an import in `mode` would bring them in now (TR-161): those the limit of 5 active ones has
+ * no place for come in archived (`importWithinLimit`). A QA build (src/qa.ts) keeps them all active, so
+ * docs/performance.md can load 7 and 10 activities.
+ */
+function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedImport {
+  if (QA_BUILD) return { activities: snap.activities, archived: 0 };
+  return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);
 }
 
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
@@ -83,6 +108,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     await persister.setSetting('seeded', '1');
   }
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
+  lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
   emit({
     ready: true,
     lang,
@@ -98,6 +124,23 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   });
 }
 
+let firstLoad: Promise<void> | null = null;
+/**
+ * The store's first load in this run of the JavaScript, shared by whoever asks. On Android a reminder's Done tapped
+ * with the app closed starts the JavaScript with no screen (src/reminders/backgroundTask.android.ts), and opening the
+ * app at that moment brings up the screens in the same run: loading twice could put back a snapshot read before the
+ * reminder's log was written. A load that fails can be tried again.
+ */
+export function ensureStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
+  if (!firstLoad) {
+    firstLoad = bootstrapStore(seedSamples, os).catch((e: unknown) => {
+      firstLoad = null;
+      throw e;
+    });
+  }
+  return firstLoad;
+}
+
 export const appStore = {
   getState: () => state,
   subscribe(l: () => void) {
@@ -105,8 +148,49 @@ export const appStore = {
     return () => listeners.delete(l);
   },
   refreshToday() {
-    const today = todayKey();
+    const today = pinnedToday ?? todayKey();
     if (today !== state.today) emit({ today });
+  },
+  /** The day "today" is pinned to by a QA build's seed link (TR-76), or null: it follows the clock. */
+  pinnedToday(): DateKey | null {
+    return pinnedToday;
+  },
+  /**
+   * QA builds only (TR-76, src/qa.ts): the end-to-end tests' fixed start, from traceroutine://qa/seed
+   * (src/navigation/qaSeed.ts). Everything is replaced in one write, as a backup's Replace is (TR-66): the sample
+   * activities and their logs, dated from the seed's day (src/store/sample.ts), none, or none and the onboarding as on
+   * a first launch, in the seed's language, with the other settings as on a new install; the privacy choice stays, as
+   * Delete all data keeps it. The screens change once it is written, and "today" is then pinned to the seed's day
+   * until the app is relaunched: refreshToday, and so the midnight timer, keep it, and the reminders are planned from
+   * it. A failed write changes nothing. Any other build ignores it.
+   */
+  async seedForQa(seed: QaSeed): Promise<void> {
+    if (!QA_BUILD) return;
+    const onboarded = seed.data !== 'first-launch';
+    const activities = seed.data === 'sample' ? sampleActivities(seed.today, seed.lang) : [];
+    const logs = seed.data === 'sample' ? sampleLogs(activities, seed.today) : [];
+    const settings: Record<string, string> = {
+      ...langSettings(seed.lang),
+      seeded: '1',
+      analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      ...(onboarded ? { onboarded: '1' } : {}),
+    };
+    await persister.importAll({ wipe: true, settings, activities, logs });
+    pinnedToday = seed.today;
+    lastTab = 'index';
+    setI18nLang(seed.lang);
+    emit({
+      today: seed.today,
+      lang: seed.lang,
+      themeMode: 'dark',
+      onboarded,
+      hintDismissed: false,
+      morningSummary: true,
+      morningTime: '08:00',
+      proInterest: false,
+      activities,
+      logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+    });
   },
   setLang(lang: Lang) {
     setI18nLang(lang);
@@ -125,13 +209,48 @@ export const appStore = {
     emit({ hintDismissed: true });
     void persister.setSetting('hintDismissed', '1');
   },
-  setLog(activityId: string, date: DateKey, next: LogState | null, extra: Partial<Log> = {}) {
+  /** The tab the app reopens on (TR-146): the last one it showed, Today until then. */
+  lastTab(): TabKey {
+    return lastTab;
+  },
+  /** Each tab the app shows (see `lastTab`). Saved as it changes; no listener is told. */
+  setLastTab(tab: TabKey) {
+    if (tab === lastTab) return;
+    lastTab = tab;
+    void persister.setSetting('lastTab', tab);
+  },
+  /**
+   * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
+   * keeps its note through a change of state unless `extra` names one (`note: null` removes it): a tap in Today
+   * or Month and a notification action pass no note, and each one used to drop what the user wrote (TR-121).
+   * Clearing the day drops the note with the log. The minutes or amount logged stay the same way through a change
+   * between done and the minimum unless `extra` names a value (`value: null` removes it), as Today and Month keep
+   * them (TR-44): a reminder's Done or Minimum passes none, and over a day logged with 10 minutes it used to erase
+   * them. A skip or an empty day has no value. The persister gets the whole log, kept note and value included, since
+   * the database writes every column of the row. Resolves once the database has it: a reminder's Done with the
+   * app closed waits for that before its run ends (TR-151); the screens need not wait.
+   */
+  setLog(activityId: string, date: DateKey, next: LogState | null, extra: Partial<Log> = {}): Promise<void> {
     const logs = { ...state.logs };
     const key = logKey(activityId, date);
-    if (next) logs[key] = { activityId, date, state: next, ...extra };
+    const prev = state.logs[key];
+    const keepNote = 'note' in extra || prev?.note == null ? {} : { note: prev.note };
+    const keepValue = 'value' in extra || prev?.value == null || !isHit(prev.state) || !isHit(next) ? {} : { value: prev.value };
+    if (next) logs[key] = { activityId, date, state: next, ...keepNote, ...keepValue, ...extra };
     else delete logs[key];
     emit({ logs });
-    void persister.setLog(activityId, date, next, extra);
+    return persister.setLog(activityId, date, next, next ? logs[key] : {});
+  },
+  /**
+   * The Month grid's tap (TR-51): the day's next state in done → minimum → skipped → empty, which it returns. A
+   * value the day had stays while it is done or the minimum (TR-44): the first tap used to erase it. A skip has no
+   * value. The note stays until the day is emptied (see `setLog`).
+   */
+  cycleLog(activityId: string, date: DateKey): LogState | null {
+    const prev = state.logs[logKey(activityId, date)];
+    const next = nextLogState(prev?.state ?? null);
+    appStore.setLog(activityId, date, next, isHit(next) && prev?.value != null ? { value: prev.value } : {});
+    return next;
   },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);
@@ -142,11 +261,14 @@ export const appStore = {
   /**
    * Archive an activity or bring it back. Bringing one back when the active limit is already reached
    * changes nothing and returns false, so the caller can say why; archiving always succeeds.
+   * Archiving keeps the day (`archivedOn`), where the stats end its history (TR-115); bringing it back clears it,
+   * and archiving one that already is keeps the day it was first archived.
    */
   setArchived(id: string, archived: boolean): boolean {
     const a = state.activities.find((x) => x.id === id);
     if (!a) return false;
-    const next = { ...a, archived };
+    const archivedOn = !archived ? null : a.archived ? a.archivedOn ?? null : state.today;
+    const next = { ...a, archived, archivedOn };
     if (passesActiveLimit(state.activities, next, state.today)) return false;
     appStore.upsertActivity(next);
     return true;
@@ -183,31 +305,40 @@ export const appStore = {
       settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
     };
   },
-  /** Import a backup. `replace` wipes first; `merge` keeps the most recent log per activity and date (imported wins on ties). */
-  async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<void> {
-    if (mode === 'replace') {
-      // The wipe takes the settings table with it; write back what this session still shows, so the next
-      // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
-      await persister.clearAll();
-      await saveLang(state.lang);
-      const keep: Record<string, string> = {
-        themeMode: state.themeMode,
-        onboarded: '1',
-        hintDismissed: '1',
-        morningSummary: state.morningSummary ? '1' : '0',
-        morningTime: state.morningTime,
-        analyticsOptOut: state.analyticsOptOut ? '1' : '0',
-        seeded: '1',
-      };
-      for (const [key, value] of Object.entries(keep)) await persister.setSetting(key, value);
-    }
+  /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
+  archivedByImport(snap: Snapshot, mode: 'replace' | 'merge'): number {
+    return importedActivities(snap, mode).archived;
+  },
+  /**
+   * Import a backup. `replace` wipes first; `merge` keeps what is here, the imported log winning on a day both have.
+   * The database takes all of it or, when it refuses any part, none of it, the wipe included (TR-66), and the screens
+   * change only once it has: a failed import throws and leaves the data, on the phone and on screen, as it was.
+   * It applies the limit of 5 active activities as creating one does (TR-161): those it has no place for come in
+   * archived on the day (on a Merge, one the phone has archived already keeps the day it was), with their whole
+   * history, in the same write. Resolves to how many did.
+   */
+  async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<number> {
+    const { activities: incoming, archived } = importedActivities(snap, mode);
     const byId = new Map(mode === 'merge' ? state.activities.map((a) => [a.id, a] as const) : []);
-    for (const a of snap.activities) byId.set(a.id, a);
+    for (const a of incoming) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
-    for (const a of byId.values()) await persister.saveActivity(a);
-    for (const l of snap.logs) await persister.setLog(l.activityId, l.date, l.state, l);
+    // The wipe takes the settings table with it; write back what this session still shows, so the next
+    // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
+    const keep: Record<string, string> = mode === 'replace' ? {
+      ...langSettings(state.lang),
+      themeMode: state.themeMode,
+      onboarded: '1',
+      hintDismissed: '1',
+      morningSummary: state.morningSummary ? '1' : '0',
+      morningTime: state.morningTime,
+      analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      seeded: '1',
+      lastTab,
+    } : {};
+    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
     emit({ activities: [...byId.values()], logs });
+    return archived;
   },
   async clearAll(): Promise<void> {
     const lang = state.lang;
@@ -216,6 +347,7 @@ export const appStore = {
     await persister.setSetting('seeded', '1');
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
+    lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
   },
 };
@@ -224,9 +356,24 @@ export function useAppStore<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(appStore.subscribe, () => selector(state), () => selector(state));
 }
 
+/** One lookup per logs object (see `logLookup`). */
+const lookups = new WeakMap<AppState['logs'], LogLookup>();
+
+/**
+ * The engine's lookup for a logs object, the same function every time it is asked for the same object.
+ * The store never changes a logs object (each change makes a new one), so the lookup is the snapshot the
+ * engine expects (see `LogLookup`): screens can memoise on it, and every screen asking about the same logs
+ * shares what the engine works out from them.
+ */
+export function logLookup(logs: AppState['logs']): LogLookup {
+  let lookup = lookups.get(logs);
+  if (!lookup) lookups.set(logs, (lookup = (id, date) => logs[logKey(id, date)]?.state ?? null));
+  return lookup;
+}
+
+/** The lookup for the current logs; it stays the same function until the logs change. */
 export function useLogLookup(): LogLookup {
-  const logs = useAppStore((s) => s.logs);
-  return (id, date) => logs[logKey(id, date)]?.state ?? null;
+  return logLookup(useAppStore((s) => s.logs));
 }
 
 export function useLog(activityId: string, date: DateKey): Log | null {

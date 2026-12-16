@@ -5,7 +5,8 @@
  */
 import { addDays, aggregate, cellState, consistency, cycleLetters, cycleStep, daysInMonth, futureState, isBefore, isEditable, makeKey, monthRange, projectedLookup, weekday, type Activity, type CellState, type Consistency, type DateKey, type LogLookup } from '../../engine';
 
-export interface GridCell { date: DateKey; day: number; state: CellState; letter: string; editable: boolean; isToday: boolean }
+/** `letter` is the cycle step's letter the editor preview paints, and `step` its name ('' on a rest day or off a cycle). */
+export interface GridCell { date: DateKey; day: number; state: CellState; letter: string; step: string; editable: boolean; isToday: boolean }
 export interface GridRow { activity: Activity; consistency: Consistency; cells: GridCell[] }
 /** One entry per day, for the header strip above the rows. */
 export interface GridDay { day: number; weekday: number; isToday: boolean; isWeekEnd: boolean; label: string }
@@ -41,12 +42,14 @@ export function buildMonthGrid(activities: Activity[], y: number, m: number, tod
       const isFuture = isBefore(today, date);
       const state = isFuture && PL ? futureState(a, date, PL) : cellState(a, date, today, L);
       let letter = '';
+      let stepName = '';
       if (letters && state !== 'none') {
         const steps = a.freq.steps ?? [];
         const step = cycleStep(a, date, isFuture && PL ? PL : L);
         letter = step && !step.rest ? (letters[steps.indexOf(step)] ?? '') : '';
+        stepName = step && !step.rest ? step.label : '';
       }
-      cells.push({ date, day: d, state, letter, editable: isEditable(a, date, today, L), isToday: date === today });
+      cells.push({ date, day: d, state, letter, step: stepName, editable: isEditable(a, date, today, L), isToday: date === today });
     }
     return { activity: a, consistency: consistency(a, first, last, today, L), cells };
   });
@@ -54,9 +57,25 @@ export function buildMonthGrid(activities: Activity[], y: number, m: number, tod
   return { rows, days, overall: aggregate(rows.map((r) => r.consistency)), todayIndex };
 }
 
+/**
+ * What a tap on a cell Month can't edit says (TR-120, TR-52): a day to come is due, with its step on a cycle
+ * ("Due Friday 28 · Legs"), or available on a times-a-week activity; any other is an off day.
+ */
+export function cellTipKey(c: Pick<GridCell, 'state' | 'step'>): 'month.tipDueStep' | 'month.tipDue' | 'month.tipAvailable' | 'month.tipOff' {
+  if (c.state === 'future') return c.step ? 'month.tipDueStep' : 'month.tipDue';
+  if (c.state === 'flex-future') return 'month.tipAvailable';
+  return 'month.tipOff';
+}
+
 export function shiftMonth(y: number, m: number, delta: number): { y: number; m: number } {
   const idx = y * 12 + (m - 1) + delta;
   return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
+}
+
+/** A month passed in a route's params ("2026", "8"), as Month opens Stats on it (TR-118); null when it is not one. */
+export function monthParam(y: unknown, m: unknown): { y: number; m: number } | null {
+  const [year, month] = [Number(y), Number(m)];
+  return Number.isInteger(year) && Number.isInteger(month) && year >= 1000 && year <= 9999 && month >= 1 && month <= 12 ? { y: year, m: month } : null;
 }
 
 export { addDays };

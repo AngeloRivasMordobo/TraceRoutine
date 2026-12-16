@@ -1,0 +1,18 @@
+# The QA link while the app is open (TR-76): it replaces the data with a fixed start, pins "today" to the link's
+# date and opens Today (or the onboarding, with data=first-launch). Flows open it again to start over.
+#   LINK   the QA link
+#   READY  a text the start shows once the link is taken
+appId: app.traceroutine
+---
+- openLink: ${LINK}
+# iOS asks before an app is opened by a link of its own scheme from outside it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: Open
+          optional: true
+- extendedWaitUntil:
+    visible: ${READY}
+    timeout: 20000

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { LANGS, t } from '../i18n';
 import { PURCHASE_WORDS, stringKeys } from '../test/copy';
 import { newDraft } from '../ui/editor/editorModel';
-import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, isActive, passesActiveLimit, PRO_ONLY_KEYS, showsPro, warnsAtLimitOnOpen } from './limits';
+import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, isActive, passesActiveLimit, PRO_ONLY_KEYS, showsPro, warnsAtLimitOnOpen } from './limits';
 
 /** Everyday words that the purchase pattern also catches, and what they mean where the app shows them. */
 const NOT_AN_UPSELL: Record<string, string> = {
@@ -63,6 +63,42 @@ describe('what counts against the limit', () => {
   it('lets an archived or ended activity be saved as it is', () => {
     const archived = mk('old', { archived: true });
     expect(passesActiveLimit([...five, archived], { ...archived, name: 'Renamed' }, today)).toBe(false);
+  });
+});
+
+describe('what a backup import brings in active (TR-161)', () => {
+  const today = '2026-10-19';
+  const mk = (id: string, extra: Partial<ReturnType<typeof newDraft>> = {}) => ({ ...newDraft(id, '2026-10-01'), name: id, ...extra });
+  const six = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map((id) => mk(id));
+  const archivedIds = (activities: { id: string; archived?: boolean }[]) => activities.filter((a) => a.archived).map((a) => a.id);
+
+  it('takes the first 5 active ones of the file on a Replace and brings the rest in archived on the day of the import', () => {
+    const { activities, archived } = importWithinLimit([], six, today);
+    expect(archived).toBe(1);
+    expect(activities.map((a) => a.id)).toEqual(six.map((a) => a.id));
+    expect(activities[5]).toEqual({ ...six[5], archived: true, archivedOn: today });
+    expect(activities.slice(0, 5)).toEqual(six.slice(0, 5));
+    expect(six[5].archived).toBe(false); // the file's own activity is left as it was
+  });
+  it('can archive more on a Replace than on a Merge, on a phone already over the limit, so the preview names both', () => {
+    // 6 active on the phone (a backup imported by build 1.0.0), and a backup of the same 6: a Merge keeps them all.
+    expect(importWithinLimit(six, six, today).archived).toBe(0);
+    expect(importWithinLimit([], six, today).archived).toBe(1);
+  });
+  it('keeps the last copy of an id the file lists twice, where the first one was, as the import writes it', () => {
+    const renamed = mk('a1', { name: 'Walk' });
+    const { activities, archived } = importWithinLimit([], [...six, renamed], today);
+    expect(activities.map((a) => a.id)).toEqual(six.map((a) => a.id));
+    expect(activities[0].name).toBe('Walk');
+    expect(archived).toBe(1);
+    expect(archivedIds(activities)).toEqual(['a6']);
+  });
+  it('counts an activity ended before today, here or in the file, as not active', () => {
+    const ended = mk('ended', { end: '2026-10-18' });
+    const { archived, activities } = importWithinLimit(['h1', 'h2', 'h3', 'h4'].map((id) => mk(id)).concat(mk('h5', { end: '2026-10-01' })), [ended, mk('b1'), mk('b2')], today);
+    expect(archived).toBe(1);
+    expect(archivedIds(activities)).toEqual(['b2']);
+    expect(activities[0]).toBe(ended);
   });
 });
 

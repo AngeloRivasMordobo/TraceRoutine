@@ -1,0 +1,49 @@
+# TR-76 · flow 8: switch language and theme in Settings, from the sample in Spanish: English, which Today follows,
+# each theme in turn, then Spanish again.
+appId: app.traceroutine
+name: Switch language and theme
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: tab-settings
+- assertVisible: Idioma
+- tapOn:
+    id: settings-lang-en
+- assertVisible:
+    id: settings-lang-en
+    selected: true
+- assertVisible: Language
+- tapOn:
+    id: tab-today
+- assertVisible: August 26
+- assertVisible: 0 of 3 done
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-theme-light
+- assertVisible:
+    id: settings-theme-light
+    selected: true
+- tapOn:
+    id: settings-theme-auto
+- assertVisible:
+    id: settings-theme-auto
+    selected: true
+- tapOn:
+    id: settings-theme-dark
+- assertVisible:
+    id: settings-theme-dark
+    selected: true
+- tapOn:
+    id: settings-lang-es
+- assertVisible:
+    id: settings-lang-es
+    selected: true
+- assertVisible: Idioma
+- tapOn:
+    id: tab-today
+- assertVisible: 26 de agosto
