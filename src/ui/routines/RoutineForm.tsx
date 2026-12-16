@@ -14,14 +14,17 @@ import { t } from '../../i18n';
 import { minutesOfStep, ROUTINE_ERROR_TEXT, ROUTINE_NAME_MAX, STEP_MINUTES_MAX, withoutStep, withStep, withStepMinutes, withStepMoved, type Routine, type RoutineError } from '../../routines/routineModel';
 import { timerText } from '../../routines/routineText';
 import { Button } from '../components';
-import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper } from '../controls';
+import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '../controls';
 import { ActivityIcon, UIIcon } from '../icons';
 import { ReorderRows } from '../ReorderRows';
 import { useTheme } from '../theme';
+import { TimeField } from '../TimeField';
 import { activityColor, font, space } from '../tokens';
 
 /** The timers one tap sets, in minutes; the stepper under them sets any other. */
 export const TIMER_PRESETS = [1, 2, 5, 10, 15, 20, 30, 45, 60];
+/** The time a routine's reminder starts at: the activity editor's. */
+const ROUTINE_TIME = '08:00';
 
 type Props = {
   /** The routine as it stands, its steps only activities that exist. */
@@ -111,6 +114,16 @@ export function RoutineForm({ draft, activities, existing, shown, openStep, scro
           <Text style={[styles.empty, { color: th.subtle }]}>{t(activities.some((a) => !a.archived) ? 'routines.allAdded' : 'routines.needActivity')}</Text>
         )}
 
+        {/* One reminder for the whole routine (TR-170): what it replaces is said here, where it is turned on. */}
+        <View style={styles.reminder}>
+          <View style={styles.reminderText}>
+            <Text style={[styles.stepName, styles.reminderTitle, { color: th.text }]}>{t('editor.reminder')}</Text>
+            <Text style={[styles.reminderHelp, { color: th.subtle }]}>{t('routines.reminderHelp')}</Text>
+          </View>
+          {!!draft.reminder && <TimeField value={draft.reminder} onChange={(reminder) => onChange({ ...draft, reminder })} accessibilityLabel={t('editor.reminder')} />}
+          <Toggle value={!!draft.reminder} onValueChange={(on) => onChange({ ...draft, reminder: on ? ROUTINE_TIME : null })} accessibilityLabel={t('editor.reminder')} />
+        </View>
+
         <View style={{ height: space[10] }} />
         {/* Always active, as the activity editor's: with something missing, a tap says what (TR-132). */}
         <Button testID="routine-save" label={existing ? t('editor.save') : t('routines.create')} onPress={onSave} />
@@ -155,4 +168,8 @@ const styles = StyleSheet.create({
   stepTimer: { fontFamily: font.family, fontSize: font.size.xs },
   exact: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[3] },
   unit: { fontFamily: font.family, fontSize: font.size.sm },
+  reminder: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[8] },
+  reminderText: { flex: 1 },
+  reminderTitle: { flex: 0 },
+  reminderHelp: { fontFamily: font.family, fontSize: font.size.meta, lineHeight: 16, marginTop: 2 },
 });

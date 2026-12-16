@@ -180,7 +180,7 @@ export async function handleResponse(r: ReminderResponse | null): Promise<void> 
   const key = `${r.identifier}|${r.actionIdentifier}|${r.deliveredAt ?? ''}`;
   if (handledResponses.has(key)) return;
   handledResponses.add(key);
-  if (intent.kind === 'open') requestToday(intent.focus);
+  if (intent.kind === 'open') requestToday(intent.focus, intent.routine);
   else await logFromNotification(r);
 }
 
@@ -235,6 +235,7 @@ async function scheduleReminders(): Promise<number> {
   const plan = planReminders(s.activities, appStore.pinnedToday() ?? todayKey(now), L, {
     morningSummary: s.morningSummary,
     morningTime: s.morningTime,
+    routines: s.routines,
     now: { date: todayKey(now), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` },
     texts: {
       dueToday: (name, step, day) => {
@@ -245,6 +246,7 @@ async function scheduleReminders(): Promise<number> {
       dayOf: (day) => t('reminders.dayOf', { ...day }),
       summaryTitle: (n) => t('reminders.summaryTitle', { n }), // two or more: a summary of one goes as that reminder (TR-110)
       summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }),
+      routineTitle: (name) => t('reminders.routineTitle', { name }),
     },
   }).slice(0, 60); // iOS keeps at most 64 pending notifications
   await Notifications.cancelAllScheduledNotificationsAsync();
@@ -262,7 +264,7 @@ async function scheduleReminders(): Promise<number> {
           title: n.title,
           body: n.body,
           categoryIdentifier: n.kind === 'activity' ? CATEGORY : undefined,
-          data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : { summary: true, date: n.date },
+          data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : n.kind === 'routine' ? { routineId: n.routineId, date: n.date } : { summary: true, date: n.date },
           ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
         },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },

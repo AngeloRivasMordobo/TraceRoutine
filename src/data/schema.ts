@@ -114,6 +114,11 @@ const migrations: Migration[] = [
     version: 6,
     statements: ['ALTER TABLE activities ADD COLUMN area TEXT'],
   },
+  {
+    // A routine's one reminder (TR-170), as "HH:MM". NULL for none.
+    version: 7,
+    statements: ['ALTER TABLE routines ADD COLUMN reminder TEXT'],
+  },
 ];
 
 /** Every migration, in the order they run: by version, whatever order they are written in above. */

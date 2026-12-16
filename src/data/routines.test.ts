@@ -235,6 +235,13 @@ describe('routines in the JSON backup (TR-94)', () => {
     const parsed = parseBackup(toBackup(activities, [], {}, [], [morning, evening]));
     expect(parsed.ok && parsed.backup.routines).toEqual([morning, evening]);
   });
+  it('carry their reminder, read as the time it says, and none when it says no time (TR-170)', () => {
+    const at = (reminder: string | null) => {
+      const parsed = parseBackup(toBackup(activities, [], {}, [], [{ ...morning, reminder }]));
+      return parsed.ok ? parsed.backup.routines[0].reminder : 'refused';
+    };
+    expect([at('07:30'), at('7:30'), at('soon'), at(null)]).toEqual(['07:30', '07:30', undefined, undefined]);
+  });
   it('keep the backup at version 1, which a build that knows no routines still takes', () => {
     expect(BACKUP_VERSION).toBe(1);
     expect(JSON.parse(toBackup(activities, [], {}, [], [morning]))).toMatchObject({ version: 1, routines: [morning] });
@@ -304,5 +311,13 @@ describe.skipIf(!sqlite)('an area of life in SQLite (TR-169)', () => {
     expect((await repo.get('water'))?.area).toBeUndefined();
     await db.run("UPDATE activities SET area = 'garden' WHERE id = 'read'");
     expect((await repo.get('read'))?.area).toBeUndefined();
+  });
+});
+
+describe.skipIf(!sqlite)("a routine's reminder in SQLite (TR-170)", () => {
+  it('is kept with its routine, and none for a routine without one', async () => {
+    const db = await phoneDatabase();
+    await saveRoutines(db, [{ ...morning, reminder: '07:30' }, evening]);
+    expect((await new RoutineRepository(db).list()).map((r) => r.reminder)).toEqual(['07:30', undefined]);
   });
 });

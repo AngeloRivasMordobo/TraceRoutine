@@ -4,6 +4,7 @@
  * the service cancels everything and schedules this list.
  */
 import { addDays, cycleStep, daysBetween, isDue, isRelative, NO_LOGS, projectedLookup, validateRule, type Activity, type DateKey, type LogLookup } from '../engine';
+import type { Routine } from '../routines/routineModel';
 
 /** Which of its due days a day is: the 3rd of 10 (TR-59). */
 export interface CourseDay {
@@ -16,8 +17,9 @@ export interface PlannedNotification {
   date: DateKey;
   /** local "HH:MM" */
   time: string;
-  kind: 'activity' | 'summary';
+  kind: 'activity' | 'summary' | 'routine';
   activityId?: string;
+  routineId?: string;
   title: string;
   body: string;
 }
@@ -30,6 +32,12 @@ export interface PlanOptions {
    */
   morningSummary: boolean;
   morningTime: string;
+  /**
+   * The routines (TR-170). One with a reminder comes as one notification at its time, on each day a step of it is due
+   * and not logged yet, naming those steps. They then have no reminder of their own that day, nor a place in the
+   * summary: one reminder stands for them all.
+   */
+  routines?: readonly Routine[];
   /** Skip notifications already in the past today. */
   now?: { date: DateKey; time: string };
   texts: {
@@ -39,6 +47,8 @@ export interface PlanOptions {
     dayOf: (day: CourseDay) => string;
     summaryTitle: (n: number) => string;
     summaryBody: (names: string[]) => string;
+    /** Needed only with a routine that has a reminder; its body is its steps' names, as the summary's. */
+    routineTitle?: (name: string) => string;
   };
 }
 
@@ -138,23 +148,35 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
     const time = a.archived ? null : readTime(a.reminder);
     if (time) timeOf.set(a.id, time);
   }
-  const active = activities.filter((a) => timeOf.has(a.id));
+  const reminded = (opts.routines ?? []).flatMap((routine) => {
+    const time = readTime(routine.reminder);
+    return time ? [{ routine, time }] : [];
+  });
+  const grouped = new Set(reminded.flatMap(({ routine }) => routine.activityIds));
+  const active = activities.filter((a) => !a.archived && (timeOf.has(a.id) || grouped.has(a.id)));
   const horizon = addDays(today, days - 1);
   const lookups = new Map(active.map((a) => [a.id, projectedLookup(a, today, horizon, L)] as const));
   const out: PlannedNotification[] = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
-    const dueToday: Due[] = [];
+    const due: Due[] = [];
     for (const a of active) {
       const PL = lookups.get(a.id)!;
       if (date === today && L(a.id, date)) continue; // already done / minimum / skipped today
       if (!isDue(a, date, PL)) continue;
       const step = a.freq.type === 'cycle' ? (cycleStep(a, date, PL)?.label ?? null) : null;
-      dueToday.push({ a, step });
+      due.push({ a, step });
     }
-    if (!dueToday.length) continue;
-    const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(timeOf.get(a.id)!, opts.morningTime)) : [];
+    if (!due.length) continue;
     const notPast = (time: string) => !(opts.now && date === opts.now.date && time <= opts.now.time);
+    const named = (list: Due[]) => opts.texts.summaryBody(list.map(({ a, step }) => (step ? `${a.name} (${step})` : a.name)));
+    for (const { routine, time } of reminded) {
+      // Its steps in its own order, as its run offers them.
+      const steps = routine.activityIds.flatMap((id) => due.filter(({ a }) => a.id === id));
+      if (steps.length && notPast(time)) out.push({ id: `rou:${routine.id}:${date}`, date, time, kind: 'routine', routineId: routine.id, title: opts.texts.routineTitle?.(routine.name) ?? routine.name, body: named(steps) });
+    }
+    const dueToday = due.filter(({ a }) => !grouped.has(a.id));
+    const folded = opts.morningSummary ? dueToday.filter(({ a }) => timeLE(timeOf.get(a.id)!, opts.morningTime)) : [];
     /** An activity's own reminder, the one the service gives Done and Minimum: "Gym · Legs", "Treatment · 3 of 10". */
     const own = ({ a, step }: Due, time: string): PlannedNotification => {
       const day = courseDay(a, date);
@@ -168,15 +190,15 @@ export function planReminders(activities: Activity[], today: DateKey, L: LogLook
         time: opts.morningTime,
         kind: 'summary',
         title: opts.texts.summaryTitle(folded.length),
-        body: opts.texts.summaryBody(folded.map(({ a, step }) => (step ? `${a.name} (${step})` : a.name))),
+        body: named(folded),
       });
     }
     // A summary of one would be that activity's reminder without its buttons, and with the defaults (a reminder at
     // 08:00, the summary at 08:00) no reminder ever showed them: it goes as its own reminder, at the summary's time.
     if (folded.length === 1 && notPast(opts.morningTime)) out.push(own(folded[0], opts.morningTime));
-    for (const due of dueToday) {
-      const time = timeOf.get(due.a.id)!;
-      if (!folded.includes(due) && notPast(time)) out.push(own(due, time));
+    for (const one of dueToday) {
+      const time = timeOf.get(one.a.id)!;
+      if (!folded.includes(one) && notPast(time)) out.push(own(one, time));
     }
   }
   return out;

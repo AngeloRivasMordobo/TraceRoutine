@@ -338,3 +338,29 @@ describe('reminder times not written "HH:MM", as a hand-edited backup may carry 
     expect(plan.map((p) => `${p.date} ${p.time}`)).toEqual([`${T(1)} 07:30`]);
   });
 });
+
+describe("a routine's one reminder (TR-170)", () => {
+  const water = mk('water', { type: 'daily' }, '07:00');
+  const stretch = mk('stretch', { type: 'everyN', n: 2, anchor: 'calendar' }, ''); // due today, then in 2 days
+  const read = mk('read', { type: 'daily' }, '21:00');
+  const morning = { id: 'am', name: 'Morning', activityIds: ['stretch', 'water'], stepMinutes: {}, reminder: '07:30' };
+  const opts: PlanOptions = { days: 2, morningSummary: true, morningTime: '08:00', routines: [morning], texts: { ...words('en'), routineTitle: (name) => t('reminders.routineTitle', { name }, 'en') } };
+  const brief = (plan: ReturnType<typeof planReminders>) => plan.map((p) => `${p.date === TODAY ? 'today' : 'next'} ${p.time} ${p.id.split(':')[0]}: ${p.body}`);
+
+  it('comes once a day at its time naming the steps due, in their order, in place of their own reminders', () => {
+    const plan = planReminders([water, stretch, read], TODAY, NONE, opts);
+    expect(brief(plan)).toEqual(['today 07:30 rou: stretch, water', 'today 21:00 act: read', 'next 07:30 rou: water', 'next 21:00 act: read']);
+    expect(plan[0]).toMatchObject({ kind: 'routine', routineId: 'am', title: 'Time for Morning' });
+  });
+  it('leaves out a step already logged, and is not sent once none is left or its time has passed', () => {
+    const has = (...ids: string[]): LogLookup => (id, date) => (date === TODAY && ids.includes(id) ? 'done' : null);
+    expect(brief(planReminders([water, stretch], TODAY, has('stretch'), opts))[0]).toBe('today 07:30 rou: water');
+    expect(brief(planReminders([water, stretch], TODAY, has('stretch', 'water'), opts))).toEqual(['next 07:30 rou: water']);
+    expect(brief(planReminders([water, stretch], TODAY, NONE, { ...opts, now: { date: TODAY, time: '07:30' } }))).toEqual(['next 07:30 rou: water']);
+  });
+  it('has no step that is archived or paused, and leaves the steps their own with no reminder of its own', () => {
+    expect(planReminders([{ ...water, archived: true }, { ...stretch, pauses: [{ from: TODAY, to: null }] }], TODAY, NONE, opts)).toEqual([]);
+    const plan = planReminders([water, stretch], TODAY, NONE, { ...opts, routines: [{ ...morning, reminder: null }] });
+    expect(plan.map((p) => p.kind)).toEqual(['activity', 'activity']);
+  });
+});

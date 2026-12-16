@@ -6147,6 +6147,12 @@ describe('Routines (TR-94)', () => {
       expect(route.navigated).toEqual([]);
       expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
     });
+    it("says when a routine's reminder comes, in its row (TR-170)", () => {
+      appStore.upsertRoutine({ ...morning, reminder: '07:30' });
+      expect(render(Routines, 'ios', 'en').text).toContain('Morning 3 steps · 25 min · reminder at 07:30');
+      expect(labels()).toContain('Morning, 3 steps, 25 min, reminder at 07:30');
+      expect(render(Routines, 'android', 'es').text).toContain('recordatorio a las 07:30');
+    });
     it('says how to change the order only when there is more than one, and counts no archived activity among the steps', () => {
       appStore.upsertRoutine(morning);
       appStore.setArchived('read', true);
@@ -6195,6 +6201,16 @@ describe('Routines (TR-94)', () => {
   });
 
   describe('a routine being made', () => {
+    it('offers one reminder for the whole routine, off at first, and says its steps then send none of their own (TR-170)', () => {
+      for (const os of ['ios', 'android'] as const) {
+        for (const lang of LANGS) {
+          const { text, html } = render(RoutineScreen, os, lang);
+          expect(text).toContain(t('routines.reminderHelp', undefined, lang));
+          expect(html).toContain(`aria-label="${t('editor.reminder', undefined, lang)}"`);
+          expect(html).not.toMatch(/aria-checked="true"/);
+        }
+      }
+    });
     for (const os of ['ios', 'android'] as const) {
       for (const lang of LANGS) {
         it(`opens empty, with the activities it can take, archived ones left out (${os}, ${lang})`, () => {

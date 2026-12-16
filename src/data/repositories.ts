@@ -16,7 +16,7 @@ interface ActivityRow extends Row {
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
 interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null }
-interface RoutineRow extends Row { id: string; name: string }
+interface RoutineRow extends Row { id: string; name: string; reminder: string | null }
 interface RoutineStepRow extends Row { routine_id: string; activity_id: string; minutes: number | null }
 
 const ACTIVITY_SELECT = `SELECT a.*, s.type, s.n, s.days, s.times, s.anchor
@@ -165,7 +165,7 @@ export class RoutineRepository {
 
   /** Every routine with at least one step, in the user's order, its steps in theirs. */
   async list(): Promise<Routine[]> {
-    const rows = await this.db.all<RoutineRow>('SELECT id, name FROM routines ORDER BY position, id');
+    const rows = await this.db.all<RoutineRow>('SELECT id, name, reminder FROM routines ORDER BY position, id');
     const steps = await this.db.all<RoutineStepRow>('SELECT routine_id, activity_id, minutes FROM routine_steps ORDER BY position, activity_id');
     const routines: Routine[] = [];
     for (const r of rows) {
@@ -173,7 +173,7 @@ export class RoutineRepository {
       if (!own.length) continue;
       const stepMinutes: Record<string, number> = {};
       for (const s of own) if (s.minutes != null) stepMinutes[s.activity_id] = s.minutes;
-      routines.push({ id: r.id, name: r.name, activityIds: own.map((s) => s.activity_id), stepMinutes });
+      routines.push({ id: r.id, name: r.name, activityIds: own.map((s) => s.activity_id), stepMinutes, ...(r.reminder ? { reminder: r.reminder } : {}) });
     }
     return routines;
   }
@@ -186,7 +186,7 @@ export class RoutineRepository {
     await this.db.run('DELETE FROM routine_steps');
     await this.db.run('DELETE FROM routines');
     for (const [position, r] of routines.entries()) {
-      await this.db.run('INSERT INTO routines (id, name, position) VALUES (?,?,?)', [r.id, r.name, position]);
+      await this.db.run('INSERT INTO routines (id, name, position, reminder) VALUES (?,?,?,?)', [r.id, r.name, position, r.reminder ?? null]);
       for (const [i, activityId] of r.activityIds.entries()) {
         await this.db.run('INSERT INTO routine_steps (routine_id, activity_id, position, minutes) VALUES (?,?,?,?)', [r.id, activityId, i, r.stepMinutes?.[activityId] ?? null]);
       }

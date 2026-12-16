@@ -516,6 +516,7 @@
     "rose": "rosa"
   },
   "reminders": {
+    "routineTitle": "Hora de {name}",
     "dueToday": "Hoy toca {name}",
     "dueTodayStep": "Hoy toca {name} · {step}",
     "dueTodayOf": "Hoy toca {name} · {n} de {total}",
@@ -643,6 +644,8 @@
     "stepsEmpty": "Aún no hay pasos. Agrega las actividades que recorre esta rutina.",
     "stepLabel": "Paso {n}: {name}, {timer}",
     "stepHint": "Pone su temporizador o lo quita",
+    "reminderHelp": "Uno para toda la rutina, los días que le queda algo por hacer. Sus pasos dejan de enviar el suyo.",
+    "remindedAt": "recordatorio a las {time}",
     "addTitle": "Agregar actividades",
     "addStep": "Agregar {name}",
     "allAdded": "Todas tus actividades ya están en esta rutina.",

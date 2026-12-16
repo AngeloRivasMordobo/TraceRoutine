@@ -13,7 +13,8 @@ import { editorScreenId } from '@/src/navigation/links';
 import { applyQaSeeds } from '@/src/navigation/qaSeed';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
-import { appStore, ensureStore, useAppStore } from '@/src/store/appStore';
+import { todayEntries } from '@/src/routines/routineModel';
+import { appStore, ensureStore, logLookup, useAppStore } from '@/src/store/appStore';
 import { watchMidnight } from '@/src/store/midnight';
 import { watchTimer } from '@/src/timer/watch';
 import { ThemeProvider, useTheme } from '@/src/ui/theme';
@@ -94,7 +95,12 @@ function useTodayFromReminders(onboarded: boolean) {
   useEffect(() => {
     if (!request || !ready || !top) return;
     takeOpenRequest();
-    if (onboarded && top === '(tabs)') router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
+    if (!onboarded || top !== '(tabs)') return;
+    // A routine's reminder opens its run (TR-170), or Today when nothing of it is left to do, or the routine is gone.
+    const { routines, activities, logs, today } = appStore.getState();
+    if (request.routine && todayEntries(routines, activities, today, logLookup(logs)).some((e) => e.routine.id === request.routine)) {
+      router.navigate({ pathname: '/run', params: { id: request.routine } });
+    } else router.navigate({ pathname: '/', params: request.focus ? { focus: request.focus } : {} });
   }, [request, ready, onboarded, top, router]);
 }
 

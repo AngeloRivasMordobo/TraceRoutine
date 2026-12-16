@@ -516,6 +516,7 @@
     "rose": "rose"
   },
   "reminders": {
+    "routineTitle": "Time for {name}",
     "dueToday": "{name} is due today",
     "dueTodayStep": "{name} is due today · {step}",
     "dueTodayOf": "{name} is due today · {n} of {total}",
@@ -643,6 +644,8 @@
     "stepsEmpty": "No steps yet. Add the activities this routine runs.",
     "stepLabel": "Step {n}: {name}, {timer}",
     "stepHint": "Sets its timer or takes it out",
+    "reminderHelp": "One for the whole routine, on the days it has something left to do. Its steps then send none of their own.",
+    "remindedAt": "reminder at {time}",
     "addTitle": "Add activities",
     "addStep": "Add {name}",
     "allAdded": "Every activity you have is in this routine.",
