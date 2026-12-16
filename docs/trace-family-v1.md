@@ -1,6 +1,7 @@
 # `trace-family/v1` — how the Trace apps link to each other
 
-Family-wide contract, version 1.0 (2026-12-16, decided by Angelo: "Arranca la fase 1"). It extends TraceObjective's
+Family-wide contract, version 1.0.1 (2026-12-16; 1.0 decided by Angelo: "Arranca la fase 1"; 1.0.1 adds the
+store-button rule of §4, decided by Angelo the same day: "Sí, enciéndelas así"). It extends TraceObjective's
 ADR-002 (`~/Desktop/TraceObjective/docs/ADR-002-family-data.md`, decisions F1–F8) from one app to the whole family.
 Every app keeps an identical copy of this file at `docs/trace-family-v1.md`; a change is a new version of this
 file in every repository.
@@ -112,6 +113,18 @@ Where an app suggests a sibling because it helps with what the person is doing r
   and opened from it, unless the pair says it stays as a shortcut.
 - **It must not look like an ad**: the app's own card component and colours, no "Anuncio"/"Ad"/"Sponsored" label,
   never inside, next to or replacing an ad slot, never counted as an ad.
+- **The store button follows the app's own ads declaration** (version 1.0.1). Google Play counts an in-app card or widget
+  that promotes the developer's own apps as ads (Play Console Help, App content › Ads, answer 9859455: a "widget to
+  promote your other apps" is a Yes example); its only exception is a «More Apps»-style entry in the main menu. So:
+  - On a platform where this app **declares ads** (Google Play: «Yes, my app contains ads»; App Store: its listing and
+    policy no longer promise "no ads"), a card may show «Descargar <App>» as above.
+  - On a platform where it **declares none**, a card shows only when the sibling is installed or unknown; its button only
+    opens the sibling, a failed open does nothing (the card hides until the next foreground check), and it never opens a
+    store page.
+  - Each app keeps one flag per platform saying whether its store declares ads, and flips it **in the same release** that
+    starts declaring ads on that platform (the release that answers «Yes» in Play Console and drops any "no ads"
+    promise), never before.
+  - The «Familia Trace» rows in Ajustes keep «Descargar» on every platform (the menu exception).
 - One family card on a screen at a time.
 - Each app's Ajustes/Settings has a «Familia Trace» section: one row per sibling this app links to (name, one line of
   what it adds, «Abrir»/«Descargar»), and a switch «Sugerencias de otras apps Trace» / "Suggestions from other Trace
@@ -136,5 +149,7 @@ TraceMastery «Enfocarme» (needs the focus timer); TraceEmotion links; any data
 
 - App Privacy / Data safety: no change (nothing is collected or shared; the installed check stays on the phone).
 - No new permission. `<queries>` with specific schemes needs no declaration in Play Console.
+- Switching a card's store button on (§4, version 1.0.1) is a store change: it ships in the release that declares ads on
+  that platform, together with that release's listing, policy and Play Console changes.
 - The cards are new UI: if an app's store screenshots show a screen that now has a card, note it in the app's store
   record as "screenshots out of date" (do not retake them in this change).
