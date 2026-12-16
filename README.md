@@ -29,6 +29,7 @@ src/i18n/            es.json, en.json, t(), own date formatting, freqLabel (TR-1
 src/ui/              Nocturne tokens, theme provider, base components (TR-15)
 src/data/            SQLite schema, migrations, driver, repositories (TR-16)
 src/store/           Wave 1 in-memory store + sample data (replaced by SQLite in Wave 2)
+src/family/          Trace family links, contract trace-family/v1 (docs/trace-family-v1.md, TR-166)
 docs/                how-we-work.md (TR-83)
 ```
 
