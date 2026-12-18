@@ -4,7 +4,7 @@ Este archivo dice qué hay declarado en Google Play Console para TraceRoutine, s
 
 - **Versión publicada**: 1.0.0 (versionCode 2), en producción desde el **17 de septiembre de 2026** (verificar en Play Console → Producción que no se ha publicado otra después).
 - **Próxima versión**: 1.0.1 (`app.json` → `expo.version` desde el 28 de noviembre de 2026), con su AAB (versionCode 3) subido a la prueba interna el 2 de diciembre de 2026 para la QA en dispositivo; nada en producción. **Desde el 16 de diciembre de 2026 la 1.0.1 lleva los anuncios** (TR-165, decisión del dueño de ese día): el versionCode 3 no lleva el SDK de anuncios y no pasa a producción; lo sustituye un AAB nuevo de `fix/qa-1.0.1` con el pull request 5 fusionado, en el orden de [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) §3, "La 1.0.1 con anuncios". Lo que hay que introducir con ella, y dónde, está en [§4](#4-versión-101-por-introducir).
-- **Versión 1.1**: en desarrollo en la rama local `feat/v1.1`, sin fecha, sin AAB y sin nada introducido (2 de diciembre de 2026). Lo que cambiará en Play Console cuando se prepare para salir está en [§5](#5-versión-11-en-desarrollo-en-featv11-sin-fecha); hasta entonces no se toca nada.
+- **Versión 1.1**: en desarrollo en la rama `feat/v1.1` (pull request 8, en borrador, desde el 17 de diciembre de 2026), sin fecha, sin AAB y sin nada introducido (2 de diciembre de 2026). Lo que cambiará en Play Console cuando se prepare para salir está en [§5](#5-versión-11-en-desarrollo-en-featv11-sin-fecha); hasta entonces no se toca nada.
 - **Estado del registro a 21 de octubre de 2026: reconstruido de las notas del envío** (10 de septiembre de 2026) y de la aprobación (17 de septiembre de 2026), **no** leído de Play Console. Por eso cada valor lleva **(verificar)**. Al confirmarlo en Play Console se quita `(verificar)`, se anota la fecha y se añade una línea al [historial](#historial).
 - **Al cambiar algo en Play Console**, el mismo día: el valor exacto, la fecha, el versionCode y una línea en el historial.
 - **La app de Android no es la de iOS**: `showsPro('android')` y `analyticsAllowed('android')` son `true`. Tiene la tarjeta Pro ("Avísame cuando esté listo", sin compras) y puede enviar datos a PostHog y Sentry si el build lleva sus claves. Las respuestas de Play nunca se copian de las de iOS.
@@ -86,7 +86,7 @@ Con los anuncios (TR-165) cambian Anuncios, Seguridad de los datos, el sitio web
 
 ## 5. Versión 1.1 (en desarrollo en `feat/v1.1`, sin fecha)
 
-**No hay nada introducido, y nada cambia en Play Console hasta que la 1.1 se prepare para salir.** La 1.1 es la rama local `feat/v1.1`, hecha sobre la de la 1.0.1 y todavía sin revisión en dispositivo (2 de diciembre de 2026, TR-12); [`LISTING.md`](LISTING.md) sigue con los textos publicados y los de la 1.0.1. Aquí se apunta lo que el dueño tendrá que tocar ese día, agrupado por dónde se toca. Es el equivalente del §8.4 del [registro de iOS](../app-store/APP-STORE-CONNECT.md), y no se copia de él: en Android la app nombra Pro y puede enviar analítica.
+**No hay nada introducido, y nada cambia en Play Console hasta que la 1.1 se prepare para salir.** La 1.1 es la rama `feat/v1.1` (pull request 8, en borrador), hecha sobre la de la 1.0.1 y todavía sin revisión en dispositivo (2 de diciembre de 2026, TR-12); [`LISTING.md`](LISTING.md) sigue con los textos publicados y los de la 1.0.1. Aquí se apunta lo que el dueño tendrá que tocar ese día, agrupado por dónde se toca. Es el equivalente del §8.4 del [registro de iOS](../app-store/APP-STORE-CONNECT.md), y no se copia de él: en Android la app nombra Pro y puede enviar analítica.
 
 Qué trae la rama, visto desde Android (`showsPro('android')` es `true`, y nadie tiene Pro hasta que exista la compra, TR-96, sin hacer):
 
@@ -149,7 +149,7 @@ La política de privacidad y la página de soporte son las mismas para las dos t
 
 ## 6. Versión 1.2 (en desarrollo en `feat/v1.2`, sin fecha)
 
-**No hay nada introducido.** Es una rama local hecha sobre la de la 1.1 (16 de diciembre de 2026).
+**No hay nada introducido.** Es la rama `feat/v1.2`, hecha sobre la de la 1.1 (16 de diciembre de 2026; pull request 9, en borrador, desde el 17).
 
 | Qué trae | Qué cambia en Play Console |
 |---|---|

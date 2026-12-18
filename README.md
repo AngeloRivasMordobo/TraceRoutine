@@ -48,7 +48,7 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 
 ## Wave 5 status (v1.1, on `feat/v1.1`)
 
-In code on the local branch `feat/v1.1`, on top of the 1.0.1 release branch, and waiting for device QA. No store build has Pro yet, so the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
+In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 release branch, and waiting for device QA. No store build has Pro yet, so the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
 
 - [x] TR-98 Appearance in Settings: cell style (filled, outlined, dots), Today as a list or as blocks, colours per activity or a single one; a conversational editor as an experiment no store build shows
 - [x] TR-92 Share a month as an image, square or story, with or without the activities' names; once each calendar month on the free plan

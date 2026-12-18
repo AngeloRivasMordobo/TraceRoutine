@@ -77,7 +77,7 @@ Antes de cada build: `npm test`, `npm run typecheck` y `npm run lint` en verde.
 
 ### Versión 1.1 (en desarrollo en `feat/v1.1`)
 
-Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama local `feat/v1.1`, hecha sobre la de la 1.0.1, y espera la revisión en dispositivo de los pasos 22 a 28 del §4. No añade ninguna dependencia, módulo nativo ni permiso, y no cambia `app.json`. Lo que cambiará en las tiendas cuando salga está en el §8.4 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §5 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md); hasta entonces no se introduce nada. No están hechos el widget (TR-91) ni la compra de Pro (TR-96).
+Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama `feat/v1.1`, hecha sobre la de la 1.0.1 (subida el 17 de diciembre de 2026 como pull request 8, en borrador), y espera la revisión en dispositivo de los pasos 22 a 28 del §4. No añade ninguna dependencia, módulo nativo ni permiso, y no cambia `app.json`. Lo que cambiará en las tiendas cuando salga está en el §8.4 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §5 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md); hasta entonces no se introduce nada. No están hechos el widget (TR-91) ni la compra de Pro (TR-96).
 
 | Qué | Dónde | Lo protege |
 |---|---|---|
