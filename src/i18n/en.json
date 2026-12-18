@@ -813,6 +813,25 @@
     "activity": "Activity",
     "which": "Which activity?"
   },
+  "widget": {
+    "name": "Your grid",
+    "about": "Your week in the small size, your month in the medium one.",
+    "weekName": "This week",
+    "weekAbout": "Each activity's days this week.",
+    "monthName": "This month",
+    "monthAbout": "Each activity's month, with a circle to mark today's.",
+    "left": "{n} due today",
+    "leftOne": "1 due today",
+    "leftNone": "Done for today",
+    "empty": "Open TraceRoutine to create your first activity",
+    "stale": "Open TraceRoutine to see your days",
+    "locked": "With TraceRoutine Pro",
+    "add": "Home screen widget",
+    "addHelp": "Your week or your month without opening the app.",
+    "addWeek": "Add the week",
+    "addMonth": "Add the month",
+    "cannotAdd": "Your home screen can't add it from here. Press and hold an empty spot on the home screen and choose Widgets."
+  },
   "ads": {
     "label": "Ad",
     "report": "Report this ad",

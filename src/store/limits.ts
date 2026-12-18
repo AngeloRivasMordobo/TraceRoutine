@@ -97,6 +97,8 @@ export const PRO_ONLY_KEYS = [
   'advanced.proTag',
   // The "Pro" tag on the new-activity screen's "Templates" tab where it is locked (TR-93, on Android).
   'templates.pro',
+  // Under the home-screen widget's preview, for someone without Pro (TR-91, on Android).
+  'widget.locked',
 ] as const;
 
 /**

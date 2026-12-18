@@ -1,0 +1,112 @@
+/**
+ * The app's side of the home-screen widget (TR-91). The widget is drawn with the app closed, by native code that has
+ * no database: after each change that shows on it the app leaves it a sheet (src/widget/model.ts), and that code
+ * (modules/widget) draws it. A check tapped on the widget marks the day there and then, on top of the sheet; the mark
+ * waits on the native side until the store logs it here: at launch, at each return to the foreground, and at once
+ * while the app runs. Inert on the web and in a build without the module.
+ */
+import { AppState, Platform } from 'react-native';
+import { track } from '../analytics';
+import type { AppState as Store } from '../store/appStore';
+import { appStore, logLookup } from '../store/appStore';
+import { proAccess } from '../store/entitlements';
+import { rescheduleReminders } from '../reminders/service';
+import { markResult, readMarks } from '../shortcuts/model';
+import { publishShortcuts } from '../shortcuts/service';
+import { widgetSheet } from './model';
+import { widgetNative, type WidgetSize } from './native';
+
+let written = '';
+
+/**
+ * Hands the native side the sheet, if anything on it changed. While the screens are up the store's watcher calls it;
+ * the reminders' background task on Android, which runs without them, calls it itself.
+ */
+export function publishWidget(): void {
+  const native = widgetNative;
+  if (!native) return;
+  const { activities, today, logs, lang, themeMode, cellStyle, accentMode } = appStore.getState();
+  const next = JSON.stringify(widgetSheet({ activities, today, lang, themeMode, cellStyle, accentMode, access: proAccess(Platform.OS) }, logLookup(logs)));
+  if (next === written) return;
+  written = next;
+  native.write(next);
+}
+
+async function logMarks(): Promise<void> {
+  const native = widgetNative;
+  const marks = readMarks(native?.marks() ?? '');
+  if (!marks.length) return;
+  appStore.refreshToday();
+  let logged = 0;
+  for (const mark of marks) {
+    // A mark names its day: the widget showed that day as due and has drawn it as done since.
+    if (!mark.date) continue;
+    const { activities, logs, today } = appStore.getState();
+    const result = markResult(mark, activities, today, logLookup(logs));
+    if (result.kind !== 'done') continue;
+    await appStore.setLog(result.activity.id, result.date, 'done');
+    track('complete', { source: 'widget' });
+    logged += 1;
+  }
+  native?.drop(marks.length);
+  // At once, not on the watchers' timers: the phone may have woken the app for this alone, and suspends it again.
+  written = ''; // the marks drawn over the sheet are gone, so the widget is drawn again even from the same sheet
+  publishWidget();
+  if (logged) {
+    publishShortcuts();
+    await rescheduleReminders();
+  }
+}
+
+let draining: Promise<void> = Promise.resolve();
+/** Logs the marks waiting. One run at a time: a mark that comes while one runs waits for the next. */
+export function drainWidgetMarks(): Promise<void> {
+  draining = draining.then(logMarks).catch(() => {}); // a write that fails leaves its mark for the next time
+  return draining;
+}
+
+/** From the store's first load on (app/_layout.tsx). Returns the way to stop. */
+export function startWidget(): () => void {
+  const native = widgetNative;
+  if (!native) return () => {};
+  // Before the first read, so a mark made in between is heard.
+  const marked = native.addListener('onMark', () => void drainWidgetMarks());
+  const foreground = AppState.addEventListener('change', (state) => {
+    if (state === 'active') void drainWidgetMarks();
+  });
+  void drainWidgetMarks();
+  publishWidget();
+  let read = pick(appStore.getState());
+  let queued = false;
+  const unsubscribe = appStore.subscribe(() => {
+    const next = pick(appStore.getState());
+    if (queued || next.every((v, i) => v === read[i])) return;
+    queued = true;
+    // Several changes made together are handed over once.
+    queueMicrotask(() => {
+      queued = false;
+      read = pick(appStore.getState());
+      publishWidget();
+    });
+  });
+  // Deleting all data takes what waits outside the database too.
+  const stopWipes = appStore.onWipe(() => {
+    written = '';
+    native.clear();
+  });
+  return () => {
+    marked.remove();
+    foreground.remove();
+    unsubscribe();
+    stopWipes();
+  };
+}
+
+/** What shows on the widget: nothing else in the store matters to it. */
+const pick = (s: Store) => [s.activities, s.logs, s.today, s.lang, s.themeMode, s.cellStyle, s.accentMode];
+
+/** Android: whether Settings can offer to put the widget on the home screen. */
+export const canPinWidget = (): boolean => widgetNative?.canPin?.() ?? false;
+
+/** Android: asks the home screen for the widget of that size. False when the launcher cannot be asked. */
+export const pinWidget = (size: WidgetSize): boolean => widgetNative?.pin?.(size) ?? false;

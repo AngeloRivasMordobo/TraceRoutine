@@ -813,6 +813,25 @@
     "activity": "Actividad",
     "which": "¿Qué actividad?"
   },
+  "widget": {
+    "name": "Tu cuadrícula",
+    "about": "Tu semana en pequeño, tu mes en mediano.",
+    "weekName": "Esta semana",
+    "weekAbout": "Los días de esta semana de cada actividad.",
+    "monthName": "Este mes",
+    "monthAbout": "El mes de cada actividad, con un círculo para marcar la de hoy.",
+    "left": "{n} pendientes hoy",
+    "leftOne": "1 pendiente hoy",
+    "leftNone": "Hoy ya está",
+    "empty": "Abre TraceRoutine y crea tu primera actividad",
+    "stale": "Abre TraceRoutine para ver tus días",
+    "locked": "Con TraceRoutine Pro",
+    "add": "Widget en la pantalla de inicio",
+    "addHelp": "Tu semana o tu mes, sin abrir la app.",
+    "addWeek": "Añadir la semana",
+    "addMonth": "Añadir el mes",
+    "cannotAdd": "Tu pantalla de inicio no deja añadirlo desde aquí. Mantén presionado un hueco de la pantalla de inicio y elige Widgets."
+  },
   "ads": {
     "label": "Anuncio",
     "report": "Reportar anuncio",

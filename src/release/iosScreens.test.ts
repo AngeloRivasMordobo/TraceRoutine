@@ -212,6 +212,17 @@ vi.mock('../store/entitlements', async (importOriginal) => {
   const real = await importOriginal<typeof import('../store/entitlements')>();
   return { ...real, hasPro: () => pro.on, proAccess: (os: string, has: boolean = pro.on) => real.proAccess(os, has) };
 });
+// The home-screen widget's module (TR-91): none in a static render unless a case sets `widget.linked`; then Android's
+// can be asked for a widget while `widget.canPin`.
+const widget = vi.hoisted(() => ({ linked: false, canPin: true, pinned: [] as string[] }));
+// Settings loads the widget's service, which tells the app icon's shortcuts of a day it logged: no module for them here.
+vi.mock('../shortcuts/native', () => ({ shortcutsNative: null }));
+vi.mock('../widget/native', () => ({
+  get widgetNative() {
+    if (!widget.linked) return null;
+    return { addListener: () => ({ remove: () => {} }), write: () => {}, marks: () => '[]', drop: () => {}, clear: () => {}, canPin: () => widget.canPin, pin: (size: string) => (widget.canPin ? (widget.pinned.push(size), true) : false) };
+  },
+}));
 // Whether the build carries the health link (TR-101): no store build does, so none here unless a case sets
 // `health.build`. How it then shows is the real `proAccess`. The phone's health store is a stand-in, with each metric the
 // app asked the user for.
@@ -343,6 +354,39 @@ describe('Settings on Android, as live on Google Play', () => {
     expect(text).toContain(t('settings.notifyMe', undefined, 'en'));
     expect(text).toContain(t('settings.privacy', undefined, 'en'));
     expect(text).toContain(t('settings.analytics', undefined, 'en'));
+  });
+});
+
+describe('the home-screen widget in Settings (TR-91)', () => {
+  const row = () => pressables.find((p) => p.testID === 'settings-widget');
+  afterEach(() => Object.assign(widget, { linked: false, canPin: true, pinned: [] }, (pro.on = false, {})));
+  for (const lang of LANGS) {
+    it(`asks Android's home screen for the week or the month, for someone with Pro (${lang})`, () => {
+      Object.assign(widget, { linked: true });
+      pro.on = true;
+      expect(render(Settings, 'android', lang).text).toContain(t('widget.add', undefined, lang));
+      expect(row()?.label).toBe(t('widget.add', undefined, lang));
+      press(t('widget.add', undefined, lang));
+      expect(alerts.at(-1)).toMatchObject({ title: t('widget.add', undefined, lang), body: t('widget.addHelp', undefined, lang) });
+      tapAlert(t('widget.addMonth', undefined, lang));
+      press(t('widget.add', undefined, lang));
+      tapAlert(t('widget.addWeek', undefined, lang));
+      expect(widget.pinned).toEqual(['month', 'week']);
+    });
+  }
+  it('has no row without Pro, on a home screen that cannot be asked, in a build without the module, or on an iPhone', () => {
+    Object.assign(widget, { linked: true });
+    expect(render(Settings, 'android', 'en').text).not.toContain(t('widget.add', undefined, 'en'));
+    pro.on = true;
+    widget.canPin = false;
+    render(Settings, 'android', 'en');
+    expect(row()).toBeUndefined();
+    widget.canPin = true;
+    render(Settings, 'ios', 'en');
+    expect(row()).toBeUndefined();
+    widget.linked = false;
+    render(Settings, 'android', 'en');
+    expect(row()).toBeUndefined();
   });
 });
 

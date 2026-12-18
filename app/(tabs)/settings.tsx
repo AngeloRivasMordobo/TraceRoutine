@@ -29,6 +29,7 @@ import { TimeField } from '@/src/ui/TimeField';
 import { usePressState } from '@/src/ui/states';
 import { useTheme, type ThemeMode } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
+import { canPinWidget, pinWidget } from '@/src/widget/service';
 import { accentRamp, activityColor, focusRing, font, radius, space, stateFill, stateInk, TOUCH, track as trackEm } from '@/src/ui/tokens';
 
 
@@ -65,6 +66,16 @@ export default function SettingsScreen() {
   useEffect(() => { void adsPrivacyOptionsRequired().then(setAdPrivacy); }, []);
 
   const enableReminders = () => { void askReminderPermission().then(setPerm); };
+
+  // Android's home screen asks before it adds a widget; one that cannot be asked gets the way to add it by hand.
+  const addWidget = () => {
+    const ask = (size: 'week' | 'month') => { if (!pinWidget(size)) showToast(t('widget.cannotAdd')); };
+    Alert.alert(t('widget.add'), t('widget.addHelp'), [
+      { text: t('widget.addWeek'), onPress: () => ask('week') },
+      { text: t('widget.addMonth'), onPress: () => ask('month') },
+      { text: t('editor.cancel'), style: 'cancel' },
+    ]);
+  };
 
   const exportCsv = async () => {
     const list = Object.values(logs);
@@ -177,6 +188,11 @@ export default function SettingsScreen() {
           <ActionRow icon="pause" label={t('pauses.title')} onPress={() => router.navigate('/pauses')} testID="settings-pauses" />
           {/* Siri and the Shortcuts app are Apple's (TR-172); Android's way in is a long press on the app's icon. */}
           {Platform.OS === 'ios' && <ActionRow icon="microphone" label={t('shortcuts.title')} onPress={() => setSiri(true)} testID="settings-siri" />}
+          {/* The home-screen widget (TR-91): Android lets an app ask the home screen for it. An iPhone has no such way in:
+              there it is added from the home screen itself. Only for someone who has it, like the streaks above. */}
+          {Platform.OS === 'android' && proAccess(Platform.OS) === 'open' && canPinWidget() && (
+            <ActionRow icon="month" label={t('widget.add')} onPress={addWidget} testID="settings-widget" />
+          )}
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
