@@ -110,6 +110,7 @@ describe("the sheet's colours (TR-91)", () => {
       expect(theme).toMatchObject({ bg: hex8(th.bg), text: hex8(th.text), muted: hex8(th.muted), ring: hex8(th.kicker), onHue: hex8(th.onAccent) });
       for (const row of [...sheet.days[0]!.rows, ...sheet.preview.rows]) {
         const looks = theme.hues[row.hue]!;
+        expect(theme.inks[row.hue]).toBe(hex8(activityColor(row.hue, th)));
         expect(Object.keys(looks).sort()).toEqual(Object.values(STATE_CODES).sort());
         for (const [state, code] of Object.entries(STATE_CODES)) {
           const hue = activityColor(row.hue, th);
@@ -131,6 +132,7 @@ describe("the sheet's colours (TR-91)", () => {
     expect(sheet.scheme).toBe('auto');
     expect(sheet.themes.dark.hues.amber!.d).toMatchObject({ f: hex8(done.fill), l: hex8(th.hues.accent), w: 1.5 });
     expect(sheet.themes.dark.hues.amber!.m).toMatchObject({ x: true });
+    expect(sheet.themes.dark.inks.amber, 'one colour for every activity').toBe(hex8(th.hues.accent));
     expect(sheetOf([activity('gym')], {}, { cellStyle: 'dots' }).themes.light.hues.sky!.d).toMatchObject({ r: true });
   });
 });

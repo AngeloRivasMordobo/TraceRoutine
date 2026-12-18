@@ -30,8 +30,9 @@ Neither side writes the database. A mark waits here until `src/widget/service.ts
 }
 ```
 
-`Theme`: `bg` (the ground), `text`, `muted` (fainter words), `ring` (today), `onHue` (the tick on a done check) and
-`hues`: for each hue key a row names, the look of each state letter. Every colour is `#rrggbbaa`.
+`Theme`: `bg` (the ground), `text`, `muted` (fainter words), `ring` (today), `onHue` (the tick on a done check),
+`inks` (for each hue key a row names, that hue's own colour: its check is drawn in it) and `hues` (for each hue key,
+the look of each state letter). Every colour is `#rrggbbaa`.
 
 `Look`: `f` fill and `l` line (alpha `00` means none), `w` the line's width in points; when present, `x: true` a dashed
 line, `h` the colour of the lower half (the minimum), `k` the colour of a dash across the middle (a skipped day), `b`
@@ -64,7 +65,7 @@ Both sizes: the ground `bg`, 14 points of padding, at most five rows. A tap anyw
 (`traceroutine://today`).
 
 A day's cell, of side `s`: a rounded square of radius `max(1.5, 0.3 × s)` (a circle with `r`), filled `f`, with a line
-`l` of width `w` drawn inside it; the lower half filled `h`; a dash `k` half as wide as the cell across its middle,
+`l` drawn inside it, `w` wide but never more than a fifth of `s` (the month's cells are small); the lower half filled `h`; a dash `k` half as wide as the cell across its middle,
 1 point thick; two bars `b` half as tall as the cell, a fifth of it apart, 1 point thick. Today's cell carries a ring
 `ring`, 1.5 points, round the cell (1 point in the month, whose cells are small).
 
@@ -74,9 +75,9 @@ A day's cell, of side `s`: a rounded square of radius `max(1.5, 0.3 × s)` (a ci
   `left[due left]`, or `texts.stale` (11 points, `muted`). Under it a row for each row of the day: its check
   (16 points), its name (11 points, `text`, one line, cut at about 62 points) and its month, one cell a day, as large as
   fits the width left with 1 point between them.
-- **A row's check** is today's state in a circle: `p` or `a` a ring of the hue 1.5 points wide (the hue is the fill of
-  `d`); `d` the hue filled, with a tick in `onHue`; `m` the ring with its lower half filled; `s` the look of `s`;
-  anything else the look of `-`. It takes a tap only while its row's id is in `due`: the tap adds a mark for the day
+- **A row's check** is today's state in a circle, in the row's hue (`inks[hue]`, never a look's fill: the outlined
+  style fills nothing): `p` or `a` a ring of the hue 1.5 points wide; `d` the hue filled, with a tick in `onHue`; `m`
+  the ring with its lower half filled; `s` the look of `s`, as a circle; anything else the look of `-`, as a circle. It takes a tap only while its row's id is in `due`: the tap adds a mark for the day
   drawn, draws the widget again at once, and tells the app (`onMark`).
 - **Without Pro** (`access` is not `open`): `preview` at 45 %, no check takes a tap, and `texts.locked` in `text` at
   full strength at the bottom when it has words.

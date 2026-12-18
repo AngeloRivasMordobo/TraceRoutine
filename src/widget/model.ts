@@ -60,6 +60,8 @@ export interface WidgetTheme {
   muted: string;
   ring: string;
   onHue: string;
+  /** Each hue's own colour, the one a row's check is drawn in: no look holds it in every cell style. */
+  inks: Record<string, string>;
   hues: Record<string, Record<string, WidgetLook>>;
 }
 
@@ -145,6 +147,7 @@ function widgetTheme(th: Theme, hues: readonly string[]): WidgetTheme {
     muted: hex8(th.muted),
     ring: hex8(th.kicker),
     onHue: hex8(th.onAccent),
+    inks: Object.fromEntries(hues.map((key) => [key, hex8(activityColor(key, th))])),
     hues: Object.fromEntries(
       hues.map((key) => {
         const hue = activityColor(key, th);
