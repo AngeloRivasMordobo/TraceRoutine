@@ -25,6 +25,8 @@ vi.mock('expo-haptics', () => {
   };
   return {
     ImpactFeedbackStyle: { Light: 'light', Soft: 'soft' },
+    NotificationFeedbackType: { Success: 'success' },
+    notificationAsync: (type: string) => play(`notification:${type}`),
     AndroidHaptics: { Confirm: 'confirm', Virtual_Key: 'virtual-key', Clock_Tick: 'clock-tick', Segment_Tick: 'segment-tick' },
     impactAsync: (style: string) => play(`impact:${style}`),
     selectionAsync: () => play('selection'),
@@ -99,6 +101,31 @@ describe('haptics on Android, which follow its Touch feedback setting (TR-40)', 
     device.engine = false;
     expect(allMoments).not.toThrow();
     await settle();
+    expect(device.played).toEqual([]);
+  });
+});
+
+describe("the end of a routine step's timer (TR-94)", () => {
+  it('plays the success notification on iOS, a feel of its own', () => {
+    haptic.timeUp();
+    expect(device.played).toEqual(['notification:success']);
+  });
+  it.each([[35, 'android:confirm'], [29, 'android:virtual-key']])('is the touch feedback of a confirm on Android (API %i), which follows its Touch feedback setting', (api, feel) => {
+    device.os = 'android';
+    device.api = api;
+    haptic.timeUp();
+    expect(device.played).toEqual([feel]);
+  });
+  it('never stops the screen: a phone with no haptics engine, a call that throws, the web', async () => {
+    device.engine = false;
+    expect(haptic.timeUp).not.toThrow();
+    await settle();
+    device.engine = true;
+    device.throws = true;
+    expect(haptic.timeUp).not.toThrow();
+    device.throws = false;
+    device.os = 'web';
+    haptic.timeUp();
     expect(device.played).toEqual([]);
   });
 });

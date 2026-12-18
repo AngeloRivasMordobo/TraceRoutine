@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "pushPullLegs",
+      "name": "templates.items.pushPullLegs.name",
+      "about": "templates.items.pushPullLegs.about",
+      "activities": [
+        {
+          "name": "firstActivity.names.train",
+          "icon": "barbell",
+          "color": "amber",
+          "record": "check",
+          "reminder": "08:00",
+          "freq": {
+            "type": "cycle",
+            "anchor": "relative",
+            "steps": [
+              { "label": "cycleSteps.push" },
+              { "label": "cycleSteps.pull" },
+              { "label": "cycleSteps.legs" },
+              { "label": "cycleSteps.rest", "rest": true }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "skincare",
+      "name": "templates.items.skincare.name",
+      "about": "templates.items.skincare.about",
+      "activities": [
+        {
+          "name": "templates.items.skincare.retinol",
+          "icon": "star",
+          "color": "accent",
+          "record": "check",
+          "reminder": "21:00",
+          "freq": { "type": "everyN", "n": 2, "anchor": "calendar" }
+        },
+        {
+          "name": "templates.items.skincare.cleanse",
+          "icon": "water",
+          "color": "sky",
+          "record": "check",
+          "reminder": "21:00",
+          "freq": { "type": "daily" }
+        }
+      ]
+    },
+    {
+      "id": "treatment",
+      "name": "templates.items.treatment.name",
+      "about": "templates.items.treatment.about",
+      "activities": [
+        {
+          "name": "firstActivity.names.treatment",
+          "icon": "pill",
+          "color": "teal",
+          "record": "check",
+          "reminder": "08:00",
+          "duration": "21d",
+          "freq": { "type": "everyN", "n": 2, "anchor": "calendar" }
+        }
+      ]
+    },
+    {
+      "id": "morning",
+      "name": "templates.items.morning.name",
+      "about": "templates.items.morning.about",
+      "activities": [
+        {
+          "name": "templates.items.morning.water",
+          "icon": "water",
+          "color": "sky",
+          "record": "check",
+          "reminder": "07:00",
+          "freq": { "type": "daily" }
+        },
+        {
+          "name": "templates.items.morning.stretch",
+          "icon": "meditate",
+          "color": "teal",
+          "record": "check",
+          "reminder": "07:00",
+          "freq": { "type": "daily" }
+        },
+        {
+          "name": "templates.items.morning.read",
+          "icon": "book",
+          "color": "accent",
+          "record": "minutes",
+          "reminder": "07:00",
+          "freq": { "type": "daily" }
+        }
+      ]
+    },
+    {
+      "id": "study",
+      "name": "templates.items.study.name",
+      "about": "templates.items.study.about",
+      "activities": [
+        {
+          "name": "templates.items.study.study",
+          "icon": "study",
+          "color": "amber",
+          "record": "check",
+          "reminder": "18:00",
+          "freq": { "type": "perWeek", "times": 3 }
+        },
+        {
+          "name": "templates.items.study.review",
+          "icon": "write",
+          "color": "accent",
+          "record": "check",
+          "reminder": "18:00",
+          "freq": { "type": "weekdays", "days": [1, 3, 5] }
+        }
+      ]
+    }
+  ]
+}

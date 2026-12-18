@@ -24,6 +24,9 @@ initSentry();
 
 function RootLayout() {
   const themeMode = useAppStore((s) => s.themeMode);
+  // The appearance choices of Settings ride on the theme, so every screen follows them as it follows the theme (TR-98).
+  const cellStyle = useAppStore((s) => s.cellStyle);
+  const accentMode = useAppStore((s) => s.accentMode);
   const ready = useAppStore((s) => s.ready);
   // Nocturne is set in Inter at 400 and 500 — the readme forbids heavier headings.
   // React Native picks a face by family name, so each weight registers under the
@@ -68,7 +71,7 @@ function RootLayout() {
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
   return (
-    <ThemeProvider mode={themeMode}>
+    <ThemeProvider mode={themeMode} cellStyle={cellStyle} accentMode={accentMode}>
       <RootStack />
     </ThemeProvider>
   );
@@ -105,8 +108,14 @@ function RootStack() {
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="first-activity" />
+          {/* The advanced stats (TR-97), pushed over the tabs from Stats; without Pro the screen shows nothing of them. */}
+          <Stack.Screen name="advanced-stats" />
           {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
           <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
+          {/* Routines (TR-94): their list, opened from Settings, a routine's form, and a run, full screen, opened from Today. */}
+          <Stack.Screen name="routines" />
+          <Stack.Screen name="routine" />
+          <Stack.Screen name="run" />
         </Stack.Protected>
       </Stack>
     </>

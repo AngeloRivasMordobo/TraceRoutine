@@ -3,6 +3,8 @@
  * - `done`: Today logs done or the minimum, with the check's pop. A light tap.
  * - `saved`: an activity is saved in the editor (TR-37).
  * - `tick`: a Month cell steps to its next state (TR-51).
+ * - `timeUp`: the timer of a routine's step reaches its end (TR-94). iOS's "success" notification, two beats, since
+ *   the phone is often out of the hand by then; Android's confirm.
  *
  * Each one is fire and forget. A phone without a haptics engine, or with system haptics turned off, feels
  * nothing, and no error reaches the screen. The web build has no haptics.
@@ -42,4 +44,5 @@ export const haptic = {
   done: moment(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), confirm),
   saved: moment(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft), confirm),
   tick: moment(() => Haptics.selectionAsync(), segmentTick),
+  timeUp: moment(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success), confirm),
 };

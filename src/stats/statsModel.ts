@@ -201,17 +201,27 @@ function monthHolds(scope: readonly Activity[], first: DateKey, last: DateKey): 
  * enough.
  */
 export function bestMonth(activities: Activity[], today: DateKey, L: LogLookup, monthsBack = 12): MonthPoint | null {
-  const { y, m } = parseKey(today);
   let best: MonthPoint | null = null;
+  for (const month of rankedMonths(activities, today, L, monthsBack)) if (!best || month.pct > best.pct) best = month;
+  return best;
+}
+
+/**
+ * The months of the last `monthsBack` that have enough sessions to be ranked (see `bestMonth`), newest first, today's
+ * month included. The best month is the highest of them; the advanced stats also name the lowest (TR-97).
+ */
+export function rankedMonths(activities: Activity[], today: DateKey, L: LogLookup, monthsBack = 12): MonthPoint[] {
+  const { y, m } = parseKey(today);
+  const ranked: MonthPoint[] = [];
   for (let i = 0; i < monthsBack; i++) {
     const ym = shiftMonth(y, m, -i);
     const { first, last } = monthRange(ym.y, ym.m);
     const c = aggregate(activities.map((a) => consistency(a, first, last, today, L)));
     if (c.pct === null || c.expected < MIN_EXPECTED_FOR_BEST_MONTH) continue;
     if (c.expected < EXPECTED_FOR_BEST_MONTH && monthHolds(activities, first, last) >= EXPECTED_FOR_BEST_MONTH) continue;
-    if (!best || c.pct > best.pct) best = { y: ym.y, m: ym.m, pct: c.pct, expected: c.expected };
+    ranked.push({ y: ym.y, m: ym.m, pct: c.pct, expected: c.expected });
   }
-  return best;
+  return ranked;
 }
 
 export interface WeekdayPattern {

@@ -36,6 +36,7 @@ import { GuitarIcon } from 'phosphor-react-native/src/icons/Guitar';
 import { HandTapIcon } from 'phosphor-react-native/src/icons/HandTap';
 import { HeartIcon } from 'phosphor-react-native/src/icons/Heart';
 import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
+import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
 import { PawPrintIcon } from 'phosphor-react-native/src/icons/PawPrint';
@@ -44,11 +45,17 @@ import { PersonSimpleRunIcon } from 'phosphor-react-native/src/icons/PersonSimpl
 import { PhoneIcon } from 'phosphor-react-native/src/icons/Phone';
 import { PillIcon } from 'phosphor-react-native/src/icons/Pill';
 import { PlantIcon } from 'phosphor-react-native/src/icons/Plant';
+import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { RepeatIcon } from 'phosphor-react-native/src/icons/Repeat';
 import { ShareNetworkIcon } from 'phosphor-react-native/src/icons/ShareNetwork';
 import { ShieldCheckIcon } from 'phosphor-react-native/src/icons/ShieldCheck';
 import { ShuffleIcon } from 'phosphor-react-native/src/icons/Shuffle';
+import { SmileyIcon } from 'phosphor-react-native/src/icons/Smiley';
+import { SmileyMehIcon } from 'phosphor-react-native/src/icons/SmileyMeh';
+import { SmileySadIcon } from 'phosphor-react-native/src/icons/SmileySad';
+import { SmileyWinkIcon } from 'phosphor-react-native/src/icons/SmileyWink';
+import { SmileyXEyesIcon } from 'phosphor-react-native/src/icons/SmileyXEyes';
 import { SquaresFourIcon } from 'phosphor-react-native/src/icons/SquaresFour';
 import { StarIcon } from 'phosphor-react-native/src/icons/Star';
 import { TranslateIcon } from 'phosphor-react-native/src/icons/Translate';
@@ -111,6 +118,18 @@ export const UI = {
   close: XIcon,
   chat: ChatCircleIcon,
   privacy: ShieldCheckIcon,
+  /** Settings → Appearance → Colors: the brush the editor's first icon already ships. */
+  paint: PaintBrushIcon,
+  // "Mood and sleep" (TR-95): its row in Settings and in Month, and the five faces, from the lowest mood to the highest.
+  mood: SmileyIcon,
+  mood1: SmileyXEyesIcon,
+  mood2: SmileySadIcon,
+  mood3: SmileyMehIcon,
+  mood4: SmileyIcon,
+  mood5: SmileyWinkIcon,
+  // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings, and the start of a run.
+  routine: ListNumbersIcon,
+  play: PlayIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

@@ -3,7 +3,10 @@ import { track } from '@/src/analytics';
 import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
+import { editorVariant, type EditorVariant } from '@/src/store/experiments';
+import { proAccess } from '@/src/store/entitlements';
 import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
+import { fitNotice, templateActivities, templateFit, TEMPLATES, type Template } from '@/src/templates';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,19 +29,23 @@ import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/s
 import { Button, Seg, ToastHost } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { WEEK_ORDER, WeekdayButton } from '@/src/ui/editor/WeekdayButton';
+import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdStep, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { SentenceEditor } from '@/src/ui/editor/SentenceEditor';
+import { SENTENCE_ERRORS } from '@/src/ui/editor/sentenceModel';
 import { haptic } from '@/src/ui/haptics';
 import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
 import { useReduceMotion } from '@/src/ui/motion';
 import { usePressState } from '@/src/ui/states';
+import { templatesFlow, useTemplatesFlow, type Pane } from '@/src/ui/templates/flow';
+import { TemplateGallery, TemplateReview } from '@/src/ui/templates/TemplatesPane';
 import { TimeField } from '@/src/ui/TimeField';
 import { useTheme } from '@/src/ui/theme';
 import { showToast, tellScreenReader } from '@/src/ui/toast';
 import { ACTIVITY_COLOR_KEYS, accentRamp, focusRing, font, mix, radius, space, stateFill, TEXT_SCALE, TOUCH } from '@/src/ui/tokens';
 
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
  * iOS: how long after a cycle's step is dropped a pull on the sheet is still put down to the drag. The sheet can take
  * the touch from a drag that runs downwards, and it reports the pull only once the finger lifts.
@@ -63,7 +70,15 @@ const ARROW_SLOP = (TOUCH - PREVIEW_ARROW) / 2;
 const PREV_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right: space[3] / 2 };
 const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[3] / 2, right: ARROW_SLOP };
 
-/** Activity editor (TR-31 … TR-38). Everything the preview shows comes from the engine. */
+/**
+ * Activity editor (TR-31 … TR-38). Everything the preview shows comes from the engine.
+ *
+ * What "+" opens has two tabs where templates may show (TR-93, a Pro feature: `proAccess`): "New", this form, and
+ * "Templates", a gallery whose templates each create several activities at once. A template is reviewed before
+ * anything is saved, and each of its activities can be opened in this same form to be changed; the form then edits
+ * that activity instead of the new one (`part`), and its button goes back to the review. An edit, and the first
+ * activity's editor, have no tabs.
+ */
 export default function EditorScreen() {
   const params = useLocalSearchParams<{ id?: string; first?: string; preset?: string; icon?: string; color?: string; name?: string; end?: string }>();
   // traceroutine://new while a new activity's editor is open (the "+"'s or the first activity's) comes to this same
@@ -84,7 +99,20 @@ export default function EditorScreen() {
   const th = useTheme();
   const reduceMotion = useReduceMotion();
 
-  const [draft, setDraft] = useState<Activity>(() => {
+  // The tabs (TR-93): with Pro, both; without it, on Android "Templates" carries the Pro tag and leads to Settings, and
+  // on iOS, which sells nothing, there are none and the screen is the editor as it was. Never on an edit (which has an
+  // id) nor on the first activity's editor, a guided step of its own.
+  const access = proAccess(Platform.OS);
+  const tabbed = !id && firstParam !== '1' && access !== 'hidden';
+  const flow = useTemplatesFlow();
+  const pane: Pane = tabbed && access === 'open' ? flow.pane : 'new';
+  /** The template being reviewed, and the one of its activities open in this form. */
+  const review = tabbed && access === 'open' ? flow.review : null;
+  const part = review?.part ?? null;
+  // The new-activity screen is one at a time: it starts over as it closes.
+  useEffect(() => (tabbed ? () => templatesFlow.reset() : undefined), [tabbed]);
+
+  const [own, setOwn] = useState<Activity>(() => {
     if (existing) {
       // A reminder not written "HH:MM" ("7:30" in a hand-edited backup) opens as the time its field shows, so Save
       // keeps that time instead of refusing it; one that says no time stays as it is, and its error says so (TR-107).
@@ -99,9 +127,26 @@ export default function EditorScreen() {
     if (endParam === '21d') d = { ...d, end: applyDuration(today, '21d') };
     return d;
   });
-  const [touched, setTouched] = useState(false);
-  const [showErrors, setShowErrors] = useState(false);
-  const [stepInput, setStepInput] = useState('');
+  const [ownTouched, setOwnTouched] = useState(false);
+  /** What the form edits: this screen's own activity, or the template's activity opened in it. */
+  const draft = part ? part.draft : own;
+  /** Whether closing the screen would lose something: a change to its own activity, or to one of a template's. */
+  const touched = ownTouched || !!review?.edited || !!part?.touched;
+  // The errors, and a step's name being typed, belong to the activity in the form: each is kept with that activity's id,
+  // so neither shows on another one when the form changes hands (TR-93).
+  const [erring, setErring] = useState<string | null>(null);
+  /** Whether Create (or Done) was tapped on this activity with something wrong: its errors show from then on. */
+  const showErrors = erring === draft.id;
+  // The conversational editor (TR-98, canvas 1h) is an experiment no store build shows: a new activity opens in it only
+  // where the flag says so (src/store/experiments.ts), under a switch that goes back to the form. The draft is this
+  // screen's whichever of the two shows it, so the switch keeps it, and Create validates and saves it the one way.
+  const [experiment] = useState(() => !existing && editorVariant() === 'conversation');
+  const [variant, setVariant] = useState<EditorVariant>(experiment ? 'conversation' : 'form');
+  /** Whether the sentence is on screen: never for one of a template's activities, which opens in the form as an edit does (TR-93). */
+  const sentence = variant === 'conversation' && !part;
+  const [typedStep, setTypedStep] = useState({ id: draft.id, text: '' });
+  const stepInput = typedStep.id === draft.id ? typedStep.text : '';
+  const setStepInput = (text: string) => setTypedStep({ id: draft.id, text });
   // A cycle's step held to be dragged (TR-137): the form does not scroll under it, and on iOS the sheet holds on.
   const [draggingStep, setDraggingStep] = useState(false);
   const stepDragged = useRef({ now: false, endedAt: 0 });
@@ -134,8 +179,13 @@ export default function EditorScreen() {
       setErrorY((was) => (keys.every((k) => was[k] === y) ? was : { ...was, ...Object.fromEntries(keys.map((k) => [k, y])) }));
     },
   });
-  const patch = (p: Partial<Activity>) => { setDraft((d) => ({ ...d, ...p })); setTouched(true); };
-  const patchFreq = (fn: (f: FrequencyRule) => FrequencyRule) => { setDraft((d) => ({ ...d, freq: fn(d.freq) })); setTouched(true); };
+  const change = (fn: (d: Activity) => Activity) => {
+    if (part) return templatesFlow.change(fn);
+    setOwn(fn);
+    setOwnTouched(true);
+  };
+  const patch = (p: Partial<Activity>) => change((d) => ({ ...d, ...p }));
+  const patchFreq = (fn: (f: FrequencyRule) => FrequencyRule) => change((d) => ({ ...d, freq: fn(d.freq) }));
   const f = draft.freq;
   const n = f.n ?? 2;
   const times = f.times ?? 3;
@@ -225,6 +275,21 @@ export default function EditorScreen() {
     };
   }, [navigation, touched, askDiscard, leaveHome]);
 
+  // A template's review, and the form of one of its activities, are steps inside this screen (TR-93). The arrow goes one
+  // step back: from the form to the review, from the review to all the templates, each asking first when it has
+  // changes to lose. So does Android's back, which would otherwise close the whole screen: its listener is added after
+  // the one above (again whenever that one is), so it hears the press first.
+  const partTouched = !!part?.touched;
+  const leavePart = useCallback(() => (partTouched ? askDiscard(templatesFlow.drop) : templatesFlow.drop()), [partTouched, askDiscard]);
+  const reviewEdited = !!review?.edited;
+  const leaveReview = useCallback(() => (reviewEdited ? askDiscard(templatesFlow.close) : templatesFlow.close()), [reviewEdited, askDiscard]);
+  const stepBack = part ? leavePart : review && pane === 'templates' ? leaveReview : null;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !stepBack) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', holdStep(navigation, stepBack));
+    return () => back.remove();
+  }, [navigation, stepBack, touched]);
+
   // iOS: at the limit, say so as the editor opens for a new activity, not after the form is filled in.
   // Cancel then closes the editor too, since nothing can be created; Create still checks.
   const warnedAtOpen = useRef(false);
@@ -242,9 +307,12 @@ export default function EditorScreen() {
   };
   const save = async () => {
     if (errors.length) {
-      setShowErrors(true);
+      setErring(draft.id);
       // Create sits at the foot of the form: bring the first error into view, with its label above it.
       const first = firstError(errors);
+      // The sentence has a blank for a name and for a frequency. Any other error (a unit, a date, a reminder's time)
+      // is in a field only the form has, so the form opens on it (TR-98).
+      if (sentence && first && !SENTENCE_ERRORS.includes(first)) setVariant('form');
       const y = first ? errorY[first] : undefined;
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: !reduceMotion });
       // VoiceOver and TalkBack stay on the button, and neither the scroll nor the words under the field reach them: they
@@ -254,6 +322,11 @@ export default function EditorScreen() {
       return;
     }
     const next = { ...draft, name: draft.name.trim(), unit: draft.unit?.trim() || null, minimal: draft.minimal?.trim() || null, reminder: draft.reminder || null };
+    if (part) {
+      // One of a template's activities (TR-93): nothing is saved yet. The review takes it as the form has it, and its
+      // own Create saves it with the others, where the limit is checked.
+      return templatesFlow.keep(next);
+    }
     if (passesActiveLimit(activities, next, today)) {
       // iOS v1 sells nothing: the alert states the limit and leads to the activities, with no Pro button (TR-69).
       track('free_limit_reached', { active: activities.filter((a) => isActive(a, today)).length });
@@ -262,7 +335,8 @@ export default function EditorScreen() {
     appStore.upsertActivity(next);
     leaving.current = true; // saved: nothing is left to lose, so nothing asks again as the editor closes (TR-158)
     haptic.saved(); // a soft tap as the activity is saved (TR-37)
-    if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1' });
+    // `editor_variant` says which editor it was created in, so the experiment can be read once analytics is on (docs/metrics.md).
+    if (!existing) track('create_activity', { type: draft.freq.type, anchor: draft.freq.anchor ?? 'calendar', first_activity: firstParam === '1', editor_variant: variant });
     // A reminder only fires once the system allows notifications: the first time, explain and ask here (TR-58).
     if (draft.reminder) await offerReminders();
     // The same verb from the button to the toast: "Create activity" → "Activity created" (TR-37, TR-132).
@@ -287,6 +361,45 @@ export default function EditorScreen() {
   // Bringing an archived activity back is refused at the limit, like creating one (setArchived says so).
   const archive = () => (appStore.setArchived(draft.id, !draft.archived) ? dismiss() : alertActiveLimit(leaveTo));
 
+  /**
+   * A tap on a tab (TR-93). Without Pro, "Templates" leads to Settings, where the Pro card is, as "About Pro" does;
+   * that closes the editor, so it asks first when the form has changes. Tapped while a template is reviewed, it goes
+   * back to all the templates.
+   */
+  const showPane = (to: Pane) => {
+    if (to === 'templates' && access === 'locked') return touched ? askDiscard(() => leaveTo('/(tabs)/settings')) : leaveTo('/(tabs)/settings');
+    if (to === 'templates' && pane === 'templates' && review) return leaveReview();
+    templatesFlow.show(to);
+  };
+  /** A template is chosen: its activities, named in the app's language and starting today, go to the review. */
+  const pickTemplate = (template: Template) => templatesFlow.open(template, templateActivities(template, { today, lang, newId }));
+  const chosen = review ? review.drafts.filter((_, i) => review.chosen[i]) : [];
+  /** How many of the chosen activities the limit of active ones has a place for: all of them, or the review says so. */
+  const fit = templateFit(activities, chosen, today);
+  /**
+   * "Create" in a template's review (TR-93): the chosen activities, saved together, then Month with the toast, as
+   * Create does (TR-37). While they do not all fit in the limit the store creates none of them: the review already
+   * says how many fit, a screen reader is told so, and with no place left at all the limit's own alert shows the way
+   * out (on iOS with no upsell, TR-69). The permission for reminders is offered once, after saving (TR-58).
+   */
+  const createFromTemplate = async () => {
+    if (!review || !chosen.length) return;
+    if (!appStore.createActivities(chosen)) {
+      track('free_limit_reached', { active: activities.filter((a) => isActive(a, today)).length });
+      const notice = fitNotice(fit, chosen.length);
+      if (notice) tellScreenReader(notice);
+      if (!fit) alertActiveLimit(leaveTo);
+      return;
+    }
+    leaving.current = true; // saved: nothing is left to lose
+    haptic.saved();
+    for (const a of chosen) track('create_activity', { type: a.freq.type, anchor: a.freq.anchor ?? 'calendar', first_activity: false, template: review.template.id });
+    if (chosen.some((a) => a.reminder)) await offerReminders();
+    showToast(chosen.length > 1 ? t('templates.created', { n: chosen.length }) : t('editor.created'));
+    if (heldElsewhere(hold)) dismiss();
+    else landOnMonth();
+  };
+
 
   const { first } = monthRange(pm.y, pm.m);
   const offset = (weekday(first) + 6) % 7;
@@ -309,12 +422,137 @@ export default function EditorScreen() {
           : summary.next ? ` · ${t('editor.previewNext', { date: formatRelativeDay(summary.next, today) })}` : ''
       }`;
 
+  // The pieces the form and the sentence share (TR-98): the head with its back arrow, the month's preview and Create.
+  const head = (
+    <View style={styles.head}>
+      {/* On one of a template's activities, Cancel goes back to the review and keeps nothing the form changed. */}
+      {part
+        ? <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={leavePart} />
+        : <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={cancel} />}
+      <Text style={[styles.title, { color: th.text }]}>{existing || part ? t('editor.editTitle') : t('editor.newTitle')}</Text>
+    </View>
+  );
+  const preview = (
+    <View style={[styles.preview, { borderColor: th.line }]}>
+      <View style={styles.previewHead}>
+        <Text style={[styles.previewTitle, { color: th.textSoft }]}>{t('editor.preview', { month: monthName.toUpperCase() })}</Text>
+        {!!previewNote && <Text style={[styles.previewNote, { color: th.subtle }]}>{previewNote}</Text>}
+      </View>
+      <View style={styles.mini}>
+        {WEEK_ORDER.map((d) => <Text key={`h${d}`} maxFontSizeMultiplier={TEXT_SCALE.preview} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
+        {Array.from({ length: offset }).map((_, i) => <View key={`o${i}`} style={styles.miniSlot} />)}
+        {Array.from({ length: daysN }).map((_, i) => {
+          const date = makeKey(pm.y, pm.m, i + 1);
+          const due = summary.dueDays.has(date);
+          const inWin = date >= draft.start && (!draft.end || date <= draft.end);
+          const flex = summary.flexDays.has(date);
+          const isToday = date === today;
+          return (
+            <View key={date} style={styles.miniSlot}>
+              <View
+                style={[
+                  styles.miniCell,
+                  {
+                    borderColor: isToday ? th.accent : 'transparent',
+                    borderWidth: isToday ? 1.5 : 0,
+                    backgroundColor: due ? accentRamp[700] : flex ? mix(th.bg, accentRamp[500], 0.1) : 'transparent',
+                    opacity: inWin ? 1 : 0.3,
+                  },
+                ]}>
+                <Text
+                  maxFontSizeMultiplier={TEXT_SCALE.preview}
+                  style={[
+                    styles.miniText,
+                    { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
+                  ]}>
+                  {summary.letters.get(date) || i + 1}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
+      <View style={styles.previewNav}>
+        <Button variant="icon" icon="back" size={PREVIEW_ARROW} iconSize={13} label={t('month.prev')} hitSlop={PREV_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
+        <Button variant="icon" icon="forward" size={PREVIEW_ARROW} iconSize={13} label={t('month.next')} hitSlop={NEXT_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
+      </View>
+    </View>
+  );
+  // Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31).
+  // On one of a template's activities, "Done" goes back to the review with it as the form has it (TR-93).
+  const createButton = <Button testID="editor-save" label={part ? t('templates.done') : existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />;
+  // The experiment's switch between the two editors, over either of them: the draft stays as it is. One of a
+  // template's activities has none: it is in the form, as an edit is.
+  const variantSwitch = experiment && !part && (
+    <View style={styles.variant}>
+      <Seg<EditorVariant>
+        options={[{ value: 'conversation', label: t('conversation.asSentence') }, { value: 'form', label: t('conversation.asForm') }]}
+        value={variant}
+        onChange={setVariant}
+      />
+    </View>
+  );
+
+  // "New" and "Templates" (TR-93). Without Pro, on Android, "Templates" carries the Pro tag and a tap leads to Settings.
+  const tabs = tabbed && (
+    <View style={styles.tabs}>
+      <Seg<Pane>
+        tabs
+        options={[
+          { value: 'new', label: t('templates.tabNew'), testID: 'editor-tab-new' },
+          { value: 'templates', label: t('templates.tabTemplates'), testID: 'editor-tab-templates', ...(access === 'locked' ? { tag: t('templates.pro'), hint: t('templates.proHint') } : {}) },
+        ]}
+        value={pane}
+        onChange={showPane}
+      />
+    </View>
+  );
+
+  // The "Templates" tab: the gallery, or the review of the template chosen, whose arrow goes back to the gallery.
+  if (pane === 'templates' && !part) {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
+        <View style={styles.head}>
+          <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={review ? t('templates.all') : t('editor.cancel')} onPress={review ? leaveReview : cancel} />
+          <Text style={[styles.title, { color: th.text }]}>{t('editor.newTitle')}</Text>
+        </View>
+        {tabs}
+        <View style={styles.frame}>
+          {review
+            ? <TemplateReview review={review} fit={fit} onToggle={templatesFlow.toggle} onEdit={templatesFlow.edit} onCreate={() => void createFromTemplate()} />
+            : <TemplateGallery templates={TEMPLATES} onPick={pickTemplate} />}
+          <ToastHost />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // The sentence in the form's place: the same screen, tabs, draft, preview and Create. Its first error is written under it.
+  if (sentence) {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
+        {head}
+        {tabs}
+        <KeyboardFrame>
+          <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {variantSwitch}
+            <SentenceEditor draft={draft} lang={lang} patch={patch} patchFreq={patchFreq} error={err(...SENTENCE_ERRORS)} />
+            {preview}
+            <View style={{ height: space[10] }} />
+            {createButton}
+            <View style={{ height: space[12] }} />
+          </ScrollView>
+          <ToastHost />
+        </KeyboardFrame>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: th.bg }]} edges={['top', 'bottom']}>
-      <View style={styles.head}>
-        <Button variant="icon" icon="back" size={32} iconSize={14} glyph={th.textSoft} label={t('editor.cancel')} onPress={cancel} />
-        <Text style={[styles.title, { color: th.text }]}>{existing ? t('editor.editTitle') : t('editor.newTitle')}</Text>
-      </View>
+      {head}
+      {!part && tabs}
       {/* The keyboard never covers the field being typed in (see KeyboardFrame below). */}
       <KeyboardFrame>
         {/* iOS: dragging the form also lowers the keyboard, which otherwise stayed over half the form until return. */}
@@ -325,8 +563,9 @@ export default function EditorScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : undefined}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
+          {variantSwitch}
           <FieldLabel style={{ marginTop: 0 }}>{t('editor.name')}</FieldLabel>
-          <Input {...at('name')} testID="editor-name" value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing}  accessibilityLabel={t('editor.name')} />
+          <Input {...at('name')} testID="editor-name" value={draft.name} onChangeText={(v) => patch({ name: v })} placeholder={t('editor.namePlaceholder')} maxLength={30} autoFocus={!existing && !part}  accessibilityLabel={t('editor.name')} />
           <ErrorText>{err('name')}</ErrorText>
 
           <FieldLabel>{t('editor.icon')}</FieldLabel>
@@ -346,6 +585,9 @@ export default function EditorScreen() {
               <Swatch key={k} hue={th.hues[k]} name={t(`colors.${k}`)} on={draft.color === k} hitSlop={swatchSlop(i, ACTIVITY_COLOR_KEYS.length)} onPress={() => patch({ color: k })} />
             ))}
           </View>
+          {/* With Settings → Appearance → Colors on one colour, the colour picked here is kept but drawn nowhere else:
+              say so, and where to bring the colours back (TR-98). */}
+          {th.mono && <Help>{t('editor.colorMono', { choice: t('settings.accentActivity'), where: `${t('tabs.settings')} → ${t('settings.appearance')} → ${t('settings.accentMode')}` })}</Help>}
 
           <FieldLabel>{t('editor.record')}</FieldLabel>
           <Seg<RecordType>
@@ -465,51 +707,7 @@ export default function EditorScreen() {
             </>
           )}
 
-          <View style={[styles.preview, { borderColor: th.line }]}>
-            <View style={styles.previewHead}>
-              <Text style={[styles.previewTitle, { color: th.textSoft }]}>{t('editor.preview', { month: monthName.toUpperCase() })}</Text>
-              {!!previewNote && <Text style={[styles.previewNote, { color: th.subtle }]}>{previewNote}</Text>}
-            </View>
-            <View style={styles.mini}>
-              {WEEK_ORDER.map((d) => <Text key={`h${d}`} maxFontSizeMultiplier={TEXT_SCALE.preview} style={[styles.miniHead, { color: th.subtle }]}>{letters[d]}</Text>)}
-              {Array.from({ length: offset }).map((_, i) => <View key={`o${i}`} style={styles.miniSlot} />)}
-              {Array.from({ length: daysN }).map((_, i) => {
-                const date = makeKey(pm.y, pm.m, i + 1);
-                const due = summary.dueDays.has(date);
-                const inWin = date >= draft.start && (!draft.end || date <= draft.end);
-                const flex = summary.flexDays.has(date);
-                const isToday = date === today;
-                return (
-                  <View key={date} style={styles.miniSlot}>
-                    <View
-                      style={[
-                        styles.miniCell,
-                        {
-                          borderColor: isToday ? th.accent : 'transparent',
-                          borderWidth: isToday ? 1.5 : 0,
-                          backgroundColor: due ? accentRamp[700] : flex ? mix(th.bg, accentRamp[500], 0.1) : 'transparent',
-                          opacity: inWin ? 1 : 0.3,
-                        },
-                      ]}>
-                      <Text
-                        maxFontSizeMultiplier={TEXT_SCALE.preview}
-                        style={[
-                          styles.miniText,
-                          { fontFamily: due || flex ? font.medium : font.family, color: due ? accentRamp[100] : flex ? th.accentText : th.faint },
-                        ]}>
-                        {summary.letters.get(date) || i + 1}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-            <Text style={[styles.summary, { color: th.text }]}>{summaryText}</Text>
-            <View style={styles.previewNav}>
-              <Button variant="icon" icon="back" size={PREVIEW_ARROW} iconSize={13} label={t('month.prev')} hitSlop={PREV_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, -1))} />
-              <Button variant="icon" icon="forward" size={PREVIEW_ARROW} iconSize={13} label={t('month.next')} hitSlop={NEXT_SLOP} onPress={() => setPm(shiftMonth(pm.y, pm.m, 1))} />
-            </View>
-          </View>
+          {preview}
           {offSchedule.length > 0 && <Help>{tCount('editor.offSchedule', offSchedule.length)}</Help>}
 
           <View {...at('start', 'endDate', 'end')} style={styles.twoCol}>
@@ -547,8 +745,7 @@ export default function EditorScreen() {
           <ErrorText>{err('time')}</ErrorText>
 
           <View style={{ height: space[10] }} />
-          {/* Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31). */}
-          <Button testID="editor-save" label={existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
+          {createButton}
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />
@@ -602,22 +799,6 @@ function Swatch({ hue, name, on, hitSlop, onPress }: { hue: string; name: string
 }
 
 /**
- * A weekday of a weekly activity, by its letter; a screen reader hears the day in full (TR-75). Pressed, the tint mixes
- * into its ground: its surface, or the accent of a chosen day, whose line stays the accent.
- */
-function WeekdayButton({ name, letter, on, onPress }: { name: string; letter: string; on: boolean; onPress: () => void }) {
-  const th = useTheme();
-  const ui = usePressState();
-  const ground = on ? th.accent : th.surface;
-  return (
-    <Pressable accessibilityRole="checkbox" accessibilityLabel={name} accessibilityState={{ checked: on }} onPress={onPress} hitSlop={2} {...ui.handlers}
-      style={[styles.dow, { backgroundColor: stateFill(th, 'secondary', ui, { ground }) ?? ground, borderColor: on ? th.accent : th.line }, ui.focused && focusRing(th)]}>
-      <Text style={{ fontFamily: font.medium, color: on ? th.onAccent : th.subtle }}>{letter}</Text>
-    </Pressable>
-  );
-}
-
-/**
  * The frame of the form, so the keyboard never covers the field being typed in.
  * - iOS presents the editor as a page sheet that starts below the status bar. KeyboardAvoidingView measures itself
  *   against its parent, not the screen, so it fell short by that offset and the lower fields (unit, minimum, cycle
@@ -636,7 +817,10 @@ function KeyboardFrame({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   frame: { flex: 1 },
+  /** The experiment's switch, over the form's first label or the sentence. */
+  variant: { marginBottom: space[5] },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[6], paddingVertical: space[4] },
+  tabs: { paddingHorizontal: space[6], paddingBottom: space[3] },
   title: { fontFamily: font.medium, fontSize: font.size.lg },
   body: { padding: space[6] },
   rule: { borderTopWidth: 1, marginTop: space[8] },
@@ -650,8 +834,6 @@ const styles = StyleSheet.create({
   // The canvas marks the chosen colour with a ring set off from the ground by 2 px. Its taps reach 4 further, over 44.
   swatchRing: { width: 37, height: 37, borderRadius: 18.5, borderWidth: 1.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 30, height: 30, borderRadius: 15 },
-  // 40 across, 5.6 apart: their taps reach 2 further, over 44, and never over the next day (TR-75).
-  dow: { width: 40, height: 40, borderRadius: radius.md, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   preview: { marginTop: space[8], borderWidth: 1, borderRadius: radius.md, paddingVertical: space[4], paddingHorizontal: space[5] },
   previewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], marginBottom: space[3] },
   previewTitle: { flexShrink: 1, fontFamily: font.medium, fontSize: font.size.xs },

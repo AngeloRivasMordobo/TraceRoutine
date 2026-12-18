@@ -63,6 +63,21 @@ describe.skipIf(!sqlite)('what the screens write while a backup is being importe
     await Promise.all(writes);
     expect(await contents(persister)).toEqual({ activities: ['run'], logs: ['run|2026-11-21|done'], lastTab: 'month' });
   });
+  it("stays when a Replace fails, a day's mood and hours of sleep too, and they are read back at the next launch (TR-95)", async () => {
+    const persister = await phoneWithRun();
+    await persister.setDailyNote({ date: '2026-11-20', mood: 2, sleepHours: null });
+    const begun = nextBegin();
+    const importing = persister.importAll({ wipe: true, settings: {}, activities: [walk, noIcon], logs: [], dailyNotes: [{ date: '2026-11-01', mood: 5, sleepHours: 9 }] });
+    await begun;
+    // Today's taps on a face and on the hours of sleep, while the import's transaction is open.
+    const writes = [persister.setDailyNote({ date: '2026-11-21', mood: 4, sleepHours: null }), persister.setDailyNote({ date: '2026-11-21', mood: 4, sleepHours: 7.5 })];
+    await expect(importing).rejects.toThrow(/NOT NULL/);
+    await Promise.all(writes);
+    expect((await persister.load()).dailyNotes).toEqual([{ date: '2026-11-20', mood: 2, sleepHours: null }, { date: '2026-11-21', mood: 4, sleepHours: 7.5 }]);
+    await persister.setDailyNote({ date: '2026-11-20', mood: null, sleepHours: null }); // cleared: the day goes
+    await persister.clearAll();
+    expect((await persister.load()).dailyNotes).toEqual([]);
+  });
   it('stays when a Merge fails, an activity deleted meanwhile not coming back, and the next write still goes through', async () => {
     const persister = await phoneWithRun();
     await persister.saveActivity(walk);

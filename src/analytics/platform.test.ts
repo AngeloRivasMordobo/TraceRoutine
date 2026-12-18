@@ -66,7 +66,9 @@ vi.mock('../data/persistence', () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async () => {},
+    setDailyNote: async () => {},
     setSetting: async (key, value) => { db.settings[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async () => {},
   });
@@ -268,6 +270,25 @@ describe('the usage-stats switch (TR-163)', () => {
     app.track('open_grid');
     await app.flushAnalytics();
     expect(sentAs('open_grid')).toEqual([expect.objectContaining({ active_activities: 1, lang: 'es', theme: 'light' })]);
+  });
+  it('sends nothing about mood or sleep, with usage stats on: not the switch, not a day, not a property (TR-95)', async () => {
+    db.settings = { onboarded: '1' };
+    db.activities = [walk];
+    const app = await rootLayout();
+    const today = app.appStore.getState().today;
+    app.track('open_grid');
+    app.appStore.setWellness(true); // Settings' "Mood and sleep"
+    await app.appStore.setDailyNote(today, { mood: 2 });
+    await app.appStore.setDailyNote(today, { sleepHours: 5.5 });
+    app.track('complete', { type: 'daily', mood: 2, sleepHours: 5.5, wellness: true } as never); // even handed to an event by mistake
+    await app.flushAnalytics();
+    expect(posthog.sent.flat().map(({ event }) => event)).toEqual(['open_grid', 'complete']);
+    // Every event carries the same super properties as before the switch: the feature adds none.
+    const [before, after] = posthog.sent.flat().map(({ properties }) => properties);
+    expect(Object.keys(after).sort()).toEqual([...Object.keys(before), 'type'].sort());
+    expect(JSON.stringify(posthog.sent)).not.toMatch(/mood|sleep|wellness|dailyNote|5\.5/i);
+    // Nor does PostHog keep any of it on the phone to send later.
+    expect(JSON.stringify(posthog.disk)).not.toMatch(/mood|sleep|wellness|dailyNote/i);
   });
   it('starts neither on iOS, whatever the switch does', async () => {
     os.OS = 'ios';

@@ -28,8 +28,8 @@ Every event the app defines, the properties a metric may read, and when it is se
 |---|---|---|
 | `onboarding_completed` | none | Onboarding finished with "Start": the first event of an installation |
 | `onboarding_skipped` | none | Onboarding left with "Skip" |
-| `create_activity` | `type`, `anchor`, `first_activity` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity |
-| `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends) |
+| `create_activity` | `type`, `anchor`, `first_activity`, `editor_variant`, `template` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity, `editor_variant` the editor it was created in: `form`, or `conversation`, the sentence editor of an experiment no store build shows yet (TR-98). A template (TR-93) sends one for each activity it creates, with `template` the template's id (`pushPullLegs`, `skincare`, `treatment`, `morning`, `study`), never a name, and no `editor_variant`: its activities are created from the review, in neither editor; an activity created in the form or the sentence carries no `template` |
+| `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends). Or with "Done" on a step of a routine's run (TR-94), with `type` and `source` = `routine`; "Skip this step" there logs nothing and sends nothing |
 | `minimum` | `type`, `source` | The same for the minimum version, which Today logs with no sheet |
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
 | `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
@@ -42,6 +42,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `theme` | `theme` | The theme changed in Settings |
 | `reminders_scheduled` | `count` | The reminder plan scheduled again (at launch, on return to the app, after any change), when notifications are allowed |
 | `open_grid` | none | Month comes into view, once each time it does (its focus): its tab chosen, the app opening on it, or a screen over it closing |
+| `share_month` | `format`, `names_hidden` | A month shared as an image from Month (TR-92), once the system share sheet has taken the image: `format` is `square` or `story`, `names_hidden` whether the activities' names were left out. The system does not say whether the image was then sent |
 
 ## The metrics
 
@@ -51,6 +52,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 - **Computed**: a PostHog funnel by week of the first step. Step 1: `onboarding_completed` or `onboarding_skipped`, first time. Step 2: `create_activity` with `type` other than `daily`. Conversion window: 24 hours.
 - **Target**: 40 % or more (plan §12). **Alert**: under 30 % ([Alerts](#alerts)).
 - `type` is the rule's type, so a rule of another type that is due every day (every 1 day, all seven weekdays, 7 times a week) counts as not daily; the event does not carry the days. The guided first activity preselects "Every other day" (TR-71), so `first_activity` splits the activation it brought from the rest.
+- **By editor (TR-98)**: `editor_variant` splits the same funnel between the form and the conversational editor ("I want to meditate every 2 days, counting from the last time", each blank a picker), which is an experiment: its flag is off in every store build (`src/store/experiments.ts`), so until it is turned on for people every `create_activity` says `form`. The property is the editor on screen when Create was tapped: someone who opened the sentence and switched to the form counts as `form`. The experiment was also to compare the time to save; no event carries a duration, so that part waits for one.
 
 ### Retention: D1, D7 and D30
 
@@ -68,7 +70,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 ### Frequency types created
 
 - **Definition**: of the activities created in a period, the share of each frequency type (`daily`, `everyN`, `weekdays`, `perWeek`, `cycle`), and for `everyN` and `cycle`, the two types that offer "If you miss a day", the share that follows the calendar (`calendar`) or counts from the last time (`relative`).
-- **Computed**: `create_activity` broken down by `type`; then by `anchor`, filtered to `everyN` and `cycle` (the other types carry the editor's default). Split by `first_activity` to tell the guided first activity from the rest. The super property `frequency_types` says which types an installation keeps active.
+- **Computed**: `create_activity` broken down by `type`; then by `anchor`, filtered to `everyN` and `cycle` (the other types carry the editor's default). Split by `first_activity` to tell the guided first activity from the rest, and by `template` to tell the activities a template created (TR-93, a Pro feature) from the ones made in the form: a template's activities come with the frequency it sets, so they say which templates are used, not which frequency someone chose. The super property `frequency_types` says which types an installation keeps active.
 - An edit that changes an activity's type sends nothing.
 
 ### Use of the minimum and the skip
@@ -100,7 +102,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 
 ### From v1.1: `share_month` and conversion
 
-- **Shared months**: `share_month` does not exist yet; it comes with sharing the month as an image (TR-92). Definition: of the installations active in a month, the share that share a month at least once. The image goes through the system share sheet and never reaches PostHog; the event carries nothing about it.
+- **Shared months**: of the installations active in a month, the share that send `share_month` at least once (TR-92); and how many months are shared per active installation, the plan's viral indicator (§12). Broken down by `format` and by `names_hidden`. The image goes through the system share sheet and never reaches PostHog: the event carries the format and whether the names were hidden, never a name. Without Pro an installation shares once each calendar month (`src/store/shareLimit.ts`), so until the purchase exists (TR-96) the count per installation is 0 or 1 a month. The event is sent when the share sheet has taken the image, which the app can tell; whether it was then posted, it cannot. Android only, as every event: iOS v1 sends nothing.
 - **Conversion**: comes with the Pro purchase (TR-96, RevenueCat). Definition: the share of installations that buy Pro within 30 days of their first event. Reference: 3 to 5 % (plan §12). The numbers come from RevenueCat and the stores' sales reports, not from PostHog. iOS v1 sells nothing.
 
 ## Alerts

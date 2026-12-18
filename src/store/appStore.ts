@@ -3,19 +3,25 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { isHit, nextLogState, todayKey, type Activity, type DateKey, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
+import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
 import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
+import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
+import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
+import { setProForQa } from './entitlements';
+import { setEditorVariantForQa } from './experiments';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
+import { monthOf, readShareMonth } from './shareLimit';
 import { sampleActivities, sampleLogs } from './sample';
 
-export interface AppState {
+export interface AppState extends Appearance {
   ready: boolean;
   lang: Lang;
   themeMode: ThemeMode;
@@ -25,10 +31,20 @@ export interface AppState {
   morningTime: string;
   analyticsOptOut: boolean;
   proInterest: boolean;
+  /** Optional streaks (TR-97): off unless turned on in Settings, and shown only in the advanced stats. */
+  streaks: boolean;
+  /** How many missed days in a row a streak survives: 0, 1 or 2. */
+  streakGrace: GraceDays;
   today: DateKey;
   activities: Activity[];
   /** `${activityId}|${date}` → log */
   logs: Record<string, Log>;
+  /** Settings' "Mood and sleep" (TR-95), off by default: with it off, Today, Month and Stats show nothing of them. */
+  wellness: boolean;
+  /** The days' moods and hours of sleep, by day (TR-95). Kept while the switch is off. Never changed in place. */
+  dailyNotes: Record<DateKey, DailyNote>;
+  /** The routines, in the user's order (TR-94). Never changed in place: each change makes a new list. */
+  routines: readonly Routine[];
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -37,15 +53,21 @@ let state: AppState = {
   ready: false,
   lang: 'en', // bootstrapStore() replaces it with the saved choice or the device language
   themeMode: 'dark',
+  ...DEFAULT_APPEARANCE,
   onboarded: false,
   hintDismissed: false,
   morningSummary: true,
   morningTime: '08:00',
   analyticsOptOut: false,
   proInterest: false,
+  streaks: false,
+  streakGrace: DEFAULT_GRACE_DAYS,
   today: todayKey(),
   activities: [],
   logs: {},
+  wellness: false,
+  dailyNotes: {},
+  routines: [],
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -60,6 +82,18 @@ let lastTab: TabKey = 'index';
  * memory only. Never set in any other build, where "today" follows the clock.
  */
 let pinnedToday: DateKey | null = null;
+/**
+ * The calendar month ("2026-12") of the last share that counted against the one a month someone without Pro has
+ * (TR-92, src/store/shareLimit.ts), or null. Like `lastTab` it is not in `AppState`: Month reads it as its share
+ * button is tapped, and a change tells no listener.
+ */
+let lastShareMonth: string | null = null;
+
+/** The grace days a setting holds ("0", "1" or "2"), or the default for anything else. */
+function readGrace(value: string | undefined): GraceDays {
+  const days = value === undefined || value === '' ? NaN : Number(value);
+  return isGraceDays(days) ? days : DEFAULT_GRACE_DAYS;
+}
 
 /** The settings that save a language the app should start in: on iOS, with the device language it was saved against. */
 function langSettings(lang: Lang): Record<string, string> {
@@ -85,6 +119,8 @@ function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedI
   return importWithinLimit(mode === 'merge' ? state.activities : [], snap.activities, state.today);
 }
 
+const byDay = (notes: readonly DailyNote[]): Record<DateKey, DailyNote> => Object.fromEntries(notes.map((n) => [n.date, n]));
+
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
 export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
   persister = await createPersister();
@@ -109,18 +145,25 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   }
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
+  lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
   emit({
     ready: true,
     lang,
     themeMode: (snap.settings.themeMode as ThemeMode | undefined) ?? 'dark',
+    ...readAppearance(snap.settings),
     onboarded: snap.settings.onboarded === '1',
     hintDismissed: snap.settings.hintDismissed === '1',
     morningSummary: snap.settings.morningSummary !== '0',
     morningTime: snap.settings.morningTime ?? '08:00',
     analyticsOptOut: snap.settings.analyticsOptOut === '1',
     proInterest: snap.settings.proInterest === '1',
+    streaks: snap.settings.streaks === '1',
+    streakGrace: readGrace(snap.settings.streakGrace),
     activities,
     logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+    wellness: snap.settings.wellness === '1',
+    dailyNotes: byDay(snap.dailyNotes ?? []),
+    routines: tidyRoutines(snap.routines ?? [], new Set(activities.map((a) => a.id))),
   });
 }
 
@@ -177,19 +220,28 @@ export const appStore = {
     };
     await persister.importAll({ wipe: true, settings, activities, logs });
     pinnedToday = seed.today;
+    setProForQa(seed.pro);
+    setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
+    lastShareMonth = null;
     setI18nLang(seed.lang);
     emit({
       today: seed.today,
       lang: seed.lang,
       themeMode: 'dark',
+      ...DEFAULT_APPEARANCE,
       onboarded,
       hintDismissed: false,
       morningSummary: true,
       morningTime: '08:00',
       proInterest: false,
+      streaks: false,
+      streakGrace: DEFAULT_GRACE_DAYS,
       activities,
       logs: Object.fromEntries(logs.map((l) => [logKey(l.activityId, l.date), l])),
+      wellness: false,
+      dailyNotes: {},
+      routines: [], // the wipe took them
     });
   },
   setLang(lang: Lang) {
@@ -200,6 +252,23 @@ export const appStore = {
   setThemeMode(themeMode: ThemeMode) {
     emit({ themeMode });
     void persister.setSetting('themeMode', themeMode);
+  },
+  /**
+   * The appearance choices of Settings (TR-98, src/ui/appearance.ts): how Month draws its days, how Today lays out
+   * what is due, and whether each activity keeps its own colour. Each is a setting like the theme: it changes what
+   * is drawn and nothing else, so no activity, log or screen is touched.
+   */
+  setCellStyle(cellStyle: CellStyle) {
+    emit({ cellStyle });
+    void persister.setSetting('cellStyle', cellStyle);
+  },
+  setTodayLayout(todayLayout: TodayLayout) {
+    emit({ todayLayout });
+    void persister.setSetting('todayLayout', todayLayout);
+  },
+  setAccentMode(accentMode: AccentMode) {
+    emit({ accentMode });
+    void persister.setSetting('accentMode', accentMode);
   },
   completeOnboarding() {
     emit({ onboarded: true });
@@ -218,6 +287,21 @@ export const appStore = {
     if (tab === lastTab) return;
     lastTab = tab;
     void persister.setSetting('lastTab', tab);
+  },
+  /** The month of the last share that counted against the one a month (TR-92), or null: see `markShared`. */
+  lastShareMonth(): string | null {
+    return lastShareMonth;
+  },
+  /**
+   * A month was shared without Pro (TR-92): this calendar month's one share is used. Kept in the settings, through
+   * a backup restored with Replace and through Delete all data, so neither gives the month's share back. No listener
+   * is told.
+   */
+  markShared() {
+    const month = monthOf(state.today);
+    if (month === lastShareMonth) return;
+    lastShareMonth = month;
+    void persister.setSetting('lastShareMonth', month);
   },
   /**
    * Log one day as `next`, or clear it with null. `extra` is the rest of the log (value, reason, note). The day
@@ -252,11 +336,49 @@ export const appStore = {
     appStore.setLog(activityId, date, next, isHit(next) && prev?.value != null ? { value: prev.value } : {});
     return next;
   },
+  /** Settings' "Mood and sleep" switch (TR-95). Turning it off hides the row on Today, the row in Month and Stats' card; what was logged stays stored. */
+  setWellness(wellness: boolean) {
+    emit({ wellness });
+    void persister.setSetting('wellness', wellness ? '1' : '0');
+  },
+  /**
+   * A day's mood, its hours of sleep, or both (TR-95): `change` names what a tap sets, null clearing it, and the rest
+   * of the day stays. A day left with neither has no note. A day to come cannot be logged. It is no log of an
+   * activity: nothing that is due, done or counted reads it. Resolves once the database has it.
+   */
+  setDailyNote(date: DateKey, change: NoteChange): Promise<void> {
+    if (isBefore(state.today, date)) return Promise.resolve();
+    const prev = state.dailyNotes[date];
+    const next = changeNote(prev, date, change);
+    if (!prev && !next) return Promise.resolve();
+    const dailyNotes = { ...state.dailyNotes };
+    if (next) dailyNotes[date] = next;
+    else delete dailyNotes[date];
+    emit({ dailyNotes });
+    return persister.setDailyNote(next ?? { date, mood: null, sleepHours: null });
+  },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);
     const activities = i >= 0 ? state.activities.map((x) => (x.id === a.id ? a : x)) : [...state.activities, a];
     emit({ activities });
     void persister.saveActivity(a);
+  },
+  /**
+   * Several new activities at once, as a template creates them (TR-93): all of them, or none (false) when the limit
+   * of active activities has no place for every one, counted as each is added (`passesActiveLimit`). The screens
+   * change once, so the reminders are planned once, and the database takes them in one write, all or none, in their
+   * order (`importAll`, TR-66), as a backup's activities go in.
+   */
+  createActivities(list: readonly Activity[]): boolean {
+    if (!list.length) return false;
+    let activities = state.activities;
+    for (const a of list) {
+      if (passesActiveLimit(activities, a, state.today)) return false;
+      activities = [...activities.filter((x) => x.id !== a.id), a];
+    }
+    emit({ activities });
+    void persister.importAll({ wipe: false, settings: {}, activities: [...list], logs: [] });
+    return true;
   },
   /**
    * Archive an activity or bring it back. Bringing one back when the active limit is already reached
@@ -273,10 +395,40 @@ export const appStore = {
     appStore.upsertActivity(next);
     return true;
   },
+  /**
+   * Deletes an activity with its history. It also leaves every routine it was a step of, and a routine left with no
+   * step is deleted (TR-94): the database does the same as it deletes the activity.
+   */
   deleteActivity(id: string) {
     const logs = Object.fromEntries(Object.entries(state.logs).filter(([, l]) => l.activityId !== id));
-    emit({ activities: state.activities.filter((a) => a.id !== id), logs });
+    emit({ activities: state.activities.filter((a) => a.id !== id), logs, routines: withoutActivity(state.routines, id) });
     void persister.deleteActivity(id);
+  },
+  /**
+   * Saves a routine, new or changed (TR-94), as the app can keep it (`tidyRoutine`): its name trimmed, each step an
+   * activity that exists, once. A new one goes last. With no name or no such step it saves nothing and returns false.
+   */
+  upsertRoutine(routine: Routine): boolean {
+    const tidy = tidyRoutine(routine, new Set(state.activities.map((a) => a.id)));
+    if (!tidy) return false;
+    const routines = state.routines.some((r) => r.id === tidy.id) ? state.routines.map((r) => (r.id === tidy.id ? tidy : r)) : [...state.routines, tidy];
+    emit({ routines });
+    void persister.saveRoutines(routines);
+    return true;
+  },
+  /** Deletes a routine. Its activities and their history stay as they are. */
+  deleteRoutine(id: string) {
+    if (!state.routines.some((r) => r.id === id)) return;
+    const routines = state.routines.filter((r) => r.id !== id);
+    emit({ routines });
+    void persister.saveRoutines(routines);
+  },
+  /** Moves a routine earlier or later in the list, which is the order Today offers them in. */
+  moveRoutine(from: number, to: number) {
+    const routines = moveItem(state.routines, from, to);
+    if (routines === state.routines) return;
+    emit({ routines });
+    void persister.saveRoutines(routines);
   },
   setMorningSummary(morningSummary: boolean) {
     emit({ morningSummary });
@@ -295,6 +447,17 @@ export const appStore = {
     emit({ proInterest: true });
     void persister.setSetting('proInterest', '1');
   },
+  /** Optional streaks on or off (TR-97). Off by default; they show only in the advanced stats. */
+  setStreaks(streaks: boolean) {
+    emit({ streaks });
+    void persister.setSetting('streaks', streaks ? '1' : '0');
+  },
+  /** How many missed days in a row a streak survives (TR-97): 0, 1 or 2. Anything else changes nothing. */
+  setStreakGrace(streakGrace: number) {
+    if (!isGraceDays(streakGrace)) return;
+    emit({ streakGrace });
+    void persister.setSetting('streakGrace', String(streakGrace));
+  },
   activeCount(): number {
     return state.activities.filter((a) => isActive(a, state.today)).length;
   },
@@ -302,7 +465,17 @@ export const appStore = {
     return {
       activities: state.activities,
       logs: Object.values(state.logs),
-      settings: { lang: state.lang, themeMode: state.themeMode, morningSummary: state.morningSummary ? '1' : '0', morningTime: state.morningTime },
+      settings: {
+        lang: state.lang,
+        themeMode: state.themeMode,
+        ...appearanceSettings(state),
+        morningSummary: state.morningSummary ? '1' : '0',
+        morningTime: state.morningTime,
+        streaks: state.streaks ? '1' : '0',
+        streakGrace: String(state.streakGrace),
+      },
+      dailyNotes: Object.values(state.dailyNotes),
+      routines: state.routines,
     };
   },
   /** How many of a backup's activities an import in `mode` would bring in archived, for its preview (TR-161). Changes nothing. */
@@ -316,6 +489,9 @@ export const appStore = {
    * It applies the limit of 5 active activities as creating one does (TR-161): those it has no place for come in
    * archived on the day (on a Merge, one the phone has archived already keeps the day it was), with their whole
    * history, in the same write. Resolves to how many did.
+   * The backup's routines come in with it, in that same write (TR-94): on a Merge next to the phone's, one with the
+   * id of a routine here taking its place; on a Replace, alone. A step of an activity the import does not bring is
+   * left out, as `tidyRoutine` does; a backup made before routines brings none.
    */
   async importSnapshot(snap: Snapshot, mode: 'replace' | 'merge'): Promise<number> {
     const { activities: incoming, archived } = importedActivities(snap, mode);
@@ -323,23 +499,39 @@ export const appStore = {
     for (const a of incoming) byId.set(a.id, a);
     const logs: Record<string, Log> = mode === 'merge' ? { ...state.logs } : {};
     for (const l of snap.logs) logs[logKey(l.activityId, l.date)] = l;
+    // The days' moods and hours of sleep (TR-95), in the same write: on a Merge a value the backup has wins and one
+    // only the phone has stays; a Replace takes the phone's away with the rest. A backup made before them has none.
+    const { notes: dailyNotes, written } = mergeNotes(mode === 'merge' ? state.dailyNotes : {}, snap.dailyNotes ?? []);
+    const routinesById = new Map(mode === 'merge' ? state.routines.map((r) => [r.id, r] as const) : []);
+    for (const r of tidyRoutines(snap.routines ?? [], new Set(byId.keys()))) routinesById.set(r.id, r);
+    const routines = [...routinesById.values()];
     // The wipe takes the settings table with it; write back what this session still shows, so the next
     // launch matches it (the analytics opt-out and the morning summary used to come back as defaults).
     const keep: Record<string, string> = mode === 'replace' ? {
       ...langSettings(state.lang),
       themeMode: state.themeMode,
+      ...appearanceSettings(state),
       onboarded: '1',
       hintDismissed: '1',
       morningSummary: state.morningSummary ? '1' : '0',
       morningTime: state.morningTime,
       analyticsOptOut: state.analyticsOptOut ? '1' : '0',
+      streaks: state.streaks ? '1' : '0',
+      streakGrace: String(state.streakGrace),
+      wellness: state.wellness ? '1' : '0',
       seeded: '1',
       lastTab,
+      ...(lastShareMonth ? { lastShareMonth } : {}),
     } : {};
-    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs });
-    emit({ activities: [...byId.values()], logs });
+    await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
+    emit({ activities: [...byId.values()], logs, dailyNotes, routines });
     return archived;
   },
+  /**
+   * Delete all data: the activities, the logs and the settings table. The language, the privacy choice and the mark
+   * that keeps the samples out are written back. The theme and the appearance choices (TR-98) are settings like the
+   * rest: their rows go, so the next launch starts from the defaults, while this run keeps drawing what it drew.
+   */
   async clearAll(): Promise<void> {
     const lang = state.lang;
     await persister.clearAll();
@@ -347,8 +539,13 @@ export const appStore = {
     await persister.setSetting('seeded', '1');
     // A privacy choice is not data to delete: someone who opted out stays opted out after the next launch.
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
+    // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
+    if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
-    emit({ activities: [], logs: {}, onboarded: false, hintDismissed: false, proInterest: false });
+    // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
+    // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
+    // (TR-95). The routines go with their activities (TR-94).
+    emit({ activities: [], logs: {}, routines: [], onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
   },
 };
 
@@ -380,10 +577,24 @@ export function useLog(activityId: string, date: DateKey): Log | null {
   return useAppStore((s) => s.logs[logKey(activityId, date)] ?? null);
 }
 
+/** The mood and hours of sleep of `date`, or null for a day with neither (TR-95). */
+export function useDailyNote(date: DateKey): DailyNote | null {
+  return useAppStore((s) => s.dailyNotes[date] ?? null);
+}
+
 export function useActivity(id: string | undefined): Activity | undefined {
   return useAppStore((s) => s.activities.find((a) => a.id === id));
 }
 
+export function useRoutine(id: string | undefined): Routine | undefined {
+  return useAppStore((s) => s.routines.find((r) => r.id === id));
+}
+
 export function newId(): string {
   return `a_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** The id of a new routine. */
+export function newRoutineId(): string {
+  return `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }

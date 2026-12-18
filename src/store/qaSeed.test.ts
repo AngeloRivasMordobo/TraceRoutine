@@ -35,7 +35,9 @@ vi.mock('../data/persistence', () => {
     saveActivity: async () => {},
     deleteActivity: async () => {},
     setLog: async () => {},
+    setDailyNote: async () => {},
     setSetting: async (key, value) => { disk.settings[key] = value; },
+    saveRoutines: async () => {},
     clearAll: async () => {},
     importAll: async (w) => {
       if (disk.failNextImport) {
@@ -68,7 +70,7 @@ vi.mock('expo-notifications', () => ({
   },
 }));
 
-const SAMPLE: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample' };
+const SAMPLE: QaSeed = { today: '2026-08-26', lang: 'es', data: 'sample', pro: false };
 /** The clock of every test: a Saturday in November, three months after the seeded day. */
 const NOW = new Date(2026, 10, 28, 7, 0);
 const walk: Activity = { id: 'walk', name: 'Walk', icon: 'run', color: 'sky', record: 'check', start: '2026-11-01', end: null, reminder: '09:00', freq: { type: 'daily' } };
@@ -131,13 +133,24 @@ describe('the QA start in a QA build (TR-76)', () => {
   });
   it('holds nothing with data=empty, and nothing and the onboarding with data=first-launch', async () => {
     const app = await launch();
-    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'en', data: 'empty' });
+    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'en', data: 'empty', pro: false });
     expect(app.appStore.getState()).toMatchObject({ today: '2026-08-26', lang: 'en', onboarded: true, activities: [], logs: {} });
     expect(disk.imports.at(-1)).toEqual({ wipe: true, settings: { lang: 'en', seeded: '1', analyticsOptOut: '0', onboarded: '1' }, activities: [], logs: [] });
-    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'es', data: 'first-launch' });
+    await app.appStore.seedForQa({ today: '2026-08-26', lang: 'es', data: 'first-launch', pro: false });
     expect(app.appStore.getState()).toMatchObject({ today: '2026-08-26', lang: 'es', onboarded: false, activities: [], logs: {} });
     // As on a first launch, nothing says the onboarding was seen.
     expect(disk.imports.at(-1)).toEqual({ wipe: true, settings: { lang: 'es', seeded: '1', analyticsOptOut: '0' }, activities: [], logs: [] });
+  });
+  it('starts with "Mood and sleep" off and no day logged, as a new install (TR-95)', async () => {
+    const app = await launch();
+    app.appStore.setWellness(true);
+    await app.appStore.setDailyNote('2026-11-27', { mood: 4, sleepHours: 7.5 });
+    expect(app.appStore.getState()).toMatchObject({ wellness: true, dailyNotes: { '2026-11-27': { mood: 4, sleepHours: 7.5 } } });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ wellness: false, dailyNotes: {} });
+    // The one write wipes the days with the rest, and writes no switch back: off, as on a new install.
+    expect(disk.imports.at(-1)).toMatchObject({ wipe: true, settings: { lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' } });
+    expect(disk.imports.at(-1)?.settings).not.toHaveProperty('wellness');
   });
   it('keeps the privacy choice, as Delete all data does, and on iOS the language with the device language it was picked on', async () => {
     disk.settings.analyticsOptOut = '1';
@@ -193,6 +206,52 @@ describe('the QA start in a QA build (TR-76)', () => {
     expect(app.appStore.pinnedToday()).toBeNull();
     expect(app.appStore.lastTab()).toBe('stats');
   });
+  it('goes back to the appearance a new install has: filled cells, the list, a colour per activity (TR-98)', async () => {
+    // The flows start from the screens as the canvas draws them by default, whatever the last run chose.
+    Object.assign(disk.settings, { cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' });
+    const app = await launch();
+    expect(app.appStore.getState()).toMatchObject({ cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ cellStyle: 'filled', todayLayout: 'list', accentMode: 'activity' });
+    // The wipe takes the saved choices; the seed writes none back, so the next launch starts from the defaults too.
+    expect(disk.imports.at(-1)?.settings).toEqual({ lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' });
+  });
+  it('opens a new activity in the conversational editor with editor=conversation, and in the form again with the next seed without it (TR-98)', async () => {
+    const app = await launch();
+    const { editorVariant } = await import('./experiments');
+    expect(editorVariant()).toBe('form');
+    await app.appStore.seedForQa({ ...SAMPLE, editor: 'conversation' });
+    expect(editorVariant()).toBe('conversation');
+    // In memory only: nothing about it is written, so a relaunch is the form again.
+    expect(disk.imports.at(-1)?.settings).toEqual({ lang: 'es', seeded: '1', analyticsOptOut: '0', onboarded: '1' });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(editorVariant()).toBe('form');
+  });
+  it('turns streaks off again, with one grace day, as on a new install (TR-97)', async () => {
+    Object.assign(disk.settings, { streaks: '1', streakGrace: '2' });
+    const app = await launch();
+    expect(app.appStore.getState()).toMatchObject({ streaks: true, streakGrace: 2 });
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.getState()).toMatchObject({ streaks: false, streakGrace: 1 });
+    expect(disk.settings).not.toHaveProperty('streaks');
+  });
+  it("gives the month's one share back, as on a new install (TR-92)", async () => {
+    disk.settings.lastShareMonth = '2026-11';
+    const app = await launch();
+    expect(app.appStore.lastShareMonth()).toBe('2026-11');
+    await app.appStore.seedForQa(SAMPLE);
+    expect(app.appStore.lastShareMonth()).toBeNull();
+    expect(disk.settings).not.toHaveProperty('lastShareMonth');
+  });
+  it('turns Pro on with pro=1, and off again with the next seed without it', async () => {
+    const app = await launch();
+    const { hasPro } = await import('./entitlements');
+    expect(hasPro()).toBe(false);
+    await app.appStore.seedForQa({ ...SAMPLE, pro: true });
+    expect(hasPro()).toBe(true);
+    await app.appStore.seedForQa(SAMPLE);
+    expect(hasPro()).toBe(false);
+  });
 });
 
 describe('the QA start in a store build (TR-76)', () => {
@@ -200,7 +259,9 @@ describe('the QA start in a store build (TR-76)', () => {
     qa.build = false;
     const app = await launch();
     const before = app.appStore.getState();
-    await app.appStore.seedForQa(SAMPLE);
+    await app.appStore.seedForQa({ ...SAMPLE, pro: true, editor: 'conversation' });
+    expect((await import('./entitlements')).hasPro()).toBe(false);
+    expect((await import('./experiments')).editorVariant()).toBe('form');
     expect(disk.imports).toEqual([]);
     expect(app.appStore.getState()).toBe(before);
     expect(app.appStore.pinnedToday()).toBeNull();

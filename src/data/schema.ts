@@ -6,7 +6,18 @@ export interface Migration {
   statements: string[];
 }
 
-export const MIGRATIONS: Migration[] = [
+/**
+ * The version of the migration that adds routines (TR-94). Version 1.1 gains more than one migration, each built on
+ * a branch of its own: to renumber this one, change this line and nothing else. `MIGRATIONS` is put in the order of
+ * its versions below, wherever each one is written, and src/data/routines.test.ts fails on a gap or a repeat.
+ *
+ * Renumber it only before a build with it reaches a phone whose data is kept. A database remembers the number it is
+ * at and nothing else: one that ran this migration as 3 would take another branch's 3 as done already and never run
+ * it. A test phone that ran a build of this branch is wiped (the app deleted and installed again) after a renumber.
+ */
+export const ROUTINES_SCHEMA_VERSION = 4;
+
+const migrations: Migration[] = [
   {
     version: 1,
     statements: [
@@ -59,6 +70,42 @@ export const MIGRATIONS: Migration[] = [
     version: 2,
     statements: ['ALTER TABLE activities ADD COLUMN archived_on TEXT'],
   },
+  {
+    // A day's mood and hours of sleep (TR-95): one row per day that has either, and none for a day with neither.
+    // The table stands on its own, so this migration can take any number after the ones above: its `version` is the
+    // one line to change if another migration takes this number first.
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS daily_notes (
+        date TEXT PRIMARY KEY,
+        mood INTEGER CHECK (mood IS NULL OR mood BETWEEN 1 AND 5),
+        sleep_hours REAL CHECK (sleep_hours IS NULL OR (sleep_hours >= 0 AND sleep_hours <= 24))
+      )`,
+    ],
+  },
+  {
+    // Routines (TR-94): activities run in order, each step with the minutes of its timer or none. `position` keeps
+    // the order of the routines and of a routine's steps. A step goes with its activity when that is deleted, and
+    // with its routine; an activity is in a routine once.
+    version: ROUTINES_SCHEMA_VERSION,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS routines (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS routine_steps (
+        routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+        activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        minutes INTEGER CHECK (minutes IS NULL OR minutes > 0),
+        PRIMARY KEY (routine_id, activity_id)
+      )`,
+    ],
+  },
 ];
+
+/** Every migration, in the order they run: by version, whatever order they are written in above. */
+export const MIGRATIONS: Migration[] = [...migrations].sort((a, b) => a.version - b.version);
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

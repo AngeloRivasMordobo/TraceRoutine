@@ -43,8 +43,8 @@ describe('success metrics (docs/metrics.md, TR-89)', () => {
   const events = Object.keys(ALLOWED_PROPS) as EventName[];
   /** Sent with every event: the snapshot of src/analytics/watch.ts and the platform PostHog registers. */
   const SUPER = ['active_activities', 'frequency_types', 'lang', 'theme', 'reminders_enabled', 'platform'];
-  /** Events a metric names before the code has them; the doc says they do not exist yet. */
-  const FUTURE = ['share_month'];
+  /** Events a metric names before the code has them; the doc says they do not exist yet. None since `share_month` (TR-92). */
+  const FUTURE: string[] = [];
 
   it('lists every event the app defines, with only the properties sanitize() lets through', () => {
     const rows = tableAfter(doc, '## The events');

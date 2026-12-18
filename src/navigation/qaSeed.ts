@@ -3,12 +3,16 @@
  * first. Only a QA build (src/qa.ts) takes it: app/+native-intent.tsx hands it here, and the store
  * replaces everything with that start (`appStore.seedForQa`) and pins "today" to the link's date until the app is
  * relaunched. `data` says what the app then holds: the sample activities and their logs (`sample`, the default),
- * none (`empty`), or none and the onboarding, as on a first launch (`first-launch`). In any other build the link is
- * one like any other the app has no screen for. Pure TypeScript, so app/+native-intent.tsx and Vitest read it
+ * none (`empty`), or none and the onboarding, as on a first launch (`first-launch`). `pro=1` turns Pro on with it
+ * (src/store/entitlements.ts), until the app is relaunched; without it Pro is off. `editor=conversation` opens a new
+ * activity in the conversational editor, an experiment no store build shows (src/store/experiments.ts, TR-98), until
+ * the app is relaunched; without it, in the form. In any other build the link is one like any other the app has no
+ * screen for. Pure TypeScript, so app/+native-intent.tsx and Vitest read it
  * without React Native.
  */
 import { isValidKey, type DateKey } from '../engine';
 import { isLang, type Lang } from '../i18n';
+import { isEditorVariant, type EditorVariant } from '../store/experiments';
 import { noteLaunch, openLink } from './links';
 
 /** What the app holds after the link: the sample, nothing, or nothing and the onboarding (a first launch). */
@@ -20,6 +24,13 @@ export interface QaSeed {
   today: DateKey;
   lang: Lang;
   data: QaData;
+  /** Whether Pro is on until the app is relaunched (`pro=1`), to test the Pro features before the purchase exists. */
+  pro: boolean;
+  /**
+   * The editor a new activity opens in until the app is relaunched, when the link names one the app has
+   * (`editor=conversation`, TR-98). Left out, it is the form.
+   */
+  editor?: EditorVariant;
 }
 
 /** traceroutine://qa/seed, the scheme and the path in any case, with two slashes or three and a trailing slash, then the query. */
@@ -46,7 +57,8 @@ export function readQaSeed(url: string): QaSeed | null {
   const lang = params.get('lang');
   const data = params.get('data') ?? 'sample';
   if (!isValidKey(today) || !isLang(lang) || !(QA_DATA as readonly string[]).includes(data)) return null;
-  return { today, lang, data: data as QaData };
+  const editor = params.get('editor');
+  return { today, lang, data: data as QaData, pro: params.get('pro') === '1', ...(isEditorVariant(editor) ? { editor } : {}) };
 }
 
 type Apply = (seed: QaSeed) => Promise<void>;

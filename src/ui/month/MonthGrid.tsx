@@ -6,6 +6,7 @@
  * the log state, long-press opens the full edit sheet. A tap on the row header opens the
  * editor and a long-press its quick menu (Edit, Archive, View stats).
  * A day that can't be edited (to come, or off the schedule) says what it is in the toast.
+ * With Settings' "Mood and sleep" on, one more row follows the activities (WellnessMonthRow, TR-95).
  * With no activity, Month shows `EmptyMonthGrid` instead: the grid it will fill, dimmed.
  */
 import { useCallback, useMemo, useState } from 'react';
@@ -23,6 +24,7 @@ import { usePressState } from '../states';
 import { useTheme } from '../theme';
 import { showToast } from '../toast';
 import { activityColor, focusRing, font, radius, space, stateFill, TEXT_SCALE } from '../tokens';
+import { WellnessMonthRow } from '../wellness/WellnessMonthRow';
 import { buildMonthGrid, cellTipKey, type GridCell, type GridDay } from './gridModel';
 import { MonthRowMenu, useRowActions } from './MonthRowMenu';
 
@@ -53,6 +55,7 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
   const act = useRowActions(y, m);
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
+  const wellness = useAppStore((s) => s.wellness);
   useAppStore((s) => s.lang); // re-render on language change
   const L = useLogLookup();
   const grid = useMemo(() => buildMonthGrid(activities, y, m, today, L), [activities, y, m, today, L]);
@@ -120,6 +123,12 @@ export function MonthGrid({ y, m }: { y: number; m: number }) {
                 </Animated.View>
               );
             })}
+            {/* "Mood and sleep", with Settings' switch on (TR-95): one more row, last, which moves up with the others. */}
+            {wellness && (
+              <Animated.View key="wellness" layout={LinearTransition.duration(200)}>
+                <WellnessMonthRow y={y} m={m} size={size} gapAfter={gapAfter} hitSlop={hitSlop} />
+              </Animated.View>
+            )}
           </View>
         </LayoutAnimationConfig>
 
@@ -174,7 +183,7 @@ function RowHead({ activity, pct, hue, act, onMenu }: { activity: Activity; pct:
   );
 }
 
-/** The rows of the dimmed grid: the canvas's first three activity hues, in the theme's own versions. */
+/** The rows of the dimmed grid: the canvas's first three activity hues, in the theme's own versions, or all in one colour when Settings says so (TR-98). */
 const GHOST_HUES = ['sky', 'amber', 'teal'] as const;
 const NO_LOGS: LogLookup = () => null;
 
@@ -194,7 +203,7 @@ export function EmptyMonthGrid({ y, m }: { y: number; m: number }) {
         <View key={hue} style={styles.cells}>
           {days.map((d, i) => (
             <View key={d.day} style={{ marginRight: gapAfter(i) }}>
-              <Cell state="done" color={th.hues[hue]} size={size} />
+              <Cell state="done" color={activityColor(hue, th)} size={size} />
             </View>
           ))}
         </View>

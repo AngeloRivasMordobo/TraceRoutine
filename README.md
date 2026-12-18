@@ -23,7 +23,8 @@ Analytics and crash reporting are off until you create `.env` from `.env.example
 ## Layout
 
 ```
-app/                 expo-router routes: (tabs)/{index,month,stats,settings}, editor (modal), onboarding
+app/                 expo-router routes: (tabs)/{index,month,stats,settings}, editor (modal), onboarding;
+                     on feat/v1.1 also advanced-stats, routines, routine, run
 src/engine/          frequency engine — pure TypeScript, no React/SQLite/Intl (TR-20 … TR-30)
 src/i18n/            es.json, en.json, t(), own date formatting, freqLabel (TR-18)
 src/ui/              Nocturne tokens, theme provider, base components (TR-15)
@@ -44,6 +45,19 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 ```
 
 "Today" is always passed in explicitly, so the engine is testable and the widget (v1.1) can reuse it unchanged.
+
+## Wave 5 status (v1.1, on `feat/v1.1`)
+
+In code on the local branch `feat/v1.1`, on top of the 1.0.1 release branch, and waiting for device QA. No store build has Pro yet, so the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
+
+- [x] TR-98 Appearance in Settings: cell style (filled, outlined, dots), Today as a list or as blocks, colours per activity or a single one; a conversational editor as an experiment no store build shows
+- [x] TR-92 Share a month as an image, square or story, with or without the activities' names; once each calendar month on the free plan
+- [x] TR-97 Advanced stats (Pro): activities compared, the year month by month, which can be shared as an image, the weekly average; optional streaks with grace days, off by default
+- [x] TR-93 Routine templates (Pro): a gallery in the new-activity screen that creates a set of activities, each one editable first
+- [x] TR-95 Mood and sleep, optional and off by default: one tap a day on Today, a row in Month, a card in Stats; never an activity and never in a count
+- [x] TR-94 Routines: activities run in order with a step-by-step screen and an optional timer; a routine never changes what is due
+- [ ] TR-91 home-screen widget; TR-96 the Pro purchase
+- [ ] Device review on iOS and Android; what remains is listed in `docs/backlog.md` → Progress
 
 ## Wave 3 status
 

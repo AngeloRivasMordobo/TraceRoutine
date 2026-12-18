@@ -89,6 +89,14 @@ export const PRO_ONLY_KEYS = [
   'settings.freeLimitBody',
   'settings.freeLimitPro',
   'freq.neverPaid',
+  // Sharing a month (TR-92): the free plan's one share a month, where the app may say "free" and "Pro".
+  'share.freeNote',
+  'share.limitProTitle',
+  'share.limitProBody',
+  // The "Pro" tag on a Pro feature's entry where it is locked (TR-97: the advanced stats in Stats, on Android).
+  'advanced.proTag',
+  // The "Pro" tag on the new-activity screen's "Templates" tab where it is locked (TR-93, on Android).
+  'templates.pro',
 ] as const;
 
 /**

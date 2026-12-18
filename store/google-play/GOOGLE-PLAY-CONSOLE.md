@@ -4,6 +4,7 @@ Este archivo dice qué hay declarado en Google Play Console para TraceRoutine, s
 
 - **Versión publicada**: 1.0.0 (versionCode 2), en producción desde el **17 de septiembre de 2026** (verificar en Play Console → Producción que no se ha publicado otra después).
 - **Próxima versión**: 1.0.1 (`app.json` → `expo.version` desde el 28 de noviembre de 2026), con su AAB (versionCode 3) subido a la prueba interna el 2 de diciembre de 2026 para la QA en dispositivo; nada en producción. **Desde el 16 de diciembre de 2026 la 1.0.1 lleva los anuncios** (TR-165, decisión del dueño de ese día): el versionCode 3 no lleva el SDK de anuncios y no pasa a producción; lo sustituye un AAB nuevo de `fix/qa-1.0.1` con el pull request 5 fusionado, en el orden de [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) §3, "La 1.0.1 con anuncios". Lo que hay que introducir con ella, y dónde, está en [§4](#4-versión-101-por-introducir).
+- **Versión 1.1**: en desarrollo en la rama local `feat/v1.1`, sin fecha, sin AAB y sin nada introducido (2 de diciembre de 2026). Lo que cambiará en Play Console cuando se prepare para salir está en [§5](#5-versión-11-en-desarrollo-en-featv11-sin-fecha); hasta entonces no se toca nada.
 - **Estado del registro a 21 de octubre de 2026: reconstruido de las notas del envío** (10 de septiembre de 2026) y de la aprobación (17 de septiembre de 2026), **no** leído de Play Console. Por eso cada valor lleva **(verificar)**. Al confirmarlo en Play Console se quita `(verificar)`, se anota la fecha y se añade una línea al [historial](#historial).
 - **Al cambiar algo en Play Console**, el mismo día: el valor exacto, la fecha, el versionCode y una línea en el historial.
 - **La app de Android no es la de iOS**: `showsPro('android')` y `analyticsAllowed('android')` son `true`. Tiene la tarjeta Pro ("Avísame cuando esté listo", sin compras) y puede enviar datos a PostHog y Sentry si el build lleva sus claves. Las respuestas de Play nunca se copian de las de iOS.
@@ -83,6 +84,69 @@ El AAB 1.0.1 (versionCode 3) se subió a la prueba interna el 2 de diciembre de 
 
 Con los anuncios (TR-165) cambian Anuncios, Seguridad de los datos, el sitio web y una viñeta de la ficha (filas de arriba); el ID de publicidad, el público objetivo, la clasificación IARC, los países y el precio siguen igual. Ningún build lleva claves de PostHog ni de Sentry (TR-104): el día que las lleve, antes se actualiza Seguridad de los datos ([conflicto 3](#conflictos-con-ios)). Los eventos que TR-163 añade (entre ellos `free_limit_reached` con `source: import`) no llevan datos personales ni nombres.
 
+## 5. Versión 1.1 (en desarrollo en `feat/v1.1`, sin fecha)
+
+**No hay nada introducido, y nada cambia en Play Console hasta que la 1.1 se prepare para salir.** La 1.1 es la rama local `feat/v1.1`, hecha sobre la de la 1.0.1 y todavía sin revisión en dispositivo (2 de diciembre de 2026, TR-12); [`LISTING.md`](LISTING.md) sigue con los textos publicados y los de la 1.0.1. Aquí se apunta lo que el dueño tendrá que tocar ese día, agrupado por dónde se toca. Es el equivalente del §8.4 del [registro de iOS](../app-store/APP-STORE-CONNECT.md), y no se copia de él: en Android la app nombra Pro y puede enviar analítica.
+
+Qué trae la rama, visto desde Android (`showsPro('android')` es `true`, y nadie tiene Pro hasta que exista la compra, TR-96, sin hacer):
+
+- **Para todos**: compartir el mes como imagen, una vez cada mes en el plan gratis (TR-92); ánimo y sueño, opcional y apagado al instalar (TR-95); las rutinas (TR-94); y las opciones de Apariencia (TR-98).
+- **Con la etiqueta "Pro", que lleva a Ajustes** (donde está la tarjeta de Pro, "Avísame cuando esté listo", sin compras): la pestaña "Plantillas" de la pantalla de nueva actividad (TR-93) y la entrada "Estadísticas avanzadas" de Estadísticas (TR-97). El segundo envío del mes muestra "Ya usaste el envío gratis de este mes" con "Conocer Pro". Las rachas opcionales (TR-97) no se ven sin Pro: ni su interruptor ni ningún texto.
+- **Apagado en todo build de tienda**: el editor en una frase (TR-98). **No está hecho**: el widget (TR-91) y la compra de Pro (TR-96).
+
+**Ficha de Play Store y notas de la versión**
+
+| Texto | Con la 1.1 | Qué hacer |
+|---|---|---|
+| Notas de la versión 1.1 | Sin escribir. Lo que pueden decir: compartir el mes como imagen, ánimo y sueño, rutinas con un temporizador por paso, y Apariencia. Las plantillas y las estadísticas avanzadas existen pero nadie puede usarlas: mejor no anunciarlas hasta TR-96 | Escribirlas en [`LISTING.md`](LISTING.md), en es-419 (y en-US si ya hay ficha en inglés), en menos de 500 caracteres, con las cifras del código (`src/release/playListing.test.ts`), sin jerga y sin precios |
+| Descripción completa, es-419, publicada: "• Sin rachas dramáticas, sin culpa". Traducción automática: "• No dramatic streaks, no guilt". Borrador en-US: "CONSISTENCY, NOT STREAKS" | En un build de tienda de la 1.1 sigue siendo verdad: sin Pro no hay interruptor "Rachas" ni pantalla que nombre una racha. Con TR-96 habrá rachas opcionales, apagadas por defecto y sin dramatismo (ningún texto dice que una se pierde), que solo se dicen en las estadísticas avanzadas | Decisión del dueño con TR-96, a la vez que la de iOS: dejarlo o matizarlo. Si cambia, la descripción completa pasa por revisión |
+| Descripción completa, es-419, publicada: "Gratis hasta 5 actividades activas." Traducción automática: "Free for up to 5 active activities." Borrador en-US: "Free for up to 5 active activities. Archive the ones you no longer use: their history is kept." | Sigue siendo verdad, y queda incompleta: el plan gratis también comparte el mes solo una vez cada mes | Decidir si la ficha lo dice. Los borradores de la 1.0.1 dicen de Pro solo lo que ya dice la publicada; con la 1.1 la app enseña dos entradas con "Pro" |
+| Borradores: "• Toca el círculo para completar, mantén presionado para la mínima o desliza para omitir" (es-419) y "• Tap the circle to complete, long-press for the minimum, or swipe left to skip." (en-US) | Verdad con Hoy en lista, que es como se instala. Con "Bloques" elegido en Ajustes → Apariencia, la mínima y omitir son los botones "Mín" y "Omitir" de cada mosaico y no hay deslizamiento | Decidir si la línea se queda o se matiza |
+| "• Exporta CSV o guarda un respaldo JSON para cambiar de teléfono" (publicada) | El respaldo JSON lleva también el ánimo, el sueño y las rutinas; el CSV, ninguno de los tres | Nada obligatorio |
+| "• Todo vive en tu teléfono, sin cuenta ni registro" (publicada, en `CLAIMS`) | Sigue siendo verdad, con la condición de siempre sobre las claves de analítica ([conflicto 3](#conflictos-con-ios)) | Nada |
+| El aviso no médico de la ficha ("TraceRoutine no es un dispositivo médico…") | Sigue siendo verdad: Estadísticas dice lo que pasó, sin consejos | Valorar una frase: el ánimo y el sueño son notas del usuario |
+
+**Capturas y gráfico de funciones** (no están en el repo; §1 dice que hay que verificar qué muestran)
+
+| Pantalla | Con la 1.1 | Qué hacer |
+|---|---|---|
+| Mes | Tiene el botón de compartir en la cabecera | Rehacer la captura, si hay una |
+| Ajustes | Dos filas más entre las del resumen matinal y "Exportar CSV": "Ánimo y sueño" y "Rutinas"; el grupo "Apariencia" al final | Rehacerla, si hay una |
+| Estadísticas | Bajo la tendencia, cuando Estadísticas ya muestra números, la entrada "Estadísticas avanzadas" con la etiqueta "Pro". **En iOS no sale** | Rehacerla, si hay una |
+| La pantalla de nueva actividad | Las pestañas "Nueva" y "Plantillas", esta con "Pro". **En iOS no salen** | Rehacerla, si hay una |
+| Hoy | No cambia tal como se instala: en lista, sin rutinas y con "Ánimo y sueño" apagado | Nada |
+
+**Permisos**
+
+| Qué | Con la 1.1 | Qué hacer |
+|---|---|---|
+| Permisos del AAB | Los mismos que la 1.0.1: la rama no añade ninguna dependencia ni módulo nativo. El PNG del mes se escribe en la caché de la app y sale por la hoja de compartir, como el CSV | Nada |
+| Lo que falta de las rutinas, si se construye | Mantener la pantalla encendida durante un temporizador pide `expo-keep-awake` como dependencia declarada; su manifiesto de Android no declara ningún permiso. `src/release/storeConfig.test.ts` falla si una dependencia nueva trae uno que su tabla no nombra | Revisar esta fila cuando se construya |
+
+**Seguridad de los datos** (§3)
+
+| Declaración | Con la 1.1 | Qué hacer |
+|---|---|---|
+| "No se recopilan ni se comparten datos" | Sigue siendo verdad mientras el build no lleve claves de PostHog ni de Sentry (TR-104, [conflicto 3](#conflictos-con-ios)). El ánimo, el sueño, las rutinas y las opciones de Apariencia se guardan solo en el teléfono, y del ánimo y el sueño no se envía nada tampoco con claves | Nada mientras no haya claves |
+| El día que un build lleve claves | La 1.1 añade al uso anónimo: el evento `share_month` (el formato y si los nombres iban ocultos; nunca la imagen ni un nombre), `editor_variant` y `template` en `create_activity` (el id de una plantilla, nunca un nombre) y `source: routine` en `complete`. Ninguno es un tipo de dato nuevo: son "Interacciones con la app" | Declararlos con el resto, antes de subir ese build (`docs/metrics.md` los lista) |
+
+**Clasificación del contenido, público objetivo y salud** (§3)
+
+| Declaración | Con la 1.1 | Qué hacer |
+|---|---|---|
+| Apps de salud | Hoy "Medication and Treatment Management". La 1.1 registra el ánimo y las horas de sueño | **Revisar antes de enviar la 1.1** si corresponde añadir las funciones de sueño y de estado de ánimo o bienestar; los nombres exactos hay que leerlos en Play Console. Con ello se reabre el [conflicto 1](#conflictos-con-ios): decidirlo a la vez que "Health or wellness topics" en iOS |
+| Health Connect | No se usa: lo que se registra lo escribe el usuario y no sale de la app | Nada |
+| Clasificación del contenido (IARC) y público objetivo | Sin cambios previstos: ningún contenido nuevo, y nada se comparte entre usuarios | Comprobar que el cuestionario no pregunta nada nuevo que el ánimo o el sueño cambien |
+
+**Compras y la tarjeta de Pro**
+
+| Qué | Con la 1.1 | Qué hacer |
+|---|---|---|
+| Productos dentro de la app | Ninguno: la 1.1 no vende nada. La tarjeta de Pro sigue siendo "Avísame cuando esté listo" | Nada hasta TR-96 |
+| El texto de la tarjeta (`settings.proBody`): "Actividades ilimitadas, widget de cuadrícula, estadísticas avanzadas, plantillas y compartir tu mes. Las frecuencias nunca se cobran." | Tres de las cinco cosas ya están en la app y se ven con "Pro" o con su límite; las actividades ilimitadas y el widget no están hechos | Decidir si el texto se queda hasta TR-96 |
+
+La política de privacidad y la página de soporte son las mismas para las dos tiendas: sus líneas están en el §8.4 del registro de iOS.
+
 ## Conflictos con iOS
 
 Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`APP-STORE-CONNECT.md`](../app-store/APP-STORE-CONNECT.md), 21 de octubre de 2026). Cada uno es una decisión del dueño, o un aviso que hay que tener presente antes de un build de Android.
@@ -133,6 +197,7 @@ Lo declarado en Play que no cuadra con lo introducido en App Store Connect ([`AP
 | 2026-11-28 | Se prepara la 1.0.1 (TR-82, TR-80): §4 lista lo que hay que introducir con ella, todo `pendiente de introducir` o (verificar): el AAB y sus notas de la versión en es-419 y en-US ([`LISTING.md`](LISTING.md)), los permisos que dejan de salir (TR-162), el icono de 512 (TR-72), el gráfico de funciones y las capturas, y, si el dueño los quiere, un borrador de la ficha es-419 sin jerga y una ficha en inglés propia, también en `LISTING.md` y comprobados por `src/release/playListing.test.ts`. §1 gana la fila del icono. Nada cambia en Play Console todavía. | 2 |
 | 2026-11-28 | Las notas de la versión 1.0.1 ([`LISTING.md`](LISTING.md), es-419 y en-US) dejan de poner entre los arreglos "la vibración sigue el ajuste de Android" / "haptics follow Android's setting": la 1.0.0 (versionCode 2) no vibraba, porque `expo-haptics` llega con la 1.0.1 (TR-40, §2), y vibrar con la respuesta táctil apagada solo pasó en código sin publicar (del 21 al 27 de noviembre de 2026). Las notas quedan en 447 y 453 caracteres. Nada cambia en Play Console: siguen pendientes de introducir (§4). | 2 |
 | 2026-12-02 | El AAB 1.0.1 se sube a la prueba interna con `eas submit` (`track: internal`), para la QA en dispositivo, por decisión del dueño de ese día y con la CI del pull request en verde (TR-82). EAS lo compiló con el perfil `production` desde el commit `c5ea0f5`; no lleva claves de PostHog ni de Sentry. `eas submit` respondió que la entrega terminó bien; no se ha visto en Play Console. Nada va a producción ni a su revisión, y ninguna declaración cambia. | 3 |
+| 2026-12-02 | Se añade el §5: lo que la versión 1.1 cambiará en Play Console cuando se prepare para salir (TR-12; en la rama local `feat/v1.1`, sin revisión en dispositivo). Apunta las líneas de la ficha que toca ("Sin rachas dramáticas, sin culpa" y "Gratis hasta 5 actividades activas."), las capturas que cambian, que no hay permisos nuevos, los eventos que se sumarían a Seguridad de los datos el día que haya claves, y la declaración de Apps de salud, que hay que revisar por el ánimo y el sueño. Nada cambia en Play Console. | 2 |
 | 2026-12-13 | Anuncios (TR-165, decisión del dueño del 2026-12-13: un banner de Google AdMob, no personalizado, al final de Hoy y de Estadísticas). Quedan pendientes de introducir, antes de subir a cualquier pista el AAB con anuncios: Anuncios → Sí y Seguridad de los datos con los tipos del SDK (§3, §4); el sitio web de la ficha, `https://mordobo.com/`, para `app-ads.txt` (§1); y la viñeta de la ficha que decía que todo vive en el teléfono, ahora "Tus rutinas viven en tu teléfono, sin cuenta ni registro" ([`LISTING.md`](LISTING.md)). El ID de publicidad sigue en No: `app.json` bloquea `AD_ID` y los `ACCESS_ADSERVICES_*`. Nada introducido en Play Console. | — |
 | 2026-12-13 | AdMob (TR-165): se crea en la sesión de AdMob de Angelo (editor `pub-6638143136001664`) la app de Android de TraceRoutine, vinculada a esta ficha (`app.traceroutine`), con un bloque de banner `traceroutine-banner`; AdMob la muestra con «Requires review · Limited ad serving · Verify app to lift limit», que se levanta con "Verify app" cuando el sitio web de la ficha sea `https://mordobo.com/` (§1); sus ID pasan a `src/ads/admob.json` en la rama `feat/ads`. En Play Console no cambia nada: Anuncios, Seguridad de los datos, el sitio web y la viñeta siguen pendientes de introducir (§1, §3, §4). | — |
 | 2026-12-16 | Decisión del dueño (TR-165): «quiero que todas las apps tengan los anuncios funcionando, así que haz lo que tengas que hacer para dejar esto funcionando, si necesitas que te logee en algún lado solo dímelo para hacerlo». La **1.0.1 lleva los anuncios**: el AAB versionCode 3 de la prueba interna, sin el SDK de anuncios, queda sustituido por uno nuevo de `fix/qa-1.0.1` con el pull request 5 fusionado (§2, §4). Decidido con ella, lo más prudente que deja salir los anuncios: el sitio web de la ficha, `https://mordobo.com/`, y "No" a la eliminación de datos en Seguridad de los datos (§3). Anuncios y Seguridad de los datos se introducen cuando la política nueva esté publicada (el pull request 4 en `main`, después de la QA) y antes del paso a producción. Nada introducido en Play Console. | 3 (sustituido) |

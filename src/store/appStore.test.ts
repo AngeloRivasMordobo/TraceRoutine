@@ -4,6 +4,7 @@ import { addDays, isDue, pendingSince, type Activity, type Log } from '../engine
 import type { Persister } from '../data/persistence';
 import { getLang } from '../i18n';
 import { newDraft } from '../ui/editor/editorModel';
+import type { DailyNote } from '../wellness/dailyNotes';
 import { appStore, bootstrapStore, ensureStore, logLookup } from './appStore';
 import { isActive } from './limits';
 
@@ -29,6 +30,10 @@ const device = vi.hoisted(() => ({
   /** The activities the last import wrote in its one transaction, and the id of each activity written on its own. */
   importedActivities: undefined as Activity[] | undefined,
   activityWrites: [] as string[],
+  /** The days' moods and hours of sleep in the database (TR-95), each one written on its own, and the last import's. */
+  notes: [] as DailyNote[],
+  noteWrites: [] as DailyNote[],
+  importedNotes: undefined as DailyNote[] | undefined,
 }));
 /** Whether this is a QA build (src/qa.ts): a store build unless a test says so. */
 const qa = vi.hoisted(() => ({ build: false }));
@@ -49,22 +54,30 @@ vi.mock('../data/persistence', () => {
         device.failNextLoad = false;
         throw new Error('database locked');
       }
-      return { activities: [], logs: [], settings: { ...device.saved } };
+      return { activities: [], logs: [], settings: { ...device.saved }, dailyNotes: [...device.notes] };
     },
     saveActivity: async (a) => { device.activityWrites.push(a.id); },
     deleteActivity: async () => {},
     setLog: async (_id, date, state, extra) => { device.logWrites.push({ date, state, extra: extra as Record<string, unknown> | undefined }); },
+    setDailyNote: async (note) => {
+      device.noteWrites.push(note);
+      device.notes = device.notes.filter((n) => n.date !== note.date);
+      if (note.mood !== null || note.sleepHours !== null) device.notes.push(note);
+    },
     setSetting: async (key, value) => { device.settingWrites.push(key); device.saved[key] = value; },
-    clearAll: async () => { device.saved = {}; },
-    importAll: async ({ wipe, settings, activities }) => {
+    saveRoutines: async () => {},
+    clearAll: async () => { device.saved = {}; device.notes = []; },
+    importAll: async ({ wipe, settings, activities, dailyNotes = [] }) => {
       if (device.failNextImport) {
         device.failNextImport = false;
         throw new Error('NOT NULL constraint failed: activities.icon');
       }
       device.imported = { ...settings };
       device.importedActivities = activities;
-      if (wipe) device.saved = {};
+      device.importedNotes = dailyNotes;
+      if (wipe) { device.saved = {}; device.notes = []; }
       Object.assign(device.saved, settings);
+      device.notes = [...device.notes.filter((n) => !dailyNotes.some((d) => d.date === n.date)), ...dailyNotes];
     },
   });
   return { createMemoryPersister: disk, createPersister: async () => disk() };
@@ -394,6 +407,202 @@ describe('the tab the app reopens on (TR-146)', () => {
   });
 });
 
+describe('the appearance choices of Settings (TR-98)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const chosen = { cellStyle: 'dots', todayLayout: 'blocks', accentMode: 'mono' } as const;
+  const defaults = { cellStyle: 'filled', todayLayout: 'list', accentMode: 'activity' } as const;
+  const choose = async () => {
+    appStore.setCellStyle(chosen.cellStyle);
+    appStore.setTodayLayout(chosen.todayLayout);
+    appStore.setAccentMode(chosen.accentMode);
+    await settle();
+  };
+
+  it('start as the app drew before they existed: filled cells, the list, a colour per activity', () => {
+    expect(appStore.getState()).toMatchObject(defaults);
+    expect(device.saved).not.toHaveProperty('cellStyle'); // nothing is saved until someone chooses
+  });
+  it('are saved as they change, each under its own key, and are there at the next launch', async () => {
+    device.settingWrites = [];
+    await choose();
+    expect(appStore.getState()).toMatchObject(chosen);
+    expect(device.settingWrites).toEqual(['cellStyle', 'todayLayout', 'accentMode']);
+    expect(device.saved).toMatchObject(chosen);
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject(chosen);
+  });
+  it('tell the screens, and change no activity, log or other setting', async () => {
+    const walk = { ...newDraft('walk', appStore.getState().today), name: 'Walk' };
+    appStore.upsertActivity(walk);
+    await appStore.setLog('walk', appStore.getState().today, 'min', { value: 3, note: 'slow' });
+    const before = appStore.getState();
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    await choose();
+    stop();
+    expect(heard).toHaveBeenCalledTimes(3);
+    const after = appStore.getState();
+    expect(after).toMatchObject(chosen);
+    /** Everything the store holds but the three choices. */
+    const others = (s: object) => Object.fromEntries(Object.entries(s).filter(([key]) => !(key in chosen)));
+    expect(others(after)).toEqual(others(before));
+    expect(after.activities).toBe(before.activities); // the very same data, never rewritten
+    expect(after.logs).toBe(before.logs);
+  });
+  it('start as the default for a saved value this build does not know', async () => {
+    device.saved = { cellStyle: 'hexagons', todayLayout: 'blocks', accentMode: 'rainbow' };
+    await bootstrapStore(false);
+    expect(appStore.getState()).toMatchObject({ cellStyle: 'filled', todayLayout: 'blocks', accentMode: 'activity' });
+  });
+  it('go in a backup, as the theme does', async () => {
+    expect(appStore.snapshot().settings).toMatchObject({ themeMode: 'dark', ...defaults }); // an install that never chose
+    await choose();
+    appStore.setThemeMode('light');
+    expect(appStore.snapshot().settings).toMatchObject({ themeMode: 'light', ...chosen });
+  });
+  it("stay as this phone has them through a backup restored with Replace, whatever the backup holds, as the theme does", async () => {
+    await choose();
+    appStore.setThemeMode('light');
+    await settle();
+    device.imported = undefined;
+    // A backup made with other choices: an import brings activities and logs, never settings.
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { themeMode: 'dark', cellStyle: 'outlined', todayLayout: 'list', accentMode: 'activity' } }, 'replace');
+    expect(device.imported).toMatchObject({ themeMode: 'light', ...chosen }); // written back in the import's one write, after its wipe
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+  });
+  it('stay through a Merge, which writes no setting', async () => {
+    await choose();
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { cellStyle: 'outlined' } }, 'merge');
+    expect(device.imported).toEqual({});
+    await bootstrapStore(false);
+    expect(appStore.getState()).toMatchObject(chosen);
+  });
+  it('go with Delete all data as the theme goes: on screen until the app is closed, the defaults from the next launch', async () => {
+    await choose();
+    appStore.setThemeMode('light');
+    await settle();
+    await appStore.clearAll();
+    // "Activities, logs and settings will be deleted": the settings table is emptied, the theme's row and these with it.
+    for (const key of ['themeMode', 'cellStyle', 'todayLayout', 'accentMode']) expect(device.saved, key).not.toHaveProperty(key);
+    expect(appStore.getState()).toMatchObject({ themeMode: 'light', ...chosen });
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState()).toMatchObject({ themeMode: 'dark', ...defaults });
+  });
+});
+
+describe('optional streaks in the settings (TR-97)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const streaks = () => ({ streaks: appStore.getState().streaks, streakGrace: appStore.getState().streakGrace });
+
+  it('are off on a new install, with one grace day', () => {
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+  it('stay as chosen once the app is closed and opened again', async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(device.saved).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false); // next launch
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    appStore.setStreakGrace(0);
+    appStore.setStreaks(false);
+    await settle();
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 0 });
+  });
+  it('take 0, 1 or 2 grace days and nothing else, from the app or from the database', async () => {
+    for (const days of [3, -1, 1.5, NaN]) appStore.setStreakGrace(days);
+    expect(appStore.getState().streakGrace).toBe(1);
+    for (const saved of ['3', '', 'two', '-1']) {
+      device.saved = { streaks: '1', streakGrace: saved };
+      await bootstrapStore(false);
+      expect(streaks(), saved).toEqual({ streaks: true, streakGrace: 1 });
+    }
+  });
+  it("are in a backup's settings, stay through a Replace in its one write, and go back to off with Delete all data", async () => {
+    appStore.setStreaks(true);
+    appStore.setStreakGrace(2);
+    await settle();
+    expect(appStore.snapshot().settings).toMatchObject({ streaks: '1', streakGrace: '2' });
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ streaks: '1', streakGrace: '2' });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    // A backup made before streaks existed, or by another phone, changes nothing: its settings are not read.
+    await appStore.importSnapshot({ activities: [], logs: [], settings: { streaks: '0', streakGrace: '0' } }, 'merge');
+    expect(streaks()).toEqual({ streaks: true, streakGrace: 2 });
+    await appStore.clearAll();
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+    await bootstrapStore(false);
+    expect(streaks()).toEqual({ streaks: false, streakGrace: 1 });
+  });
+});
+
+describe("the month's one share without Pro (TR-92)", () => {
+  beforeEach(async () => {
+    device.saved = {};
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+  });
+  const thisMonth = () => appStore.getState().today.slice(0, 7);
+
+  it('keeps the month of the last share, once the app is closed and opened again', async () => {
+    expect(appStore.lastShareMonth()).toBeNull();
+    appStore.markShared();
+    await settle();
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false); // next launch
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('reads a value that is no month as no share', async () => {
+    device.saved = { lastShareMonth: 'yesterday' };
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBeNull();
+  });
+  it('writes it once a month, and tells no listener, so a share reschedules no reminder', async () => {
+    const heard = vi.fn();
+    const stop = appStore.subscribe(heard);
+    device.settingWrites = [];
+    appStore.markShared();
+    appStore.markShared();
+    await settle();
+    stop();
+    expect(device.settingWrites).toEqual(['lastShareMonth']);
+    expect(heard).not.toHaveBeenCalled();
+  });
+  it('stays through a backup restored with Replace, in the import\'s one write, and through Delete all data', async () => {
+    appStore.markShared();
+    await settle();
+    device.settingWrites = [];
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.settingWrites).toEqual([]);
+    expect(device.imported).toMatchObject({ lastShareMonth: thisMonth() });
+    await appStore.clearAll();
+    expect(device.saved.lastShareMonth).toBe(thisMonth());
+    await bootstrapStore(false);
+    expect(appStore.lastShareMonth()).toBe(thisMonth());
+  });
+  it('writes no month where none was shared', async () => {
+    await appStore.importSnapshot({ activities: [], logs: [], settings: {} }, 'replace');
+    expect(device.imported).not.toHaveProperty('lastShareMonth');
+    await appStore.clearAll();
+    expect(device.saved).not.toHaveProperty('lastShareMonth');
+  });
+});
+
 describe('bringing an activity back from the archive', () => {
   beforeEach(async () => {
     device.saved = {};
@@ -421,6 +630,60 @@ describe('bringing an activity back from the archive', () => {
     ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].forEach((id) => add(id));
     expect(appStore.setArchived('a6', true)).toBe(true);
     expect(appStore.activeCount()).toBe(5);
+  });
+});
+
+describe('several activities created at once, as a template creates them (TR-93)', () => {
+  beforeEach(async () => {
+    device.saved = {};
+    await bootstrapStore(false);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+    device.importedActivities = undefined;
+    device.imported = undefined;
+    device.activityWrites = [];
+  });
+  const make = (id: string, extra: Partial<Activity> = {}): Activity => ({ ...newDraft(id, appStore.getState().today), name: id, ...extra });
+  const ids = () => appStore.getState().activities.map((a) => a.id);
+
+  it('come in together: one change on screen, and one write that takes them all or none, in their order', async () => {
+    appStore.upsertActivity(make('here'));
+    device.activityWrites = [];
+    let changes = 0;
+    const stop = appStore.subscribe(() => { changes += 1; });
+    expect(appStore.createActivities([make('water'), make('stretch'), make('read')])).toBe(true);
+    stop();
+    expect(changes).toBe(1); // so the reminders are planned once
+    expect(ids()).toEqual(['here', 'water', 'stretch', 'read']);
+    await settle();
+    expect(device.importedActivities?.map((a) => a.id)).toEqual(['water', 'stretch', 'read']);
+    expect(device.imported).toEqual({}); // no setting written, and nothing wiped
+    expect(device.activityWrites).toEqual([]); // not one write each, which could leave a template half saved
+  });
+  it('are all refused when the limit of 5 active ones has no place for every one, and nothing changes', async () => {
+    ['a1', 'a2', 'a3'].forEach((id) => appStore.upsertActivity(make(id)));
+    const before = appStore.getState();
+    expect(appStore.createActivities([make('water'), make('stretch'), make('read')])).toBe(false);
+    expect(appStore.getState()).toBe(before);
+    await settle();
+    expect(device.importedActivities).toBeUndefined();
+    expect(appStore.createActivities([make('water'), make('stretch')])).toBe(true); // two places, two activities
+    expect(appStore.activeCount()).toBe(5);
+    expect(appStore.createActivities([make('read')])).toBe(false);
+    expect(appStore.activeCount()).toBe(5);
+  });
+  it('count only the active ones against the limit: one that has ended already takes no place', () => {
+    ['a1', 'a2', 'a3', 'a4'].forEach((id) => appStore.upsertActivity(make(id)));
+    const today = appStore.getState().today;
+    expect(appStore.createActivities([make('ended', { start: addDays(today, -9), end: addDays(today, -1) }), make('water')])).toBe(true);
+    expect(appStore.activeCount()).toBe(5);
+    expect(ids()).toContain('ended');
+  });
+  it('create nothing from an empty list', async () => {
+    const before = appStore.getState();
+    expect(appStore.createActivities([])).toBe(false);
+    expect(appStore.getState()).toBe(before);
+    await settle();
+    expect(device.importedActivities).toBeUndefined();
   });
 });
 
@@ -602,5 +865,152 @@ describe('the first load, shared (TR-151)', () => {
     expect(appStore.getState().ready).toBe(true);
     await ensureStore(false);
     expect(device.loads).toBe(2);
+  });
+});
+
+describe('mood and sleep (TR-95)', () => {
+  // Optional, behind Settings' switch, off by default. A day keeps a mood (one of five faces), hours of sleep, or
+  // both; neither is an activity's log, so nothing that is due, done or counted reads them.
+  const today = () => appStore.getState().today;
+  const notes = () => appStore.getState().dailyNotes;
+  const day = '2026-10-05';
+  beforeEach(async () => {
+    device.saved = {};
+    device.notes = [];
+    device.tags = ['en-US'];
+    await bootstrapStore(false);
+    device.noteWrites = [];
+    device.importedNotes = undefined;
+  });
+  afterAll(() => { device.notes = []; });
+
+  it('is off until Settings turns it on, and stays as it was left at the next launch', async () => {
+    expect(appStore.getState().wellness).toBe(false);
+    appStore.setWellness(true);
+    await settle();
+    expect(device.saved.wellness).toBe('1');
+    await bootstrapStore(false); // next launch
+    expect(appStore.getState().wellness).toBe(true);
+    appStore.setWellness(false);
+    await settle();
+    await bootstrapStore(false);
+    expect(appStore.getState().wellness).toBe(false);
+  });
+  it('logs a mood and the hours of sleep one at a time, each kept with the other, down to the database', async () => {
+    await appStore.setDailyNote(day, { mood: 4 });
+    expect(notes()[day]).toEqual({ date: day, mood: 4, sleepHours: null });
+    await appStore.setDailyNote(day, { sleepHours: 7.5 });
+    expect(notes()[day]).toEqual({ date: day, mood: 4, sleepHours: 7.5 });
+    await appStore.setDailyNote(day, { mood: 2 });
+    expect(notes()[day]).toEqual({ date: day, mood: 2, sleepHours: 7.5 });
+    // The row is written whole each time.
+    expect(device.noteWrites).toEqual([{ date: day, mood: 4, sleepHours: null }, { date: day, mood: 4, sleepHours: 7.5 }, { date: day, mood: 2, sleepHours: 7.5 }]);
+    await bootstrapStore(false); // next launch
+    expect(notes()).toEqual({ [day]: { date: day, mood: 2, sleepHours: 7.5 } });
+  });
+  it('clears one and keeps the other, and a day left with neither has no note at all', async () => {
+    await appStore.setDailyNote(day, { mood: 5, sleepHours: 8 });
+    await appStore.setDailyNote(day, { mood: null });
+    expect(notes()[day]).toEqual({ date: day, mood: null, sleepHours: 8 });
+    await appStore.setDailyNote(day, { sleepHours: null });
+    expect(notes()).toEqual({});
+    expect(device.noteWrites.at(-1)).toEqual({ date: day, mood: null, sleepHours: null }); // the database removes the day
+    expect(device.notes).toEqual([]);
+    const before = appStore.getState();
+    await appStore.setDailyNote(day, { mood: null }); // nothing there to clear
+    expect(appStore.getState()).toBe(before);
+  });
+  it('logs today and the days before it, never a day to come', async () => {
+    await appStore.setDailyNote(today(), { mood: 3 });
+    await appStore.setDailyNote(addDays(today(), 1), { mood: 3, sleepHours: 8 });
+    expect(Object.keys(notes())).toEqual([today()]);
+    expect(device.noteWrites).toHaveLength(1);
+  });
+  it('never touches the logs: the lookup the rules read stays the same, and so does what is active', async () => {
+    appStore.upsertActivity({ ...newDraft('walk', today()), name: 'Walk' });
+    await appStore.setLog('walk', today(), 'done');
+    const [logs, lookup, activities] = [appStore.getState().logs, logLookup(appStore.getState().logs), appStore.getState().activities];
+    await appStore.setDailyNote(today(), { mood: 1, sleepHours: 4 });
+    expect(appStore.getState().logs).toBe(logs);
+    expect(logLookup(appStore.getState().logs)).toBe(lookup);
+    expect(appStore.getState().activities).toBe(activities);
+    expect(appStore.activeCount()).toBe(1);
+    appStore.deleteActivity('walk');
+  });
+  it('stays stored while the switch is off', async () => {
+    appStore.setWellness(true);
+    await appStore.setDailyNote(day, { mood: 4 });
+    appStore.setWellness(false);
+    expect(notes()[day]).toEqual({ date: day, mood: 4, sleepHours: null });
+    await settle();
+    await bootstrapStore(false);
+    expect(notes()[day]).toEqual({ date: day, mood: 4, sleepHours: null });
+  });
+  it('goes with Delete all data, and the switch is off again, on screen and at the next launch', async () => {
+    appStore.setWellness(true);
+    await appStore.setDailyNote(day, { mood: 4, sleepHours: 6.5 });
+    await appStore.clearAll();
+    expect(notes()).toEqual({});
+    expect(appStore.getState().wellness).toBe(false);
+    await bootstrapStore(false);
+    expect(notes()).toEqual({});
+    expect(appStore.getState().wellness).toBe(false);
+  });
+
+  describe('in a backup', () => {
+    const file = (dailyNotes?: DailyNote[]) => ({ activities: [], logs: [], settings: {}, ...(dailyNotes ? { dailyNotes } : {}) });
+    const onPhone = async () => {
+      await appStore.setDailyNote('2026-10-01', { mood: 2, sleepHours: 6 });
+      await appStore.setDailyNote('2026-10-02', { mood: 5 });
+      device.noteWrites = [];
+    };
+
+    it('is saved with the rest', async () => {
+      await onPhone();
+      expect(appStore.snapshot().dailyNotes).toEqual([{ date: '2026-10-01', mood: 2, sleepHours: 6 }, { date: '2026-10-02', mood: 5, sleepHours: null }]);
+    });
+    it("Replace: the backup's days take the place of the phone's, in the import's one write, and the switch stays as it was", async () => {
+      appStore.setWellness(true);
+      await onPhone();
+      await appStore.importSnapshot(file([{ date: '2026-10-02', mood: null, sleepHours: 9 }, { date: '2026-10-03', mood: 1, sleepHours: null }]), 'replace');
+      expect(notes()).toEqual({ '2026-10-02': { date: '2026-10-02', mood: null, sleepHours: 9 }, '2026-10-03': { date: '2026-10-03', mood: 1, sleepHours: null } });
+      expect(device.importedNotes).toEqual(Object.values(notes()));
+      expect(device.noteWrites).toEqual([]); // no day written outside the import's transaction
+      expect(device.imported).toMatchObject({ wellness: '1' });
+      await bootstrapStore(false); // next launch
+      expect(appStore.getState().wellness).toBe(true);
+      expect(Object.keys(notes())).toEqual(['2026-10-02', '2026-10-03']);
+    });
+    it('Merge: a value the backup has wins, one only the phone has stays, and the other days are left alone', async () => {
+      await onPhone();
+      await appStore.importSnapshot(file([{ date: '2026-10-01', mood: 4, sleepHours: null }, { date: '2026-10-02', mood: null, sleepHours: 7 }, { date: '2026-10-03', mood: 3, sleepHours: 8 }]), 'merge');
+      expect(notes()).toEqual({
+        '2026-10-01': { date: '2026-10-01', mood: 4, sleepHours: 6 },
+        '2026-10-02': { date: '2026-10-02', mood: 5, sleepHours: 7 },
+        '2026-10-03': { date: '2026-10-03', mood: 3, sleepHours: 8 },
+      });
+      // Each day the backup touched is written whole, as merged.
+      expect(device.importedNotes).toEqual(Object.values(notes()));
+      expect(device.noteWrites).toEqual([]);
+    });
+    it('a backup made before mood and sleep still imports: a Merge leaves the days on the phone, a Replace takes them with the rest', async () => {
+      await onPhone();
+      const before = notes();
+      await appStore.importSnapshot(file(), 'merge');
+      expect(notes()).toEqual(before);
+      expect(device.importedNotes).toEqual([]);
+      await appStore.importSnapshot(file(), 'replace');
+      expect(notes()).toEqual({});
+      await bootstrapStore(false);
+      expect(notes()).toEqual({});
+    });
+    it('an import the database refuses leaves the days as they were', async () => {
+      await onPhone();
+      const before = appStore.getState();
+      device.failNextImport = true;
+      await expect(appStore.importSnapshot(file([{ date: '2026-10-09', mood: 1, sleepHours: 4 }]), 'replace')).rejects.toThrow(/constraint/);
+      expect(appStore.getState()).toBe(before);
+      expect(device.notes.map((n) => n.date)).toEqual(['2026-10-01', '2026-10-02']);
+    });
   });
 });

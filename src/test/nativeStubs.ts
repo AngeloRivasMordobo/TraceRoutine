@@ -1,8 +1,9 @@
 /**
  * Stand-ins for the React Native modules the screens import, so a screen can be rendered to static
  * markup in Node (react-dom/server) and a test can read what it shows and press what it offers.
- * Host components keep their children; of the native-only SVG, only a polyline (with its points and colours) and a
- * gradient's stops (with their colours) draw, inside an `svg` that keeps its children. Only for tests:
+ * Host components keep their children; of the native-only SVG, only a polyline (with its points and colours), a
+ * gradient's stops (with their colours) and a line of text (with its colour) draw, inside an `svg` that keeps its
+ * children, as a group does. Only for tests:
  * `vi.mock('react-native', async () => (await import('../test/nativeStubs')).reactNativeStub)`.
  */
 import { createElement, Fragment, isValidElement, type ReactNode } from 'react';
@@ -43,6 +44,8 @@ type Props = {
   /** A view a screen reader skips, with all it holds: Android's and iOS's words for it. */
   importantForAccessibility?: string;
   accessibilityElementsHidden?: boolean;
+  /** How the end-to-end flows find a control (TR-76). */
+  testID?: string;
   underlineColorAndroid?: string | null;
   style?: unknown;
 };
@@ -61,14 +64,23 @@ function flatStyle(style: unknown): Record<string, unknown> {
 }
 
 /**
+ * Whether the hosts also write out a view's shape: its border's width, its style when it is not solid, and its
+ * corners' radius (a Month day in each cell style, TR-98), and an SVG path its outline and paints (a shared image's
+ * days, TR-92). Off unless a case turns it on, so the markup every other case reads stays as it is; `resetStubs`
+ * leaves it alone.
+ */
+export const shapes = { on: false };
+
+/**
  * The colours a test may check (a label against its background, a faded view, a focus ring's outline, a border such as
  * a Month day's outline or a focused field's), the bottom padding (a sheet that has to end above the Android
  * navigation bar), the z-index (a view that has to take taps before a later sibling) and the least height (a spacer
- * that keeps a slop off the control above it), as data attributes.
+ * that keeps a slop off the control above it), as data attributes; and, while `shapes.on`, the view's shape.
  */
 const colours = (style: unknown) => {
   const s = flatStyle(style);
-  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor), 'data-min-height': attr(s.minHeight), 'data-border-color': attr(s.borderColor) };
+  const shape = shapes.on ? { 'data-border-width': attr(s.borderWidth), 'data-border-style': attr(s.borderStyle), 'data-border-radius': attr(s.borderRadius) } : {};
+  return { 'data-padding-bottom': attr(s.paddingBottom), 'data-bg': attr(s.backgroundColor), 'data-color': attr(s.color), 'data-opacity': attr(s.opacity), 'data-z-index': attr(s.zIndex), 'data-outline-color': attr(s.outlineColor), 'data-min-height': attr(s.minHeight), 'data-border-color': attr(s.borderColor), ...shape };
 };
 
 /** The text inside a node, as a screen reader would read a button without a label. */
@@ -149,10 +161,11 @@ export const platform = {
 
 /**
  * Every Pressable of the last renders, by its label (or its text), with its hint, its handlers, its style (unpressed,
- * flattened), its hit slop and the screen reader's actions on it.
+ * flattened), its hit slop, the screen reader's actions on it and its test id, when it has one.
  */
 export const pressables: {
   label: string;
+  testID?: string;
   hint?: string;
   onPress?: () => unknown;
   onLongPress?: () => unknown;
@@ -210,8 +223,8 @@ export const reactNativeStub = {
   Platform: platform,
   View: host('div'),
   Text: host('span'),
-  Pressable: function Pressable({ children, accessibilityLabel, accessibilityHint, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, style }: Props) {
-    pressables.push({ label: accessibilityLabel ?? textOf(children), hint: accessibilityHint, onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
+  Pressable: function Pressable({ children, accessibilityLabel, accessibilityHint, accessibilityRole, accessibilityState, accessibilityActions, onAccessibilityAction, onPress, onLongPress, disabled, hitSlop, testID, style }: Props) {
+    pressables.push({ label: accessibilityLabel ?? textOf(children), ...(testID ? { testID } : {}), hint: accessibilityHint, onPress, onLongPress, disabled: !!disabled, style: flatStyle(style), hitSlop, actions: [...(accessibilityActions ?? [])], onAccessibilityAction });
     return createElement(
       'button',
       { 'aria-label': accessibilityLabel, role: accessibilityRole, 'aria-checked': attr(accessibilityState?.checked), 'aria-selected': attr(accessibilityState?.selected), ...colours(style) },
@@ -284,4 +297,13 @@ const polyline = ({ points, fill, stroke }: { points?: string; fill?: string; st
 const defs = ({ children }: Props) => createElement('defs', null, children);
 const gradient = ({ children }: Props) => createElement('linearGradient', null, children);
 const stop = ({ offset, stopColor, stopOpacity }: { offset?: string; stopColor?: string; stopOpacity?: number }) => createElement('stop', { offset, stopColor, stopOpacity });
-export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: rect, Stop: stop, Path: nothing, G: nothing, Polyline: polyline };
+/** A group draws what it holds, and a line of SVG text keeps its words and its colour (a shared image, TR-92). */
+const group = ({ children }: Props) => createElement(Fragment, null, children);
+const svgText = ({ children, fill }: Props & { fill?: string }) => createElement('text', { fill }, children);
+/**
+ * A path draws nothing, as before, unless `shapes.on`: then it writes out its outline, its paints, its line's width
+ * and its dashes (the days of a shared image in each cell style, TR-92, TR-98).
+ */
+const path = ({ d, fill, stroke, strokeWidth, strokeDasharray }: { d?: string; fill?: string; stroke?: string; strokeWidth?: number; strokeDasharray?: readonly number[] }) =>
+  shapes.on ? createElement('path', { d, fill, stroke, strokeWidth, strokeDasharray: strokeDasharray?.join(' ') }) : null;
+export const svgStub = { default: svg, Svg: svg, Circle: nothing, Defs: defs, LinearGradient: gradient, Rect: rect, Stop: stop, Path: path, G: group, Polyline: polyline, Text: svgText };

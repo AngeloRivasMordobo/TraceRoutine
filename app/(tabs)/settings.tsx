@@ -10,10 +10,14 @@ import { track } from '@/src/analytics';
 import { analyticsAllowed } from '@/src/analytics/policy';
 import { activitiesCsv, backupSummary, logsCsv, parseBackup, toBackup } from '@/src/data/backup';
 import { pickTextFile, shareText } from '@/src/data/files';
+import { GRACE_DAYS, type CellState } from '@/src/engine';
 import { formatShortDate, freqLabel, LANGS, t, tCount, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
 import { appStore, useAppStore } from '@/src/store/appStore';
+import { proAccess } from '@/src/store/entitlements';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
+import type { AccentMode, CellStyle, TodayLayout } from '@/src/ui/appearance';
+import { Cell } from '@/src/ui/Cell';
 import { Button, Kicker, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Input, Sheet, Toggle } from '@/src/ui/controls';
 import { ActivityIcon, UIIcon, type UIIconKey } from '@/src/ui/icons';
@@ -31,10 +35,16 @@ export default function SettingsScreen() {
   const th = useTheme();
   const lang = useAppStore((s) => s.lang);
   const themeMode = useAppStore((s) => s.themeMode);
+  const cellStyle = useAppStore((s) => s.cellStyle);
+  const todayLayout = useAppStore((s) => s.todayLayout);
+  const accentMode = useAppStore((s) => s.accentMode);
   const morningSummary = useAppStore((s) => s.morningSummary);
   const morningTime = useAppStore((s) => s.morningTime);
+  const wellness = useAppStore((s) => s.wellness);
   const analyticsOptOut = useAppStore((s) => s.analyticsOptOut);
   const proInterest = useAppStore((s) => s.proInterest);
+  const streaks = useAppStore((s) => s.streaks);
+  const streakGrace = useAppStore((s) => s.streakGrace);
   const activities = useAppStore((s) => s.activities);
   const logs = useAppStore((s) => s.logs);
   const today = useAppStore((s) => s.today);
@@ -62,7 +72,7 @@ export default function SettingsScreen() {
   };
   const exportBackup = async () => {
     const snap = appStore.snapshot();
-    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings), 'application/json');
+    await shareText(`traceroutine-backup-${today}.json`, toBackup(snap.activities, snap.logs, snap.settings, snap.dailyNotes, snap.routines), 'application/json');
     track('backup');
   };
   const importBackup = async () => {
@@ -138,6 +148,28 @@ export default function SettingsScreen() {
               <TimeField value={morningTime} onChange={appStore.setMorningTime} accessibilityLabel={t('settings.morningTime')} width={88} />
             </Row>
           )}
+          {/* Optional streaks (TR-97), off by default. They show only in the advanced stats, so the switch is here only
+              for someone who has them: without Pro there is no row at all, on either platform. */}
+          {proAccess(Platform.OS) === 'open' && (
+            <>
+              <Row icon="stats" label={t('settings.streaks')} help={t('settings.streaksHelp')}>
+                <Toggle value={streaks} onValueChange={appStore.setStreaks} accessibilityLabel={t('settings.streaks')} />
+              </Row>
+              {streaks && (
+                <Row icon="stats" label={t('settings.streakGrace')} help={t('settings.streakGraceHelp')}>
+                  <PillSeg<string> options={GRACE_DAYS.map((days) => ({ value: String(days), label: String(days) }))} value={String(streakGrace)} onChange={(days) => appStore.setStreakGrace(Number(days))} testID="settings-grace" />
+                </Row>
+              )}
+            </>
+          )}
+          {/* Mood and sleep (TR-95), off until turned on: Today's row, Month's row and Stats' card show only with it.
+              Turning it off hides them and keeps what was logged. It sends no event. */}
+          <Row icon="mood" label={t('wellness.title')} help={t('wellness.settingHelp')}>
+            <Toggle value={wellness} onValueChange={appStore.setWellness} accessibilityLabel={t('wellness.title')} />
+          </Row>
+          {/* Routines (TR-94), which the canvas does not draw: a row like the others here, which opens their list.
+              navigate, not push: the second tap of a double tap finds the list open and opens no second one. */}
+          <ActionRow icon="routine" label={t('routines.title')} onPress={() => router.navigate('/routines')} testID="settings-routines" />
           <ActionRow icon="download" label={t('settings.exportCsv')} onPress={() => void exportCsv()} testID="settings-export-csv" />
           <ActionRow icon="download" label={t('settings.backupExport')} onPress={() => void exportBackup()} />
           <ActionRow icon="download" label={t('settings.backupImport')} onPress={() => void importBackup()} />
@@ -163,6 +195,36 @@ export default function SettingsScreen() {
           />
           <ActionRow icon="trash" label={t('settings.deleteAll')} danger onPress={() => setDeleteStep(1)} testID="settings-delete-all" />
         </View>
+
+        {/* Appearance (TR-98): the variations the canvas offers in its Tweaks. Each starts as the app has always drawn
+            (filled cells, Today's list, a colour per activity) and applies at once, like the theme. The group sits
+            under the rows above, as Archived does, so none of them moves. */}
+        <Text style={[styles.groupLabel, { color: th.muted }]}>{t('settings.appearance')}</Text>
+        <CellSample />
+        <Row icon="month" label={t('settings.cellStyle')}>
+          <PillSeg<CellStyle>
+            options={[{ value: 'filled', label: t('settings.cellFilled') }, { value: 'outlined', label: t('settings.cellOutlined') }, { value: 'dots', label: t('settings.cellDots') }]}
+            value={cellStyle}
+            onChange={appStore.setCellStyle}
+            testID="settings-cells"
+          />
+        </Row>
+        <Row icon="today" label={t('settings.todayLayout')}>
+          <PillSeg<TodayLayout>
+            options={[{ value: 'list', label: t('settings.todayList') }, { value: 'blocks', label: t('settings.todayBlocks') }]}
+            value={todayLayout}
+            onChange={appStore.setTodayLayout}
+            testID="settings-today"
+          />
+        </Row>
+        <Row icon="paint" label={t('settings.accentMode')}>
+          <PillSeg<AccentMode>
+            options={[{ value: 'activity', label: t('settings.accentActivity') }, { value: 'mono', label: t('settings.accentMono') }]}
+            value={accentMode}
+            onChange={appStore.setAccentMode}
+            testID="settings-colors"
+          />
+        </Row>
 
         {archived.length > 0 && (
           <>
@@ -228,6 +290,26 @@ export default function SettingsScreen() {
       </Sheet>
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/** The days the canvas draws to show a cell style (its cards 1b to 1d): done, done, the minimum, done, skipped, done, a day to do, an off day, and today. */
+const SAMPLE_DAYS: { state: CellState; today?: boolean }[] = [
+  { state: 'done' }, { state: 'done' }, { state: 'min' }, { state: 'done' }, { state: 'skip' }, { state: 'done' }, { state: 'future' }, { state: 'none' }, { state: 'pending', today: true },
+];
+
+/**
+ * A few days as Month draws them now, over the Appearance choices (TR-98): the canvas's sample of a cell style, 16
+ * points a cell and 3 apart, in the first activity colour, so the cell style and the colours show here as they are
+ * chosen. It is a drawing: it takes no tap and a screen reader skips it.
+ */
+function CellSample() {
+  const th = useTheme();
+  const hue = activityColor('sky', th);
+  return (
+    <View style={styles.sample} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      {SAMPLE_DAYS.map((d, i) => <Cell key={i} state={d.state} color={hue} size={16} isToday={d.today} />)}
+    </View>
   );
 }
 
@@ -345,6 +427,8 @@ const styles = StyleSheet.create({
   proName: { fontFamily: font.medium, fontSize: font.size.body },
   proBody: { fontFamily: font.family, fontSize: font.size.xs, lineHeight: 18 },
   proNote: { fontFamily: font.family, fontSize: font.size.meta, marginTop: space[3] },
+  // The canvas's sample row of cells: 3 apart, with room for today's ring round the last one.
+  sample: { flexDirection: 'row', gap: 3, paddingVertical: space[2], paddingHorizontal: 2 },
   archivedRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], borderBottomWidth: 1 },
   // Unarchive takes the row's whole height, 44, over the row's padding, so its taps never reach the next row (TR-75).
   unarchive: { minHeight: TOUCH, justifyContent: 'center', marginVertical: -space[3] },
