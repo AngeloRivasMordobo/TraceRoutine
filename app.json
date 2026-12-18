@@ -70,7 +70,8 @@
           "en": "./locales/en.json",
           "es": "./locales/es.json"
         }
-      ]
+      ],
+      "./plugins/withAppIntents"
     ],
     "experiments": {
       "typedRoutes": true

@@ -43,7 +43,7 @@ export function buildMonthGrid(activities: Activity[], y: number, m: number, tod
       const state = isFuture && PL ? futureState(a, date, PL) : cellState(a, date, today, L);
       let letter = '';
       let stepName = '';
-      if (letters && state !== 'none') {
+      if (letters && state !== 'none' && state !== 'paused') {
         const steps = a.freq.steps ?? [];
         const step = cycleStep(a, date, isFuture && PL ? PL : L);
         letter = step && !step.rest ? (letters[steps.indexOf(step)] ?? '') : '';
@@ -59,11 +59,13 @@ export function buildMonthGrid(activities: Activity[], y: number, m: number, tod
 
 /**
  * What a tap on a cell Month can't edit says (TR-120, TR-52): a day to come is due, with its step on a cycle
- * ("Due Friday 28 · Legs"), or available on a times-a-week activity; any other is an off day.
+ * ("Due Friday 28 · Legs"), or available on a times-a-week activity; a day inside a pause
+ * is paused (TR-167); any other is an off day.
  */
-export function cellTipKey(c: Pick<GridCell, 'state' | 'step'>): 'month.tipDueStep' | 'month.tipDue' | 'month.tipAvailable' | 'month.tipOff' {
+export function cellTipKey(c: Pick<GridCell, 'state' | 'step'>): 'month.tipDueStep' | 'month.tipDue' | 'month.tipAvailable' | 'month.tipPaused' | 'month.tipOff' {
   if (c.state === 'future') return c.step ? 'month.tipDueStep' : 'month.tipDue';
   if (c.state === 'flex-future') return 'month.tipAvailable';
+  if (c.state === 'paused') return 'month.tipPaused';
   return 'month.tipOff';
 }
 

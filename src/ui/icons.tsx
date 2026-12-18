@@ -37,8 +37,10 @@ import { HandTapIcon } from 'phosphor-react-native/src/icons/HandTap';
 import { HeartIcon } from 'phosphor-react-native/src/icons/Heart';
 import { InfoIcon } from 'phosphor-react-native/src/icons/Info';
 import { ListNumbersIcon } from 'phosphor-react-native/src/icons/ListNumbers';
+import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { PaintBrushIcon } from 'phosphor-react-native/src/icons/PaintBrush';
+import { PauseIcon } from 'phosphor-react-native/src/icons/Pause';
 import { PawPrintIcon } from 'phosphor-react-native/src/icons/PawPrint';
 import { PencilIcon } from 'phosphor-react-native/src/icons/Pencil';
 import { PersonSimpleRunIcon } from 'phosphor-react-native/src/icons/PersonSimpleRun';
@@ -46,6 +48,7 @@ import { PhoneIcon } from 'phosphor-react-native/src/icons/Phone';
 import { PillIcon } from 'phosphor-react-native/src/icons/Pill';
 import { PlantIcon } from 'phosphor-react-native/src/icons/Plant';
 import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
+import { TimerIcon } from 'phosphor-react-native/src/icons/Timer';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { RepeatIcon } from 'phosphor-react-native/src/icons/Repeat';
 import { ShareNetworkIcon } from 'phosphor-react-native/src/icons/ShareNetwork';
@@ -130,6 +133,11 @@ export const UI = {
   // Routines (TR-94), which the canvas does not draw: steps in order, for their row in Settings, and the start of a run.
   routine: ListNumbersIcon,
   play: PlayIcon,
+  timer: TimerIcon,
+  /** Pauses (TR-167): their row in Settings and the card on Today. */
+  pause: PauseIcon,
+  /** Siri and Shortcuts (TR-172): their row in Settings on iOS. */
+  microphone: MicrophoneIcon,
 } as const satisfies Record<string, Icon>;
 
 export type UIIconKey = keyof typeof UI;

@@ -2,7 +2,7 @@
  * One grid cell (TR-49), in the cell style Settings → Appearance chose (TR-98), which the theme carries. What each
  * state draws is `cellLook` (tokens.ts). In style A "relleno suave", the design canvas's default: done is a solid fill
  * of the activity hue, the minimum is the bottom half filled over a soft tint, skipped is neutral grey with a dash
- * across it, a scheduled day with no record is the hue at 14% (8% when the frequency is flexible), a missed day is an
+ * across it, a paused day the two bars of a pause (TR-167), a scheduled day with no record is the hue at 14% (8% when the frequency is flexible), a missed day is an
  * outline, and a day that is not scheduled is a faint hairline. Style C draws the same in circles; style B draws every
  * day as an outline, a done day filled in and the minimum dashed. Today carries an accent ring. Shapes and contrasts
  * differ per state so the grid reads without color (TR-123).
@@ -49,7 +49,14 @@ export function Cell({ state, color, letter = '', size = 26, isToday, disabled, 
       {look.half && <View style={[styles.half, { backgroundColor: color, borderBottomLeftRadius: r - 1, borderBottomRightRadius: r - 1 }]} />}
       {/* A skipped day's dash: half the cell's width, centred across its middle (TR-123). */}
       {!!look.dash && <View style={[styles.dash, { width: size / 2, backgroundColor: look.dash }]} />}
-      {!!letter && state !== 'none' && (
+      {/* A paused day's two bars, half the cell's height, a fifth of it apart (TR-167). */}
+      {!!look.bars && (
+        <View style={[styles.bars, { height: size / 2, gap: size / 5 }]}>
+          <View style={[styles.bar, { backgroundColor: look.bars }]} />
+          <View style={[styles.bar, { backgroundColor: look.bars }]} />
+        </View>
+      )}
+      {!!letter && state !== 'none' && state !== 'paused' && (
         <Text maxFontSizeMultiplier={TEXT_SCALE.cell} style={[styles.letter, { color: look.ink, fontSize: Math.max(8, size * 0.38) }]}>{letter}</Text>
       )}
       {/* Keyboard focus (TR-150): the ring inside the cell, on a layer over the minimum's half, since the next
@@ -85,6 +92,9 @@ const styles = StyleSheet.create({
   half: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
   /** A skipped day's dash, 1 point thick with round ends; the cell centres it. */
   dash: { height: 1, borderRadius: 0.5 },
+  /** A paused day's bars, as thick as the dash, with its round ends. */
+  bars: { flexDirection: 'row' },
+  bar: { width: 1, borderRadius: 0.5 },
   letter: { fontFamily: font.medium, includeFontPadding: false },
 });
 

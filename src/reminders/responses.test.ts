@@ -64,6 +64,12 @@ describe('what a tap on a reminder asks for', () => {
     expect(responseIntent(fromListener(listener(DEFAULT, `sum:${DAY}`, { summary: true, date: DAY })))).toEqual({ kind: 'open', focus: null });
     expect(responseIntent(fromListener(listener(DEFAULT, `sum:${DAY}`, {})))).toEqual({ kind: 'open', focus: null });
   });
+  it("opens a routine's run from a tap on its reminder, read from its data or from its id alone (TR-170)", () => {
+    for (const data of [{ routineId: 'r:1', date: DAY }, {}]) {
+      expect(responseIntent(fromListener(listener(DEFAULT, `rou:r:1:${DAY}`, data)))).toEqual({ kind: 'open', focus: null, routine: 'r:1' });
+    }
+    expect(responseIntent(fromListener(listener('done', `rou:r:1:${DAY}`, {})))).toBeNull(); // it has no buttons
+  });
   it('opens nothing for a tap on a notification that is no reminder of the app', () => {
     expect(responseIntent(fromListener(listener(DEFAULT, 'other', {})))).toBeNull();
   });

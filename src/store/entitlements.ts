@@ -14,8 +14,8 @@
 import { QA_BUILD } from '../qa';
 import { showsPro } from './limits';
 
-/** The features of v1.1 that Plan §10 puts in Pro. Frequencies are never one of them. */
-export const PRO_FEATURES = ['shareMonth', 'templates', 'advancedStats'] as const;
+/** The features Plan §10 puts in Pro: v1.1's, the health link (TR-101) and the home-screen widget (TR-91). Frequencies are never one of them. */
+export const PRO_FEATURES = ['shareMonth', 'templates', 'advancedStats', 'health', 'widget'] as const;
 export type ProFeature = (typeof PRO_FEATURES)[number];
 
 let qaPro = false;

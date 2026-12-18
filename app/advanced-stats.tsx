@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Activity, Streak } from '@/src/engine';
+import { compareAreas } from '@/src/areas/areas';
+import type { Streak } from '@/src/engine';
 import { formatNumber, monthNames, t, tCount, type Lang } from '@/src/i18n';
 import { compareActivities, monthExtremes, weeklyValues, yearHeatmap, type YearMonth } from '@/src/stats/advancedModel';
 import { statsScope, tooEarly, type MonthPoint } from '@/src/stats/statsModel';
@@ -43,6 +44,7 @@ function AdvancedStats() {
   // No number before Stats shows its own: a week of logs (TR-117).
   const early = useMemo(() => tooEarly(activities, logList, today, L), [activities, logList, today, L]);
   const compared = useMemo(() => compareActivities(activities, today, L, streaks ? streakGrace : null), [activities, today, L, streaks, streakGrace]);
+  const areas = useMemo(() => compareAreas(compared), [compared]);
   const year = useMemo(() => yearHeatmap(activities, today, L), [activities, today, L]);
   const values = useMemo(() => weeklyValues(activities, logList, today), [activities, logList, today]);
   const extremes = useMemo(() => monthExtremes(statsScope(activities, null), today, L), [activities, today, L]);
@@ -72,12 +74,24 @@ function AdvancedStats() {
               <Text style={[styles.cardTitle, { color: th.textSoft }]}>{t('advanced.compare')}</Text>
               <View style={styles.rows}>
                 {compared.map(({ activity, consistency, streak }) => (
-                  <CompareRow key={activity.id} activity={activity} pct={consistency.pct} hits={consistency.hits} expected={consistency.expected} streak={streak} />
+                  <CompareRow key={activity.id} name={activity.name} icon={activity.icon} color={activityColor(activity.color, th)} pct={consistency.pct} detail={[hitsOf(consistency.hits, consistency.expected), streakWords(streak)]} />
                 ))}
               </View>
               {/* Streaks are optional and off by default: where to turn them on, and nothing more. */}
               {!streaks && <Text style={[styles.hint, { color: th.faint }]}>{t('advanced.streaksOff')}</Text>}
             </View>
+
+            {/* The areas of life side by side (TR-169), once two are in use. */}
+            {areas.length > 0 && (
+              <View style={[styles.card, { borderColor: th.line }]}>
+                <Text style={[styles.cardTitle, { color: th.textSoft }]}>{t('areas.compare')}</Text>
+                <View style={styles.rows}>
+                  {areas.map(({ area, activities: n, consistency: c }) => (
+                    <CompareRow key={area ?? 'none'} name={t(`areas.${area ?? 'none'}`)} color={th.accent} pct={c.pct} detail={[tCount('areas.activities', n), hitsOf(c.hits, c.expected)]} />
+                  ))}
+                </View>
+              </View>
+            )}
 
             <View style={[styles.card, { borderColor: th.line }]}>
               <View style={styles.cardHead}>
@@ -129,19 +143,21 @@ function streakWords(streak: Streak | null): string | null {
   return tCount(streak.unit === 'weeks' ? 'advanced.streakWeeks' : 'advanced.streak', streak.count);
 }
 
+const hitsOf = (hits: number, expected: number): string | null => (expected > 0 ? t('advanced.hitsOf', { hits, expected }) : null);
+
 /**
- * An activity among the others: its name, how many of its due days it was done, its streak when streaks are on, and
- * its number over a meter in its colour, as a Stats row draws one. It takes no tap.
+ * An activity among the others, or an area among the areas (TR-169): its name, a few words (how many of its due days
+ * were done, its streak when streaks are on), and its number over a meter in its colour, as a Stats row draws one. It
+ * takes no tap.
  */
-function CompareRow({ activity: a, pct, hits, expected, streak }: { activity: Activity; pct: number | null; hits: number; expected: number; streak: Streak | null }) {
+function CompareRow({ name, icon, color, pct, detail: words }: { name: string; icon?: string; color: string; pct: number | null; detail: (string | null)[] }) {
   const th = useTheme();
-  const color = activityColor(a.color, th);
-  const detail = [expected > 0 ? t('advanced.hitsOf', { hits, expected }) : null, streakWords(streak)].filter(Boolean).join(' · ');
+  const detail = words.filter(Boolean).join(' · ');
   return (
-    <View accessible accessibilityLabel={[a.name, detail || null, pct === null ? t('stats.noData') : `${pct}%`].filter(Boolean).join(', ')}>
+    <View accessible accessibilityLabel={[name, detail || null, pct === null ? t('stats.noData') : `${pct}%`].filter(Boolean).join(', ')}>
       <View style={styles.rowTop}>
-        <ActivityIcon name={a.icon} color={color} size={13} />
-        <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{a.name}</Text>
+        {!!icon && <ActivityIcon name={icon} color={color} size={13} />}
+        <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{name}</Text>
         <Text style={[styles.rowDetail, { color: th.subtle }]}>{detail}</Text>
         <Text style={[styles.rowPct, { color }]}>{pct === null ? '–' : `${pct}%`}</Text>
       </View>

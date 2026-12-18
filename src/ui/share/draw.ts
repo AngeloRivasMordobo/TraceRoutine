@@ -99,6 +99,11 @@ export function cellPaths(cells: readonly CellBox[], unit: number, th: Theme, lo
     }
     if (l.half) add(halves, c.hue, bottomHalf(c.x + w, c.y + w, c.size - 2 * w, c.size - 2 * w, r - w));
     if (l.dash) add(dashes, l.dash, roundRect(c.x + c.size / 4, c.y + c.size / 2 - unit / 2, c.size / 2, unit, unit / 2));
+    // A paused day's bars (TR-167), where Cell.tsx draws them: each a point wide, half the cell tall, a fifth of it apart.
+    if (l.bars) {
+      const left = c.x + (c.size - c.size / 5) / 2 - unit;
+      for (const x of [left, left + unit + c.size / 5]) add(dashes, l.bars, roundRect(x, c.y + c.size / 4, unit, c.size / 2, unit / 2));
+    }
     if (c.isToday) rings.push(roundRect(c.x - (TODAY_RING * unit) / 2, c.y - (TODAY_RING * unit) / 2, c.size + TODAY_RING * unit, c.size + TODAY_RING * unit, r + (TODAY_RING * unit) / 2));
   }
   const out: Shape[] = [];

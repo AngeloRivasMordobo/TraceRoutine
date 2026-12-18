@@ -9,6 +9,8 @@
 export interface OpenRequest {
   /** The activity whose row Today points out, or null for none. */
   focus: string | null;
+  /** The routine whose run opens in place of Today (TR-170), for a tap on a routine's reminder. */
+  routine?: string;
 }
 
 let pending: OpenRequest | null = null;
@@ -18,8 +20,8 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 /** Ask for Today, pointing out `focus`. A newer tap replaces one still waiting. */
-export function requestToday(focus: string | null): void {
-  pending = { focus };
+export function requestToday(focus: string | null, routine?: string): void {
+  pending = routine ? { focus, routine } : { focus };
   opens += 1;
   emit();
 }

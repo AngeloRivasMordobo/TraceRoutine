@@ -155,6 +155,10 @@ vi.mock('expo-task-manager', () => ({
     native.defined[name] = executor;
   },
 }));
+/** What the icon's shortcuts are told is due, by id, each time (TR-172): the module is native, and the task loads it. */
+const icon = vi.hoisted(() => ({ due: [] as string[][], sheets: [] as string[] }));
+vi.mock('../shortcuts/native', () => ({ shortcutsNative: { marks: () => '[]', publish: (_: unknown, due: string[]) => { icon.due.push(due); } } }));
+vi.mock('../widget/native', () => ({ widgetNative: { marks: () => '[]', drop: () => {}, write: (sheet: string) => { icon.sheets.push(sheet); } } }));
 vi.mock('../data/persistence', () => {
   const persister = (): Persister => ({
     load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0', ...disk.settings } }),
@@ -325,6 +329,8 @@ describe('the background task (Android, TR-151)', () => {
     expect(disk.writes).toEqual([`gym|${DAY}|done`]);
     expect(app.toasts).toEqual(['Gym: done']);
     expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
+    expect(icon.due.at(-1), "the app icon's shortcuts stop offering it").toEqual([]);
+    expect(JSON.parse(icon.sheets.at(-1) ?? '{}').days[0], 'the home-screen widget draws the day as logged (TR-91)').toMatchObject({ date: DAY, due: [] });
   });
   it('takes nothing that is not a tap', async () => {
     const app = await start('android', { loaded: false });
@@ -713,4 +719,38 @@ describe('midnight with the app open (TR-160)', () => {
       stopReminders();
     });
   }
+});
+
+describe('the end of a timer (TR-168)', () => {
+  const reading: Activity = { ...gym, id: 'read', name: 'Read', record: 'minutes', reminder: null };
+  const ID = `timer:read:${DAY}`;
+  for (const os of ['ios', 'android'] as const) {
+    it(`is planned with the reminders, says how long it was, and goes when the timer is paused or dropped (${os})`, async () => {
+      disk.activities = [gym, reading];
+      const app = await start(os);
+      app.appStore.startTimer('read', 20, Date.now());
+      await app.rescheduleReminders();
+      await app.rescheduleReminders(); // any change plans everything again
+      expect(native.scheduled.filter((id) => id === ID)).toHaveLength(1);
+      expect(native.scheduled).toContain(`act:gym:${DAY}`);
+      expect(native.contentOf[ID]).toEqual({ title: "Time's up", body: 'Read · 20 min', data: { activityId: 'read', date: DAY, timer: true }, at: Date.now() + 20 * 60_000 });
+      expect(native.categoryOf[ID]).toBeUndefined(); // no Done: the app logs the minutes itself
+      app.appStore.toggleTimer(Date.now() + 1000);
+      await app.rescheduleReminders();
+      expect(native.scheduled).not.toContain(ID);
+      app.appStore.toggleTimer(Date.now() + 1000);
+      await app.rescheduleReminders();
+      expect(native.scheduled).toContain(ID);
+      app.appStore.discardTimer();
+      await app.rescheduleReminders();
+      expect(native.scheduled).not.toContain(ID);
+    });
+  }
+  it('opens Today at its activity when tapped, and logs nothing itself', async () => {
+    disk.activities = [reading];
+    const app = await start('ios');
+    await app.handleResponse(app.fromListener(tap('expo.modules.notifications.actions.DEFAULT', ID, { activityId: 'read', date: DAY, timer: true })));
+    expect(app.takeOpenRequest()).toEqual({ focus: 'read' });
+    expect(disk.writes).toEqual([]);
+  });
 });

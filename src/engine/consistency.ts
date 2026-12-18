@@ -2,6 +2,7 @@
  * Consistency over scheduled days (Pillar 4), cell states and edit rules.
  */
 import { addDays, daysBetween, isBefore, isSameOrBefore, startOfWeek } from './dates';
+import { isPaused, pausedDays } from './pauses';
 import { inWindow, isDue, isRelative } from './rules';
 import {
   isHit,
@@ -21,6 +22,9 @@ import {
  *   week, min(hits, times) / times, out of fewer when the activity only had fewer days that week; the current week,
  *   its Sunday included, does not penalize yet.
  * - Today pending never counts as expected.
+ * - A paused day (TR-167) is not due, so it counts neither for nor against, whatever it holds. It does not end a run of
+ *   pending days either: paused halfway, the run is still one opportunity. A week expects no more sessions than its days
+ *   that were not paused.
  */
 export function consistency(
   a: Activity,
@@ -40,6 +44,7 @@ export function consistency(
   const relative = isRelative(a);
   let inRun = false;
   for (let d = start; isSameOrBefore(d, last); d = addDays(d, 1)) {
+    if (isPaused(a, d)) continue;
     if (!isDue(a, d, L)) {
       inRun = false;
       continue;
@@ -91,6 +96,8 @@ export function countedRange(a: Activity, from: DateKey, to: DateKey): { from: D
  * Monday after. Build 1.0.0 (1) counted it whole on its Sunday, with the day still open, so a week whose goal was not
  * met yet counted against you before it was over. It also cut the weeks at the 1st of the month, so its first week
  * lost the sessions it had before the 1st and the one that ran into the next month counted against neither.
+ * Paused days (TR-167) leave the week with fewer, as a week the activity only partly covers, and a week paused whole
+ * counts for nothing; a session done on a paused day still meets the goal the rest of the week asks for.
  */
 function weeklyConsistency(a: Activity, from: DateKey, to: DateKey, today: DateKey, L: LogLookup): Consistency {
   const range = countedRange(a, from, to);
@@ -104,13 +111,14 @@ function weeklyConsistency(a: Activity, from: DateKey, to: DateKey, today: DateK
     const first = isBefore(monday, a.start) ? a.start : monday;
     const last = a.end && isBefore(a.end, sunday) ? a.end : sunday;
     if (isBefore(last, first)) continue;
+    const days = daysBetween(first, last) + 1 - pausedDays(a, first, last);
+    const goal = days < 7 ? Math.min(times, days) : times;
+    if (goal <= 0) continue;
     let done = 0;
     for (let d = first; isSameOrBefore(d, last) && isSameOrBefore(d, today); d = addDays(d, 1)) if (isHit(L(a.id, d))) done++;
-    const counted = Math.min(done, times);
-    const days = daysBetween(first, last) + 1;
+    const counted = Math.min(done, goal);
     hits += counted;
-    if (isSameOrBefore(today, sunday)) expected += counted;
-    else expected += days < 7 ? Math.min(times, days) : times;
+    expected += isSameOrBefore(today, sunday) ? counted : goal;
   }
   return { hits, expected, pct: expected ? Math.round((hits / expected) * 100) : null };
 }
@@ -127,6 +135,7 @@ export function cellState(a: Activity, date: DateKey, today: DateKey, L: LogLook
   const st = L(a.id, date);
   if (st) return st;
   if (!inWindow(a, date)) return 'none';
+  if (isPaused(a, date)) return 'paused';
   if (!isDue(a, date, L)) return 'none';
   const future = isBefore(today, date);
   if (a.freq.type === 'perWeek') return future ? 'flex-future' : 'flex';
@@ -137,14 +146,15 @@ export function cellState(a: Activity, date: DateKey, today: DateKey, L: LogLook
 
 /** Cell state for a future day, using a projected lookup (see `projectedLookup`). */
 export function futureState(a: Activity, date: DateKey, PL: LogLookup): CellState {
+  if (inWindow(a, date) && isPaused(a, date)) return 'paused';
   if (!inWindow(a, date) || !isDue(a, date, PL)) return 'none';
   return a.freq.type === 'perWeek' ? 'flex-future' : 'future';
 }
 
-/** The future is never editable; flexible days and already-logged days always are. */
+/** The future is never editable; flexible days and already-logged days always are. A paused day with no log is not (TR-167). */
 export function isEditable(a: Activity, date: DateKey, today: DateKey, L: LogLookup): boolean {
   if (isBefore(today, date) || !inWindow(a, date)) return false;
-  return a.freq.type === 'perWeek' || isDue(a, date, L) || !!L(a.id, date);
+  return (a.freq.type === 'perWeek' && !isPaused(a, date)) || isDue(a, date, L) || !!L(a.id, date);
 }
 
 /** Tap order on a cell: empty → done → minimum → skipped → empty. */

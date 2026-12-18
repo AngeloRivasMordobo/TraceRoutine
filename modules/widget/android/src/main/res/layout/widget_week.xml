@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's small size (TR-91): the week. The seven letters stand over the seven columns of the picture under
+     them: the column the two share is as wide as the picture, and the letters split it evenly. Every colour, size and
+     text is given by Widgets.kt, from the sheet; as it is here, it is the ground alone. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+
+  <ImageView
+    android:id="@+id/widget_ground"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/widget_ground" />
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <FrameLayout
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1">
+
+      <LinearLayout
+        android:id="@+id/widget_days"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:orientation="vertical">
+
+        <!-- A screen reader is told what is left today (Widgets.kt), not seven letters. -->
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:importantForAccessibility="noHideDescendants"
+          android:orientation="horizontal">
+
+        <TextView
+          android:id="@+id/widget_letter_0"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_1"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_2"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_3"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_4"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_5"
+          style="@style/WidgetLetter" />
+        <TextView
+          android:id="@+id/widget_letter_6"
+          style="@style/WidgetLetter" />
+        </LinearLayout>
+
+        <ImageView
+          android:id="@+id/widget_cells"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="3dp"
+          android:adjustViewBounds="true"
+          android:importantForAccessibility="no" />
+      </LinearLayout>
+
+      <TextView
+        android:id="@+id/widget_empty"
+        style="@style/WidgetWords"
+        android:layout_gravity="center" />
+    </FrameLayout>
+
+    <TextView
+      android:id="@+id/widget_locked"
+      style="@style/WidgetWords"
+      android:layout_gravity="center_horizontal"
+      android:layout_marginTop="4dp"
+      android:ellipsize="end"
+      android:fontFamily="sans-serif-medium"
+      android:maxLines="1" />
+  </LinearLayout>
+</FrameLayout>

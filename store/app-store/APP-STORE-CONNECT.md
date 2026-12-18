@@ -6,7 +6,7 @@ Este archivo dice qué hay introducido en App Store Connect para TraceRoutine, c
 - **Estado del registro**: `parcialmente introducido` (es `record.status` en el JSON; el test exige que coincidan, que con `introducido` ningún campo siga `pendiente de introducir` y con `parcialmente introducido` alguno lo esté, y que `record.build` sea el build más reciente de la columna Estado). La 1.0.0 está introducida; los campos de la 1.0.1 (§8.3) están `pendiente de introducir`, y el registro vuelve a `introducido` cuando estén todos.
 - **Estado a 22 de octubre de 2026**: Angelo introdujo la ficha completa la noche del 21 de octubre de 2026 (hora local de Angelo, AST, UTC−4). `eas submit` creó el registro de la app, así que el idioma principal es **Inglés (EE. UU.)**, y es la **única localización introducida**: las tres apps de Mordobo van solo en inglés en el App Store. Las secciones es-MX y es-ES de [`LISTING.md`](LISTING.md) son **borradores no introducidos** (la app sí es bilingüe). Se le indicó guardar, "Add for Review" y "Submit for Review"; falta que confirme que se envió (verificar). Lo que queda sin confirmar está en [Pendiente de verificar](#pendiente-de-verificar); cada campo de esta app que sigue en (verificar) (§2–§11) tiene además su línea en `record.pending` del JSON, y el test exige las dos cosas en los dos sentidos.
 - **Estado a 28 de noviembre de 2026**: la 1.0.0 está **publicada en el App Store desde el 4 de noviembre de 2026**. Comprobado el 28 de noviembre de 2026 en la ficha pública, con la API de búsqueda de Apple (`curl "https://itunes.apple.com/lookup?id=6825586710"`), y no entrando en App Store Connect: `trackName` TraceRoutine, `sellerName` MORDOBO TECHNOLOGIES LLC, `bundleId` `app.traceroutine`, versión 1.0.0, `releaseDate` 2026-11-04T08:00:00Z, `currentVersionReleaseDate` 2026-11-04T21:16:43Z, categoría Productivity, clasificación 4+, idiomas EN y ES, precio 0 y la ficha `https://apps.apple.com/us/app/traceroutine/id6825586710`. Su `trackId`, 6825586710, es el Apple ID de la app (§3). Así que la 1.0.0 se envió a revisión y App Review la aprobó, y con la publicación automática (§10) salió ese día. Lo que muestra App Store Connect sigue sin verse: el envío a revisión de §10 y el resto de [Pendiente de verificar](#pendiente-de-verificar) siguen en (verificar).
-- **Versión 1.1**: en desarrollo en la rama local `feat/v1.1`, sin fecha, sin build y sin nada introducido (2 de diciembre de 2026). Lo que cambiará en App Store Connect cuando se prepare para salir está en [§8.4](#84-versión-11-en-desarrollo-en-featv11-sin-fecha); hasta entonces no se toca nada, y el JSON, `LISTING.md`, las capturas y las páginas públicas siguen describiendo la 1.0.1.
+- **Versión 1.1**: en desarrollo en la rama `feat/v1.1` (pull request 8, en borrador, desde el 17 de diciembre de 2026), sin fecha, sin build y sin nada introducido (2 de diciembre de 2026). Lo que cambiará en App Store Connect cuando se prepare para salir está en [§8.4](#84-versión-11-en-desarrollo-en-featv11-sin-fecha); hasta entonces no se toca nada, y el JSON, `LISTING.md`, las capturas y las páginas públicas siguen describiendo la 1.0.1.
 - **Al introducir o cambiar algo**, el mismo día: poner su estado en `introducido AAAA-MM-DD · build <versión> (<número>)`, anotar el valor exacto si no es el de `LISTING.md` (y por qué), quitar `(verificar)` cuando esté confirmado, añadir una línea al [historial](#historial) y actualizar `record` en [`app-store-declarations.json`](app-store-declarations.json) (`status`, `enteredOn`, `build`, `updatedOn`, `pending`).
 - **Textos largos**: no se copian aquí. Cada campo dice qué bloque de `LISTING.md` se pegó: el recuadro ```` ```text ```` bajo `### <Campo>` dentro de la sección `## <idioma>` (por ejemplo `## en-US` → `### Description`). Cuando lo introducido difiere de `LISTING.md`, se indica.
 - **Lo que el código puede comprobar** está en [`app-store-declarations.json`](app-store-declarations.json). `src/release/appStoreDeclarations.test.ts` lo deriva otra vez del código (la configuración de Expo resuelta para producción, las dependencias, `analyticsAllowed`, `showsPro`, los idiomas, los enlaces, las cifras de las reglas de negocio, las pantallas que ofrecen cada función, el motor, el planificador de avisos, el respaldo y las dos series de capturas) y, si algo deja de coincidir, falla diciendo qué cambiar en App Store Connect y aquí. Cada clave tiene su fila en [Qué depende de qué](#qué-depende-de-qué). El mismo test comprueba, palabra por palabra (`CLAIMS`), cada frase de "sin cuenta" y de "tus datos se quedan en tu dispositivo"; frase por frase (`STATEMENTS`), cada función y cada cifra que cita la ficha; que ninguna cifra de los textos introducidos quede sin derivar del código; y que las etiquetas citadas en las notas existen en `src/i18n/en.json`. Las cifras de Estadísticas se miden ejecutando su código, no leyendo una constante. Las frases introducidas que el build 1.0.0 (1) no cumple están, tal cual, en `KNOWN_ISSUES` y en [Fallos conocidos](#fallos-conocidos-del-build-100-1). La tabla [Qué dice la ficha](#qué-dice-la-ficha-y-qué-lo-hace-verdad) lleva cada frase al código y a los campos que cambian.
@@ -196,7 +196,7 @@ Los anuncios (TR-165, decisión del dueño del 2026-12-13: un banner de Google A
 
 ### 8.4 Versión 1.1 (en desarrollo en `feat/v1.1`, sin fecha)
 
-**No hay nada introducido, y nada cambia en App Store Connect hasta que la 1.1 se prepare para salir.** La 1.1 es la rama local `feat/v1.1`, hecha sobre la de la 1.0.1 y todavía sin revisión en dispositivo (2 de diciembre de 2026, TR-12). `app.json`, el JSON de declaraciones, `LISTING.md`, las capturas, la política y la página de soporte siguen describiendo la 1.0.1, y ningún test de las tiendas mira esta sección. Aquí se apunta lo que el dueño tendrá que tocar ese día, agrupado por dónde se toca, para que no se descubra al enviar.
+**No hay nada introducido, y nada cambia en App Store Connect hasta que la 1.1 se prepare para salir.** La 1.1 es la rama `feat/v1.1` (pull request 8, en borrador), hecha sobre la de la 1.0.1 y todavía sin revisión en dispositivo (2 de diciembre de 2026, TR-12). `app.json`, el JSON de declaraciones, `LISTING.md`, las capturas, la política y la página de soporte siguen describiendo la 1.0.1, y ningún test de las tiendas mira esta sección. Aquí se apunta lo que el dueño tendrá que tocar ese día, agrupado por dónde se toca, para que no se descubra al enviar.
 
 Las tablas de esta sección no tienen columna Estado a propósito: no son campos `pendiente de introducir`, así que el registro vuelve a `introducido` con la 1.0.1 sin esperar a la 1.1. Cuando la 1.1 se abra (`app.json` → `expo.version`), en ese mismo PR esta sección pasa a ser su lista de campos con Estado, como el §8.3 lo es de la 1.0.1, y con ella cambian el JSON, `LISTING.md`, las capturas y las páginas públicas.
 
@@ -204,7 +204,7 @@ Qué trae la rama, visto desde iOS:
 
 - **Se ve en iOS** (no es de Pro): compartir el mes como imagen, una vez cada mes (TR-92); ánimo y sueño, opcional y apagado al instalar (TR-95); las rutinas (TR-94); y las opciones de Apariencia (TR-98).
 - **No se ve en iOS**: las plantillas (TR-93) y las estadísticas avanzadas con sus rachas opcionales (TR-97) son de Pro. En iOS nadie tiene Pro ni se dibuja nada de Pro (`proAccess` da `hidden`, `src/store/entitlements.ts`) hasta que exista la compra. El editor en una frase (TR-98) está apagado en todo build de tienda.
-- **No está hecho**: el widget (TR-91) y la compra de Pro (TR-96). Con TR-96 cambia mucho más que esta lista: compras, precio, App Privacy y todo lo que hoy dice que iOS no vende nada.
+- **No está hecho**: la compra de Pro (TR-96). El widget (TR-91) está hecho sobre la 1.2 y apagado en iOS ([§8.5](#85-versión-12-en-desarrollo-en-featv12-sin-fecha)). Con TR-96 cambia mucho más que esta lista: compras, precio, App Privacy y todo lo que hoy dice que iOS no vende nada.
 
 **Ficha, Novedades y notas para la revisión**
 
@@ -269,6 +269,38 @@ Qué trae la rama, visto desde iOS:
 | `docs/index.html`: "Medimos la constancia sobre los días que tocaban, no rachas." / "We measure consistency over the days that were due, not streaks." (y el onboarding de la app, `onboarding.step2Note`) | Sigue siendo verdad: es lo que mide la app, y `src/stats/streakPlaces.test.ts` exige que el onboarding lo siga diciendo | La misma decisión que el Texto promocional, con TR-96 |
 
 Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsageDescriptions` (Fotos), `ageRatingAnswers` y `ageRating` (si la respuesta de salud cambia), `screenshotsPerLocale` (si cambia el número de capturas) y las que pidan las líneas nuevas de la ficha. No se toca ninguna hasta ese PR: un cambio en el JSON es un cambio que Angelo hace en App Store Connect.
+
+### 8.5 Versión 1.2 (en desarrollo en `feat/v1.2`, sin fecha)
+
+**No hay nada introducido.** Es la rama `feat/v1.2`, hecha sobre la de la 1.1 (16 de diciembre de 2026; pull request 9, en borrador, desde el 17). Como el §8.4, apunta lo que habrá que tocar el día que salga.
+
+| Qué trae | Qué cambia en App Store Connect |
+|---|---|
+| Pausas, áreas y un recordatorio por rutina (TR-167, TR-169, TR-170) | Ninguna declaración. Se pueden contar en Novedades y en la Descripción; son gratis. Las áreas salen en Hoy, Mes y Estadísticas solo con dos en uso, así que las capturas no cambian con los datos de ejemplo |
+| Temporizador (TR-168) | Ninguna declaración: usa las notificaciones locales que la app ya pide |
+| Recordatorio que aprende la hora (TR-171) | Ninguna declaración: las horas no salen del teléfono. App Privacy sigue en "Data Not Collected" |
+| "Pausas" en Ajustes | La captura 08 (Ajustes) cambia con la fila nueva |
+| Siri y Atajos (TR-172) | Ninguna declaración: App Privacy sigue igual, y el build no gana permisos, claves del Info.plist ni modos en segundo plano. La captura 08 (Ajustes) gana la fila "Siri y Atajos". Las notas para la revisión pueden decir dónde están los atajos, y toda frase de la ficha sobre Siri necesita su entrada en `STATEMENTS` |
+| Widget de la pantalla de inicio (TR-91, Pro), **apagado**: ningún perfil de EAS define `IOS_WIDGET` | Nada mientras siga apagado: el build no lleva la extensión ni el grupo de apps (`widgetConfig.test.ts` lo comprueba). El módulo de la app que le deja los datos sí va en el build y no hace nada sin ese grupo |
+| Apple Salud (TR-101), **apagada**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagada: el build no lleva el permiso, la librería ni la pantalla (`storeConfig.test.ts` lo comprueba) |
+
+**El día que un build de tienda encienda Apple Salud** (`EXPO_PUBLIC_HEALTH=1`), que debería ser el mismo en que Pro se venda en iOS, porque sin Pro nadie llega a la función que se declara:
+
+1. Cuenta de desarrollador: activar HealthKit en el App ID y renovar el perfil de aprovisionamiento.
+2. Clasificación por edad → "Health or wellness topics": de No a Sí, con la edad que resulte.
+3. Notas para la revisión: quitar "reads no health data (no HealthKit)" y decir dónde está la función y qué lee.
+4. App Privacy: los datos no salen del teléfono, así que "Data Not Collected" puede seguir. Confirmarlo al volver a publicar.
+5. `docs/privacy.html` y `docs/support.html`, en los dos idiomas: qué se lee, solo si se enlaza una actividad, que no se envía, y cómo quitar el permiso.
+6. `app-store-declarations.json`: `readsHealthData`, la clasificación por edad y el texto del permiso. Las pruebas fallan en esos cuatro puntos con la variable puesta.
+7. Decidir antes lo de la copia de iCloud ([`v1.2-decisiones.md`](../../docs/v1.2-decisiones.md)).
+
+**El día que un build de tienda lleve el widget** (`IOS_WIDGET=1`), que debería ser el mismo en que Pro se venda en iOS, o antes solo si el dueño decide darlo gratis en iPhone, porque la galería de widgets de iOS lo enseña a todo el mundo y la app no puede decir "Pro" allí:
+
+1. Cuenta de desarrollador: registrar el grupo de apps `group.app.traceroutine` y el identificador `app.traceroutine.widget`, con su perfil de aprovisionamiento. EAS lo pide al hacer el build; el equipo de Apple va en la variable `APPLE_TEAM_ID`, nunca en el repositorio.
+2. App Privacy: sigue igual. El widget no usa la red ni lleva anuncios, y lee solo lo que la app le deja en el teléfono.
+3. Ficha y Novedades: toda frase sobre el widget necesita su entrada en `STATEMENTS`. Capturas: decidir si una enseña el widget.
+4. Notas para la revisión: decir cómo se añade (mantener presionada la pantalla de inicio → "+" → TraceRoutine) y que el círculo marca el día sin abrir la app.
+5. `docs/support.html`, en los dos idiomas: cómo añadirlo y qué hace el círculo.
 
 ## 9. Información para la revisión (App Review Information)
 

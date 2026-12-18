@@ -3,17 +3,21 @@
  * to the persister (SQLite on device). `bootstrapStore()` loads everything once.
  */
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, todayKey, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState } from '../engine';
+import { DEFAULT_GRACE_DAYS, isBefore, isGraceDays, isHit, nextLogState, resumedOn, todayKey, withoutPause, withPause, type Activity, type DateKey, type GraceDays, type Log, type LogLookup, type LogState, type Pause } from '../engine';
 import { isLang, langFromLocales, resolveLang, setLang as setI18nLang, type Lang } from '../i18n';
 import { deviceLocaleTags } from '../i18n/device';
 import { appearanceSettings, DEFAULT_APPEARANCE, readAppearance, type AccentMode, type Appearance, type CellStyle, type TodayLayout } from '../ui/appearance';
 import type { ThemeMode } from '../ui/theme';
 import { createMemoryPersister, createPersister, type Persister, type Snapshot } from '../data/persistence';
 import { setAnalyticsOptOut } from '../analytics';
+import { readUndone, withUndone } from '../health/undone';
 import { isTab, type TabKey } from '../navigation/links';
 import type { QaSeed } from '../navigation/qaSeed';
 import { QA_BUILD } from '../qa';
+import { clockTime, declinedAt, forgotten, readHours, withoutTime, withTime, type Hours } from '../reminders/learnedHour';
 import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } from '../routines/routineModel';
+import { liveTimer, minutesRun, newTimer, readTimer, toggled, valueWith, type ActivityTimer } from '../timer/timerModel';
+import { areaOf, type Area } from '../areas/areas';
 import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
 import { setProForQa } from './entitlements';
 import { setEditorVariantForQa } from './experiments';
@@ -45,6 +49,12 @@ export interface AppState extends Appearance {
   dailyNotes: Record<DateKey, DailyNote>;
   /** The routines, in the user's order (TR-94). Never changed in place: each change makes a new list. */
   routines: readonly Routine[];
+  /** The countdown of an activity logged in minutes (TR-168), as it is kept; `appStore.timer()` gives the one to show. */
+  timer: ActivityTimer | null;
+  /** The area of life picked over the lists (TR-169), in memory only: each launch shows everything. `useShownArea` reads it. */
+  area: Area | null;
+  /** When each activity has been logged lately (TR-171), to offer moving its reminder. On the phone alone. */
+  hours: Hours;
 }
 
 const logKey = (activityId: string, date: DateKey) => `${activityId}|${date}`;
@@ -68,6 +78,9 @@ let state: AppState = {
   wellness: false,
   dailyNotes: {},
   routines: [],
+  timer: null,
+  area: null,
+  hours: {},
 };
 let persister: Persister = createMemoryPersister();
 /** iOS: a language chosen in Settings → TraceRoutine → Language after an in-app pick wins (see `resolveLang`). */
@@ -88,6 +101,11 @@ let pinnedToday: DateKey | null = null;
  * button is tapped, and a change tells no listener.
  */
 let lastShareMonth: string | null = null;
+/**
+ * The days the user emptied on an activity linked to the phone's health store (TR-101, src/health/undone.ts), which its
+ * checks leave empty. Like `lastTab` it is not in `AppState`: only the checks read it.
+ */
+let healthUndone: ReadonlySet<string> = new Set();
 
 /** The grace days a setting holds ("0", "1" or "2"), or the default for anything else. */
 function readGrace(value: string | undefined): GraceDays {
@@ -104,6 +122,9 @@ async function saveLang(lang: Lang): Promise<void> {
 }
 
 const listeners = new Set<() => void>();
+/** Told as everything is wiped, before the screens change (`onWipe`). */
+const wipeListeners = new Set<() => void>();
+const wiped = () => wipeListeners.forEach((l) => l());
 function emit(next: Partial<AppState>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
@@ -120,6 +141,41 @@ function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedI
 }
 
 const byDay = (notes: readonly DailyNote[]): Record<DateKey, DailyNote> => Object.fromEntries(notes.map((n) => [n.date, n]));
+
+/**
+ * Changes the activities of `ids`, each by `change`, in one step: the screens change once, so the reminders are planned
+ * once, and the database takes them in one write, all or none (TR-167). Nothing happens when none changes.
+ */
+function changeActivities(ids: readonly string[], change: (a: Activity) => Activity): void {
+  const changed: Activity[] = [];
+  const activities = state.activities.map((a) => {
+    const next = ids.includes(a.id) ? change(a) : a;
+    if (next !== a) changed.push(next);
+    return next;
+  });
+  if (!changed.length) return;
+  emit({ activities });
+  void persister.importAll({ wipe: false, settings: {}, activities: changed, logs: [] });
+}
+
+/** Keeps `timer`, or none, in the state and in the settings. */
+function saveTimer(timer: ActivityTimer | null): void {
+  emit({ timer });
+  void persister.setSetting('timer', timer ? JSON.stringify(timer) : '');
+}
+
+/** Keeps the hours activities are logged at (TR-171) in the state and in the settings, when they changed. */
+function saveHours(hours: Hours): void {
+  if (hours === state.hours) return;
+  emit({ hours });
+  void persister.setSetting('hours', JSON.stringify(hours));
+}
+
+/** The phone's clock as "HH:MM". */
+function timeNow(): string {
+  const now = new Date();
+  return clockTime(now.getHours() * 60 + now.getMinutes());
+}
 
 /** `os` is `Platform.OS`, passed in so the store stays free of React Native (and testable in Node). */
 export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Promise<void> {
@@ -146,6 +202,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   setAnalyticsOptOut(snap.settings.analyticsOptOut === '1');
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
   lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
+  healthUndone = readUndone(snap.settings.healthUndone);
   emit({
     ready: true,
     lang,
@@ -164,6 +221,8 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     wellness: snap.settings.wellness === '1',
     dailyNotes: byDay(snap.dailyNotes ?? []),
     routines: tidyRoutines(snap.routines ?? [], new Set(activities.map((a) => a.id))),
+    timer: readTimer(snap.settings.timer),
+    hours: readHours(snap.settings.hours),
   });
 }
 
@@ -184,11 +243,22 @@ export function ensureStore(seedSamples = __DEV__, os = 'unknown'): Promise<void
   return firstLoad;
 }
 
+/** The area to show once `added` are created (TR-169): the one picked, unless it would hide one of them. */
+const areaShowing = (added: readonly Activity[]): Area | null => (added.every((a) => areaOf(a) === state.area) ? state.area : null);
+
 export const appStore = {
   getState: () => state,
   subscribe(l: () => void) {
     listeners.add(l);
     return () => listeners.delete(l);
+  },
+  /**
+   * Told when everything is deleted or replaced (Delete all data, a backup's Replace, a QA seed): what waits outside
+   * the database, the days marked from Siri or the launcher (TR-172), belonged to what was here and goes with it.
+   */
+  onWipe(l: () => void) {
+    wipeListeners.add(l);
+    return () => { wipeListeners.delete(l); };
   },
   refreshToday() {
     const today = pinnedToday ?? todayKey();
@@ -219,11 +289,13 @@ export const appStore = {
       ...(onboarded ? { onboarded: '1' } : {}),
     };
     await persister.importAll({ wipe: true, settings, activities, logs });
+    wiped();
     pinnedToday = seed.today;
     setProForQa(seed.pro);
     setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
     lastShareMonth = null;
+    healthUndone = new Set();
     setI18nLang(seed.lang);
     emit({
       today: seed.today,
@@ -242,6 +314,9 @@ export const appStore = {
       wellness: false,
       dailyNotes: {},
       routines: [], // the wipe took them
+      timer: null,
+      area: null,
+      hours: {},
     });
   },
   setLang(lang: Lang) {
@@ -322,8 +397,34 @@ export const appStore = {
     const keepValue = 'value' in extra || prev?.value == null || !isHit(prev.state) || !isHit(next) ? {} : { value: prev.value };
     if (next) logs[key] = { activityId, date, state: next, ...keepNote, ...keepValue, ...extra };
     else delete logs[key];
-    emit({ logs });
-    return persister.setLog(activityId, date, next, next ? logs[key] : {});
+    // Emptied by the user: the health checks leave that day alone (TR-101). Any other log made here has no `origin`, so
+    // one Health had made is the user's from now on.
+    if (!next && state.activities.some((a) => a.id === activityId && a.health)) {
+      healthUndone = withUndone(healthUndone, key, state.today);
+      void persister.setSetting('healthUndone', JSON.stringify([...healthUndone]));
+    }
+    // The hour it is logged at (TR-171): only a day marked on the day itself says when it is usually done, and only an
+    // activity with a reminder has one to move.
+    const timed = date === state.today && !!state.activities.find((a) => a.id === activityId)?.reminder;
+    const hours = !timed ? state.hours : isHit(next) ? withTime(state.hours, activityId, date, timeNow()) : withoutTime(state.hours, activityId, date);
+    const learned = hours !== state.hours;
+    emit({ logs, hours });
+    const written = persister.setLog(activityId, date, next, next ? logs[key] : {});
+    if (learned) void persister.setSetting('hours', JSON.stringify(hours));
+    return written;
+  },
+  /** The days the user emptied that a health check must leave empty (TR-101), as `logKey` writes them. */
+  healthUndone(): ReadonlySet<string> {
+    return healthUndone;
+  },
+  /**
+   * Logs what the phone's health store confirmed (TR-101), all in one step: the screens change once, so the reminders
+   * are planned once. `healthLogs` (src/health/health.ts) picked the days on the state as it is now, so nothing the
+   * user logged or undid is among them.
+   */
+  logFromHealth(found: readonly Log[]): Promise<void> {
+    emit({ logs: { ...state.logs, ...Object.fromEntries(found.map((l) => [logKey(l.activityId, l.date), l])) } });
+    return persister.importAll({ wipe: false, settings: {}, activities: [], logs: [...found] });
   },
   /**
    * The Month grid's tap (TR-51): the day's next state in done → minimum → skipped → empty, which it returns. A
@@ -359,9 +460,12 @@ export const appStore = {
   },
   upsertActivity(a: Activity) {
     const i = state.activities.findIndex((x) => x.id === a.id);
+    const was = state.activities[i]?.reminder ?? null;
     const activities = i >= 0 ? state.activities.map((x) => (x.id === a.id ? a : x)) : [...state.activities, a];
-    emit({ activities });
+    emit({ activities, ...(i < 0 ? { area: areaShowing([a]) } : {}) });
     void persister.saveActivity(a);
+    // A reminder that changes starts over: the usual hour is learned against the new one (TR-171).
+    if (i >= 0 && state.hours[a.id] && (a.reminder ?? null) !== was) saveHours(forgotten(state.hours, a.id));
   },
   /**
    * Several new activities at once, as a template creates them (TR-93): all of them, or none (false) when the limit
@@ -376,7 +480,7 @@ export const appStore = {
       if (passesActiveLimit(activities, a, state.today)) return false;
       activities = [...activities.filter((x) => x.id !== a.id), a];
     }
-    emit({ activities });
+    emit({ activities, area: areaShowing(list) });
     void persister.importAll({ wipe: false, settings: {}, activities: [...list], logs: [] });
     return true;
   },
@@ -395,6 +499,18 @@ export const appStore = {
     appStore.upsertActivity(next);
     return true;
   },
+  /** Pauses those activities over `pause` (TR-167): none of its days is due, reminded of or counted. Joined with a pause it touches. */
+  pauseActivities(ids: readonly string[], pause: Pause) {
+    changeActivities(ids, (a) => withPause(a, pause));
+  },
+  /** Resumes those activities today (TR-167): the pause they are in ended yesterday, its days kept paused. */
+  resumeActivities(ids: readonly string[]) {
+    changeActivities(ids, (a) => resumedOn(a, state.today));
+  },
+  /** Takes `pause` away from those activities, as if it had never been (TR-167): its days are due again, the past ones too. */
+  removePause(ids: readonly string[], pause: Pause) {
+    changeActivities(ids, (a) => withoutPause(a, pause));
+  },
   /**
    * Deletes an activity with its history. It also leaves every routine it was a step of, and a routine left with no
    * step is deleted (TR-94): the database does the same as it deletes the activity.
@@ -402,6 +518,7 @@ export const appStore = {
   deleteActivity(id: string) {
     const logs = Object.fromEntries(Object.entries(state.logs).filter(([, l]) => l.activityId !== id));
     emit({ activities: state.activities.filter((a) => a.id !== id), logs, routines: withoutActivity(state.routines, id) });
+    saveHours(forgotten(state.hours, id));
     void persister.deleteActivity(id);
   },
   /**
@@ -429,6 +546,53 @@ export const appStore = {
     if (routines === state.routines) return;
     emit({ routines });
     void persister.saveRoutines(routines);
+  },
+  /** Shows the activities of one area on Today, Month and Stats (TR-169), or of all of them with null. */
+  setArea(area: Area | null) {
+    emit({ area });
+  },
+  /** The timer there is to show (TR-168): none once its activity is gone, archived or no longer logged in minutes. */
+  timer(): ActivityTimer | null {
+    return liveTimer(state.timer, state.activities);
+  },
+  /** Starts a countdown of `minutes` for that activity, which will log today. It takes the place of any other. */
+  startTimer(activityId: string, minutes: number, now: number) {
+    saveTimer(newTimer(activityId, state.today, minutes, now));
+  },
+  /** Pauses the timer, or lets it count again. */
+  toggleTimer(now: number) {
+    const timer = appStore.timer();
+    if (timer) saveTimer(toggled(timer, now));
+  },
+  /** Drops the timer and logs nothing. */
+  discardTimer() {
+    if (state.timer) saveTimer(null);
+  },
+  /**
+   * Ends the timer and logs its day done with the minutes it ran, on top of the ones the day has (`valueWith`). Says
+   * what it logged, or null when there was nothing to log.
+   */
+  finishTimer(now: number): { activity: Activity; minutes: number } | null {
+    const timer = appStore.timer();
+    const activity = timer && state.activities.find((a) => a.id === timer.activityId);
+    const minutes = timer ? minutesRun(timer, now) : 0;
+    if (!timer || !activity || !minutes) {
+      appStore.discardTimer();
+      return null;
+    }
+    const value = valueWith(state.logs[logKey(activity.id, timer.date)] ?? null, minutes);
+    saveTimer(null);
+    void appStore.setLog(activity.id, timer.date, 'done', { value });
+    return { activity, minutes };
+  },
+  /** Takes Today's offer (TR-171): that activity's reminder comes at `time` from now on. */
+  moveReminder(activityId: string, time: string) {
+    const a = state.activities.find((x) => x.id === activityId);
+    if (a) appStore.upsertActivity({ ...a, reminder: time });
+  },
+  /** Turns it down: not offered again until the usual hour is far from that one too. */
+  declineHour(activityId: string, time: string) {
+    saveHours(declinedAt(state.hours, activityId, time));
   },
   setMorningSummary(morningSummary: boolean) {
     emit({ morningSummary });
@@ -522,9 +686,12 @@ export const appStore = {
       seeded: '1',
       lastTab,
       ...(lastShareMonth ? { lastShareMonth } : {}),
+      ...(healthUndone.size ? { healthUndone: JSON.stringify([...healthUndone]) } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
-    emit({ activities: [...byId.values()], logs, dailyNotes, routines });
+    if (mode === 'replace') wiped();
+    // A Replace wiped the settings, the timer's and the hours' with them.
+    emit({ activities: [...byId.values()], logs, dailyNotes, routines, ...(mode === 'replace' ? { timer: null, hours: {} } : {}) });
     return archived;
   },
   /**
@@ -542,10 +709,12 @@ export const appStore = {
     // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
+    healthUndone = new Set(); // the days went with the activities
+    wiped();
     // Streaks go back to off and one grace day, as the settings just deleted will read at the next launch (TR-97).
     // The days' moods and hours of sleep go with the rest, and the switch is off again, as the database now has it
     // (TR-95). The routines go with their activities (TR-94).
-    emit({ activities: [], logs: {}, routines: [], onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
+    emit({ activities: [], logs: {}, routines: [], timer: null, area: null, hours: {}, onboarded: false, hintDismissed: false, proInterest: false, streaks: false, streakGrace: DEFAULT_GRACE_DAYS, wellness: false, dailyNotes: {} });
   },
 };
 
@@ -584,6 +753,11 @@ export function useDailyNote(date: DateKey): DailyNote | null {
 
 export function useActivity(id: string | undefined): Activity | undefined {
   return useAppStore((s) => s.activities.find((a) => a.id === id));
+}
+
+/** The timer there is to show (TR-168). */
+export function useTimer(): ActivityTimer | null {
+  return useAppStore(() => appStore.timer());
 }
 
 export function useRoutine(id: string | undefined): Routine | undefined {

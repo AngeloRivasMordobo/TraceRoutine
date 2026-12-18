@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The widget's ground before the app has left it a sheet: the dark theme's (src/ui/tokens.ts; storeConfig.test.ts
+       keeps them the same). Every other colour comes from the sheet. -->
+  <color name="widget_ground">#161826</color>
+  <!-- Its corners before Android 12, which has a radius of its own for widgets (values-v31). -->
+  <dimen name="widget_radius">16dp</dimen>
+
+  <!-- A weekday's letter over its column: the seven split the width of the cells under them evenly. -->
+  <style name="WidgetLetter">
+    <item name="android:layout_width">0dp</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:layout_weight">1</item>
+    <item name="android:gravity">center</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:maxLines">1</item>
+  </style>
+
+  <!-- The words a widget carries instead of its days, or under them. -->
+  <style name="WidgetWords">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:gravity">center</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:visibility">gone</item>
+  </style>
+</resources>

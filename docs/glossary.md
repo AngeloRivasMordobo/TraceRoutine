@@ -1,6 +1,6 @@
 # Glossary (TR-74)
 
-The same seven state words everywhere: Today, the grid, the legend, the sheets, notifications and stores.
+The same state words everywhere: Today, the grid, the legend, the sheets, notifications and stores.
 
 | Key | Español | English | Meaning |
 |---|---|---|---|
@@ -11,6 +11,7 @@ The same seven state words everywhere: Today, the grid, the legend, the sheets, 
 | `missed` | no hecha | not done | Was due in the past, no log. Counts as a miss. Drawn as a neutral outline, firmer than an off day's, no red. |
 | `future` | toca | due | Will be due on a future day (projected for relative rules). |
 | `flex` | disponible | available | Flexible rule ("3 times a week"): the day is available, not required. |
+| `paused` | en pausa | paused | Inside a pause: a trip, an illness, a break (TR-167). Not due, not reminded of, and counted neither for nor against. Drawn as two upright bars on an off day's hairline. |
 | `none` | no toca | off day | Not due. A faint hairline, well under a missed day's outline. Off days never hurt you. |
 
 The drawings above are the default cell style's, "Filled". Settings → Appearance offers two more (TR-98), and the words stay the same in all three: "Dots" draws each state as a circle, and "Outlined" draws a done day as a firm outline over a wash of its colour, the minimum as a dashed outline, and a skipped day as a neutral outline with its dash. `cellLook` in `src/ui/tokens.ts` draws the three.

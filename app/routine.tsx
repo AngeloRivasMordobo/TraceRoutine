@@ -4,6 +4,7 @@ import { Alert, BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSh
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@/src/i18n';
 import { holdDraft, type Draft } from '@/src/navigation/links';
+import { offerReminders } from '@/src/reminders/service';
 import { ROUTINE_ERROR_TEXT, routineErrors, type Routine } from '@/src/routines/routineModel';
 import { appStore, newRoutineId, useAppStore, useRoutine } from '@/src/store/appStore';
 import { Button } from '@/src/ui/components';
@@ -113,6 +114,8 @@ export default function RoutineScreen() {
     // The same verb from the button to the toast, which the list under this screen draws.
     showToast(t(existing ? 'editor.saved' : 'routines.created'));
     dismiss();
+    // A reminder only fires once the system allows notifications: the first time, explain and ask (TR-58).
+    if (draft.reminder) void offerReminders();
   };
   const cancel = () => (touched ? askDiscard() : dismiss());
   const remove = () => {

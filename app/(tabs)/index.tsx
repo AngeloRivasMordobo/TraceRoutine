@@ -1,23 +1,29 @@
 import { Link, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { track } from '@/src/analytics';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, FlatList, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { cycleStep, daysBetween, doneThisWeek, dueToday, isDue, isHit, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup } from '@/src/engine';
+import { cycleStep, daysBetween, doneThisWeek, dueToday, inWindow, isDue, isHit, isPaused, nextDue, pendingSince, startOfWeek, weekday, type Activity, type LogLookup, type PauseGroup } from '@/src/engine';
 import { formatDayMonth, formatRelativeDay, formatShortDate, freqLabel, t, weekdayNames } from '@/src/i18n';
-import { todayEntries, type TodayEntry } from '@/src/routines/routineModel';
+import { hourOffer, type HourOffer } from '@/src/reminders/learnedHour';
+import { clock, todayEntries, type TodayEntry } from '@/src/routines/routineModel';
 import { routineDetail } from '@/src/routines/routineText';
-import { appStore, useAppStore, useLog, useLogLookup } from '@/src/store/appStore';
+import { appStore, useActivity, useAppStore, useLog, useLogLookup, useTimer } from '@/src/store/appStore';
+import { counts, timeLeft, type ActivityTimer } from '@/src/timer/timerModel';
 import { AdSlot } from '@/src/ui/AdSlot';
 import type { TodayLayout } from '@/src/ui/appearance';
-import { Bar, Button, Card, Eyebrow, Kicker, Ring, Title, ToastHost } from '@/src/ui/components';
+import { AreaFilter, useShownActivities, useShownArea } from '@/src/ui/AreaFilter';
+import { Bar, Button, Card, Eyebrow, Kicker, Ring, TextLink, Title, ToastHost } from '@/src/ui/components';
 import { Sheet } from '@/src/ui/controls';
 import { haptic } from '@/src/ui/haptics';
+import { healthOrigin } from '@/src/ui/health/healthText';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { LogSheet } from '@/src/ui/LogSheet';
 import { pop, useReduceMotion } from '@/src/ui/motion';
+import { pauseNames, pausesByTime, pauseUntil } from '@/src/ui/pauses/pauseModel';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
+import { showToast } from '@/src/ui/toast';
 import { activityColor, focusRing, font, mix, PRESS_SCALE, pressScale, radius, rgba, space, stateFill, stateInk, TOUCH, track as trackEm } from '@/src/ui/tokens';
 import { WellnessPicker } from '@/src/ui/wellness/WellnessPicker';
 
@@ -63,19 +69,27 @@ export default function TodayScreen() {
   const th = useTheme();
   const today = useAppStore((s) => s.today);
   const activities = useAppStore((s) => s.activities);
+  // The area of life being shown (TR-169): what is due, the count and what comes next are its own. Routines, pauses and
+  // the timer are not a list to sort out, and stay.
+  const hours = useAppStore((s) => s.hours);
+  const morningSummary = useAppStore((s) => s.morningSummary);
+  const morningTime = useAppStore((s) => s.morningTime);
+  const area = useShownArea();
+  const shown = useShownActivities();
   const routines = useAppStore((s) => s.routines);
   const hintDismissed = useAppStore((s) => s.hintDismissed);
   const layout = useAppStore((s) => s.todayLayout);
   const blocks = layout === 'blocks';
   const wellness = useAppStore((s) => s.wellness);
+  const timer = useTimer();
   useAppStore((s) => s.lang);
   const L = useLogLookup();
   // Keyboard focus draws Nocturne's ring on every control here, as tokens.ts defines it (TR-150).
   const hintUi = usePressState();
 
   const due = useMemo(
-    () => dueToday(activities, today, L),
-    [activities, today, L],
+    () => dueToday(shown, today, L),
+    [shown, today, L],
   );
   // A reminder tapped on its body opens Today with `focus` (TR-152): its row scrolls into view and is ringed in its
   // colour for 2.5 s, then the param goes, so the next tap points it out again. Not due today: no row, no ring.
@@ -102,14 +116,21 @@ export default function TodayScreen() {
   const toStart = useMemo(() => todayEntries(routines, activities, today, L), [routines, activities, today, L]);
   /** Archived activities are gone from Today: with only those, the screen is empty, not a free day. */
   const hasActive = activities.some((a) => !a.archived);
+  // What is paused today (TR-167). With everything paused there is no free day to speak of: the card takes its place.
+  const paused = useMemo(() => pausesByTime(activities, today).now, [activities, today]);
+  const running = activities.filter((a) => !a.archived && inWindow(a, today));
+  const allPaused = running.length > 0 && running.every((a) => isPaused(a, today));
+  const pausedCard = paused.length > 0 && <PausedCard groups={paused} active={activities.filter((a) => !a.archived).length} all={allPaused} />;
+  // One reminder at a time that comes far from when its activity is logged (TR-171), over all of them, not one area's.
+  const offer = useMemo(() => hourOffer(activities, hours, { morningSummary, morningTime, routines }), [activities, hours, morningSummary, morningTime, routines]);
   const upcoming = useMemo(
     () =>
-      activities
+      shown
         .filter((a) => !a.archived && !isDue(a, today, L))
         .map((a) => ({ a, d: nextDue(a, today, L) }))
         .filter((x): x is { a: Activity; d: string } => !!x.d && daysBetween(today, x.d) <= 7)
         .sort((x, y) => daysBetween(y.d, x.d)),
-    [activities, today, L],
+    [shown, today, L],
   );
 
   return (
@@ -137,6 +158,7 @@ export default function TodayScreen() {
                 <Text style={[styles.count, { color: th.muted }]}>{t('today.doneOf', { done: doneCount, total: due.length })}</Text>
               )}
             </View>
+            <AreaFilter />
             {due.length > 0 ? (
               <>
                 <View style={styles.barWrap}>
@@ -157,10 +179,12 @@ export default function TodayScreen() {
                 )}
                 {toStart.map((entry) => <RoutineEntry key={entry.routine.id} entry={entry} />)}
               </>
+            ) : allPaused ? (
+              pausedCard
             ) : hasActive ? (
               <Card style={{ marginTop: space[8] }}>
-                <Eyebrow>{t('today.freeDay')}</Eyebrow>
-                <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.freeDayBody')}</Text>
+                <Eyebrow>{area ? t(`areas.${area}`) : t('today.freeDay')}</Eyebrow>
+                <Text style={[styles.freeTitle, { color: th.text }]}>{area ? t('areas.nothingToday', { area: t(`areas.${area}`) }) : t('today.freeDayBody')}</Text>
                 {upcoming[0] && <Text style={{ color: th.muted }}>{t('today.nextIs', { name: upcoming[0].a.name, when: formatRelativeDay(upcoming[0].d, today) })}</Text>}
               </Card>
             ) : (
@@ -171,6 +195,7 @@ export default function TodayScreen() {
                 <Text style={[styles.freeTitle, { color: th.text }]}>{t('today.emptyTitle')}</Text>
               </View>
             )}
+            {timer && <TimerEntry key={timer.activityId} timer={timer} />}
           </View>
         }
         renderItem={({ item: row }) =>
@@ -198,6 +223,8 @@ export default function TodayScreen() {
                 </Pressable>
               </View>
             )}
+            {!allPaused && pausedCard}
+            {offer && <HourCard offer={offer} />}
             <View style={{ marginTop: space[8] }}>
             {upcoming.length > 0 && <Eyebrow>{t('today.comingUp')}</Eyebrow>}
             {upcoming.map(({ a, d }) => <UpcomingRow key={a.id} a={a} d={d} today={today} />)}
@@ -218,6 +245,58 @@ export default function TodayScreen() {
       />
       <ToastHost />
     </SafeAreaView>
+  );
+}
+
+/**
+ * What is paused today and until when, each pause with "Resume" (TR-167): under the list, or in place of the free day
+ * when nothing is left to do because everything is paused.
+ */
+function PausedCard({ groups, active, all }: { groups: PauseGroup[]; active: number; all: boolean }) {
+  const th = useTheme();
+  const resume = (g: PauseGroup) => {
+    appStore.resumeActivities(g.activities.map((a) => a.id));
+    showToast(t('pauses.resumed'));
+  };
+  return (
+    <Card style={{ marginTop: space[8] }}>
+      <Eyebrow>{t('pauses.now')}</Eyebrow>
+      {all && <Text style={[styles.freeTitle, { color: th.text }]}>{t('pauses.allPaused')}</Text>}
+      {groups.map((g) => {
+        const names = pauseNames(g.activities, active);
+        return (
+          <View key={`${g.pause.from}|${g.pause.to}`} style={styles.pausedRow}>
+            <Text style={[styles.pausedText, { color: th.muted }]}>
+              <Text style={{ color: th.text }}>{names}</Text>
+              {` · ${pauseUntil(g.pause)}`}
+            </Text>
+            <TextLink testID={`today-resume-${g.pause.from}`} label={t('pauses.resume')} accessibilityLabel={t('pauses.resumeLabel', { names })} color={th.accent} onPress={() => resume(g)} style={styles.pausedAction} />
+          </View>
+        );
+      })}
+    </Card>
+  );
+}
+
+/**
+ * A reminder that comes far from when its activity is usually logged (TR-171), with the time it could come at instead.
+ * It changes only with "Move"; "Not now" puts the offer away.
+ */
+function HourCard({ offer: { activity, usual, from, to } }: { offer: HourOffer }) {
+  const th = useTheme();
+  const move = () => {
+    appStore.moveReminder(activity.id, to);
+    showToast(t('hours.moved', { time: to }));
+  };
+  return (
+    <Card style={{ marginTop: space[8] }}>
+      <Eyebrow>{t('editor.reminder')}</Eyebrow>
+      <Text style={[styles.hourText, { color: th.muted }]}>{t('hours.offer', { name: activity.name, usual, from })}</Text>
+      <View style={styles.hourActions}>
+        <TextLink testID="hour-move" label={t('hours.move', { time: to })} color={th.accent} onPress={move} style={styles.pausedAction} />
+        <TextLink testID="hour-keep" label={t('hours.keep')} color={th.muted} onPress={() => appStore.declineHour(activity.id, to)} style={styles.pausedAction} />
+      </View>
+    </Card>
   );
 }
 
@@ -244,6 +323,41 @@ function RoutineEntry({ entry }: { entry: TodayEntry }) {
       <Text style={[styles.routineName, { color: th.text }]}>
         {title}
         <Text style={[styles.routineDetail, { color: th.subtle }]}>{` · ${routineDetail(entry.steps, entry.minutes)}`}</Text>
+      </Text>
+      <UIIcon name="forward" color={th.faint} size={13} />
+    </Pressable>
+  );
+}
+
+/**
+ * The timer that is on (TR-168), with the time left, over the list: a tap opens it. It draws itself again each second,
+ * and the rest of Today stays as it is.
+ */
+function TimerEntry({ timer }: { timer: ActivityTimer }) {
+  const th = useTheme();
+  const router = useRouter();
+  const ui = usePressState();
+  const activity = useActivity(timer.activityId);
+  const [now, setNow] = useState(() => Date.now());
+  const counting = counts(timer, now);
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  if (!activity) return null;
+  const line = t(counting ? 'timer.left' : 'timer.stopped', { time: clock(timeLeft(timer, now)) });
+  return (
+    <Pressable
+      testID="today-timer"
+      accessibilityRole="button"
+      accessibilityLabel={`${activity.name}, ${line}`}
+      onPress={() => router.navigate({ pathname: '/timer', params: { activity: activity.id } })}
+      {...ui.handlers}
+      style={[styles.routine, { borderColor: th.accentLine, backgroundColor: stateFill(th, 'primary', ui) }, ui.focused && focusRing(th)]}>
+      <UIIcon name="timer" color={th.accentText} size={15} />
+      <Text style={[styles.routineName, { color: th.text }]}>
+        {activity.name}
+        <Text style={[styles.routineDetail, { color: th.subtle }]}>{` · ${line}`}</Text>
       </Text>
       <UIIcon name="forward" color={th.faint} size={13} />
     </Pressable>
@@ -349,6 +463,8 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   const checkUi = usePressState();
   const menuUi = usePressState();
   const hit = st === 'done' || st === 'min';
+  /** An activity logged in minutes can be timed (TR-168). */
+  const openTimer = a.record === 'minutes' ? () => router.navigate({ pathname: '/timer', params: { activity: a.id } }) : undefined;
 
   const pan = useMemo(() => {
     // The row springs back once let go; under Reduce Motion it is put back at once (TR-75).
@@ -394,7 +510,8 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   const pressedTint = reduceMotion ? stateFill(th, 'secondary', { pressed: checkUi.pressed }, st === 'done' ? { ground: color } : {}) : undefined;
   const tag = st ? t(`states.${st}`) : '';
   const next = st === 'skip' ? skippedNext(a, today, L) : null;
-  const line = st === 'skip' ? skippedSubtitle(next) : subtitle(a, today, L, !!st);
+  // A day the app logged from the phone's health store says so first, where the line is never cut (TR-101).
+  const line = st === 'skip' ? skippedSubtitle(next) : [healthOrigin(log, Platform.OS), subtitle(a, today, L, !!st)].filter(Boolean).join(' · ');
   // Opaque: the swipe-to-skip label sits behind this row. A skipped row used to fade as a whole, which let "SKIP" show
   // through; now its ground is the faded colour, still opaque, and only its contents fade. The row a tapped reminder
   // points out (TR-152) takes the canvas's chosen look in its own colour: the whole colour on the border, 12 % of it on
@@ -426,9 +543,10 @@ function ActivityRow({ a, today, highlighted, layout }: { a: Activity; today: st
   // The sheets a row or a tile opens: the skip sheet or the value sheet, and the menu.
   const sheets = (
     <>
-      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} />}
+      {(sheet === 'skip' || sheet === 'value') && <LogSheet activity={a} date={today} mode={sheet} visible onClose={() => setSheet(null)} onDone={celebrate} onTimer={openTimer} />}
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={a.name}>
         <Button testID="row-menu-minimum" label={t('today.didMinimum')} variant="secondary" onPress={() => { minimum(); setSheet(null); }} />
+        {openTimer && <Button testID="row-menu-timer" label={t('timer.open')} variant="secondary" onPress={() => { setSheet(null); openTimer(); }} />}
         <Button testID="row-menu-skip" label={t('today.skip')} variant="secondary" onPress={() => setSheet('skip')} />
         <Button label={t('today.edit')} variant="ghost" onPress={() => { setSheet(null); router.push({ pathname: '/editor', params: { id: a.id } }); }} />
       </Sheet>
@@ -568,6 +686,11 @@ const styles = StyleSheet.create({
   routine: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: TOUCH, borderWidth: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 12, marginBottom: space[3] },
   routineName: { flex: 1, fontFamily: font.medium, fontSize: 13.5 },
   routineDetail: { fontFamily: font.family, fontSize: 11 },
+  pausedRow: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  pausedText: { flex: 1, fontFamily: font.family, fontSize: font.size.sm },
+  pausedAction: { minHeight: TOUCH, justifyContent: 'center' },
+  hourText: { fontFamily: font.family, fontSize: font.size.sm, lineHeight: 19 },
+  hourActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[8] },
   upRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[4], borderBottomWidth: 1 },
   upName: { flex: 1, fontFamily: font.medium, fontSize: font.size.sm },
   upWhen: { fontFamily: font.family, fontSize: font.size.xs },

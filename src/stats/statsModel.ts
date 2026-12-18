@@ -180,7 +180,8 @@ function monthHolds(scope: readonly Activity[], first: DateKey, last: DateKey): 
     const f = a.freq;
     const period = f.type === 'everyN' ? Math.max(1, f.n ?? 1) : f.type === 'cycle' ? Math.max(1, f.steps?.length ?? 0) : 7;
     const start = addDays(a.start, period * Math.floor(daysBetween(a.start, counted.from) / period));
-    const allMonth: Activity = { ...a, start, end: null, freq: { ...f, anchor: 'calendar' } };
+    // A pause leaves it out too: a month paused for three weeks is measured against the whole month it could be.
+    const allMonth: Activity = { ...a, start, end: null, pauses: undefined, freq: { ...f, anchor: 'calendar' } };
     if (!isRelative(a)) {
       holds += consistency(allMonth, first, last, addDays(last, 7), NO_LOGS).expected;
       continue;

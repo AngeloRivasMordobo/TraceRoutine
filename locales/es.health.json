@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "TraceRoutine",
+    "NSHealthShareUsageDescription": "TraceRoutine lee tus pasos, entrenamientos o sueño, solo lo que enlaces con una actividad, para marcarla hecha por ti. La lectura se queda en tu teléfono."
+  }
+}

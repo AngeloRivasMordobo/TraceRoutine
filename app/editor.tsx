@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
+import { AREAS } from '@/src/areas/areas';
 import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
@@ -34,6 +35,7 @@ import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_T
 import { SentenceEditor } from '@/src/ui/editor/SentenceEditor';
 import { SENTENCE_ERRORS } from '@/src/ui/editor/sentenceModel';
 import { haptic } from '@/src/ui/haptics';
+import { HealthSection } from '@/src/ui/health/HealthSection';
 import { ActivityIcon, ICON_KEYS } from '@/src/ui/icons';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertActiveLimit } from '@/src/ui/limitAlert';
@@ -589,6 +591,13 @@ export default function EditorScreen() {
               say so, and where to bring the colours back (TR-98). */}
           {th.mono && <Help>{t('editor.colorMono', { choice: t('settings.accentActivity'), where: `${t('tabs.settings')} → ${t('settings.appearance')} → ${t('settings.accentMode')}` })}</Help>}
 
+          {/* The area of life (TR-169): optional, and a tap on the one chosen takes it away. */}
+          <FieldLabel>{t('areas.title')}</FieldLabel>
+          <View style={styles.rowGap}>
+            {AREAS.map((k) => <Chip key={k} testID={`editor-area-${k}`} label={t(`areas.${k}`)} on={draft.area === k} onPress={() => change(({ area, ...d }) => (area === k ? d : { ...d, area: k }))} />)}
+          </View>
+          <Help>{t('areas.help')}</Help>
+
           <FieldLabel>{t('editor.record')}</FieldLabel>
           <Seg<RecordType>
             options={[{ value: 'check', label: t('editor.recordCheck') }, { value: 'minutes', label: t('editor.recordMinutes') }, { value: 'amount', label: t('editor.recordAmount') }]}
@@ -743,6 +752,10 @@ export default function EditorScreen() {
             <Toggle value={!!draft.reminder} onValueChange={(on) => patch({ reminder: on ? '08:00' : null })} accessibilityLabel={t('editor.reminder')} />
           </View>
           <ErrorText>{err('time')}</ErrorText>
+          {/* The health goal that marks it done on its own (TR-101). Not on the first activity's editor, a guided step. */}
+          {firstParam !== '1' && (
+            <HealthSection activity={draft} onChange={(health) => patch({ health })} onLocked={() => (touched ? askDiscard(() => leaveTo('/(tabs)/settings')) : leaveTo('/(tabs)/settings'))} />
+          )}
 
           <View style={{ height: space[10] }} />
           {createButton}

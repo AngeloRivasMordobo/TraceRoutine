@@ -3,7 +3,7 @@
  * mode: 'skip' → reasons only · 'value' → number only · 'full' → state + value + reason + note.
  */
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import type { Activity, DateKey, LogState } from '../engine';
 import { formatNumber, formatShortDate, t } from '../i18n';
 import { track } from '../analytics';
@@ -12,6 +12,7 @@ import { appStore, useAppStore, useLog } from '../store/appStore';
 import { Button } from './components';
 import { Chip, Help, Input, Sheet } from './controls';
 import { haptic } from './haptics';
+import { healthOrigin } from './health/healthText';
 import { useTheme } from './theme';
 import { space } from './tokens';
 
@@ -20,8 +21,11 @@ const REASONS = ['noTime', 'sick', 'travel', 'other'] as const;
 /** A day's note is a few words (TR-121): it is capped at the length of a short message. */
 const NOTE_MAX = 140;
 
-/** `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. */
-export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void }) {
+/**
+ * `onDone` runs after the sheet logs done or the minimum: Today pops its check (TR-40); Month passes nothing. `onTimer`
+ * opens the activity's timer in place of writing the minutes (TR-168): Today passes it for one logged in minutes.
+ */
+export function LogSheet({ activity, date, mode, visible, onClose, onDone, onTimer }: { activity: Activity; date: DateKey; mode: Mode; visible: boolean; onClose: () => void; onDone?: () => void; onTimer?: () => void }) {
   const th = useTheme();
   const log = useLog(activity.id, date);
   // The sheet is mounted only while open, so initial state is read once per opening.
@@ -71,6 +75,8 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
           ))}
         </View>
       )}
+      {/* A day the app logged from the health store (TR-101). Saving the sheet makes it the user's. */}
+      {mode === 'full' && state === log?.state && log?.origin === 'health' && <Help>{t('health.logged', { from: healthOrigin(log, Platform.OS) ?? '' })}</Help>}
       {/* Which minimum a minimum day stands for, in the words Today shows under the name (TR-140, TR-32). */}
       {mode === 'full' && state === 'min' && !!activity.minimal && <Help>{t('today.minPrefix', { text: activity.minimal })}</Help>}
       {mode !== 'skip' && hasValue && state !== 'skip' && (
@@ -132,6 +138,7 @@ export function LogSheet({ activity, date, mode, visible, onClose, onDone }: { a
         </View>
       )}
       <Button testID="log-confirm" label={mode === 'skip' ? t('today.confirmSkip') : t('today.confirm')} onPress={confirm} style={{ marginTop: space[6] }} />
+      {mode === 'value' && onTimer && <Button testID="log-timer" label={t('timer.open')} variant="secondary" onPress={() => { onClose(); onTimer(); }} />}
       {mode === 'value' && <Button label={t('today.noValue')} variant="ghost" onPress={() => { appStore.setLog(activity.id, date, 'done', { value: null }); onDone?.(); trackDone(); onClose(); }} />}
       <Text style={{ height: 0 }} />
     </Sheet>

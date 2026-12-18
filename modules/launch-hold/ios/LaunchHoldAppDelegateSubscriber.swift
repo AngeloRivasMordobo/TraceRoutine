@@ -14,7 +14,8 @@ import UIKit
  A background task holds the app awake while the JavaScript loads, reads that tap (`launchResponse()` in
  src/reminders/service.ts), logs the day and plans the reminders again. Nothing tells this file when that is done, so
  the task ends after `seconds`, or earlier if iOS asks for it back. It starts only when the app is launched in the
- background, which for this app is a reminder's button: it has no background modes. It needs none, and no permission.
+ background, which for this app is a reminder's button, or Siri and the Shortcuts app (TR-172): it has no background
+ modes. It needs none, and no permission.
  */
 public class LaunchHoldAppDelegateSubscriber: ExpoAppDelegateSubscriber {
   /// How long the app is kept awake at most. iOS gives a background task about 30 seconds.

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../engine/types';
+import { saveActivityAsBefore, saveLogAsBefore } from '../test/oldDatabase';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { ActivityRepository, DailyNoteRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
 import { MIGRATIONS, SCHEMA_VERSION } from './schema';
@@ -159,8 +160,8 @@ describe.skipIf(!sqlite)("a day's mood and hours of sleep in SQLite (TR-95)", ()
   async function databaseBefore(): Promise<SqlDriver> {
     const db = open();
     await migrate(db, MIGRATIONS.filter((m) => m.version < adds.version));
-    await new ActivityRepository(db).save(run);
-    await new LogRepository(db).set('run', '2026-10-02', 'done', { value: 5, note: 'easy' });
+    await saveActivityAsBefore(db, run);
+    await saveLogAsBefore(db, { activityId: 'run', date: '2026-10-02', state: 'done', value: 5, note: 'easy' });
     return db;
   }
   const tables = async (db: SqlDriver) => (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((t) => t.name);
