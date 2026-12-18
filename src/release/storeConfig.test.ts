@@ -257,13 +257,15 @@ describe('Android permissions (TR-162)', () => {
   /** The `uses-permission` names a manifest declares. */
   const usesPermissions = (xml: string) => [...xml.matchAll(/<uses-permission\b[^>]*\bandroid:name="([^"]+)"/g)].map((m) => m[1]);
   const packageDir = (name: string) => {
+    // The app's own modules (TR-172, TR-91) are linked from `modules/`, not from node_modules.
+    if (existsSync(join(root, 'modules', name, 'expo-module.config.json'))) return join(root, 'modules', name);
     try {
       return dirname(require.resolve(`${name}/package.json`));
     } catch {
       return join(root, 'node_modules', name); // a package whose exports leave out package.json
     }
   };
-  /** The manifest of each module an Android build ships: Expo's, as autolinked for Android, the libraries in dependencies, and React Native's own. */
+  /** The manifest of each module an Android build ships: Expo's, as autolinked for Android, the app's own in `modules/`, the libraries in dependencies, and React Native's own. */
   async function moduleManifests(): Promise<{ by: string; xml: string }[]> {
     const deps = Object.keys((JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies);
     const names = [...new Set([...((await androidPrebuild()).exp._internal?.autolinkedModules ?? []), ...deps])].sort();
@@ -307,6 +309,9 @@ describe('Android permissions (TR-162)', () => {
     // The ads SDK's Maven libraries are not in node_modules: what they declare is checked blocked, below and above.
     const table = Object.fromEntries(Object.entries(PERMISSIONS).filter(([, { by }]) => !by.includes(ADS_MAVEN)).map(([permission, { by }]) => [permission, [...by].sort()]));
     expect(await declared(), `a module declares a new permission, or no longer one: say what needs it or block it. ${RECORD}`).toEqual(table);
+    // The app's own modules are read too: the icon's shortcuts (TR-172) and the home-screen widget (TR-91), whose
+    // receivers and midnight alarm need no permission.
+    expect((await moduleManifests()).map((m) => m.by)).toEqual(expect.arrayContaining(['shortcuts', 'widget']));
   });
 
   it('never blocks one the reminders, their task after a restart, the haptics, the network or the banner need', async () => {
