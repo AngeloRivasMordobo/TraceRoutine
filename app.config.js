@@ -30,6 +30,9 @@ const SKADNETWORK_IDS = [
   '97r2b46745', '3qcr597p9d',
 ].map((id) => `${id}.skadnetwork`);
 
+/** The folder the iOS app and its widget share (TR-91). modules/widget/ios and targets/widget name the same one. */
+const IOS_WIDGET_GROUP = 'group.app.traceroutine';
+
 module.exports = ({ config }) => {
   const production = process.env.EAS_BUILD_PROFILE === 'production';
   const ids = admob.production;
@@ -54,5 +57,14 @@ module.exports = ({ config }) => {
   }
   // The health link (TR-101), off until a build asks for it: the stores want a declaration for what it adds.
   if (process.env.EXPO_PUBLIC_HEALTH === '1') plugins = require('./plugins/withHealth').plugins(plugins);
-  return { ...config, plugins, extra: { ...config.extra, adsBuild: production ? 'production' : 'test' } };
+  // The home-screen widget on iOS (TR-91), off until a build asks for it with IOS_WIDGET=1: the plugin adds the widget's
+  // own target from targets/widget, and the app and the widget get the group they share files in. A build made
+  // without the flag has neither, and the app's side of the widget (modules/widget/ios) then does nothing. The Apple
+  // team the plugin signs the target for comes from the environment, never from the repo.
+  let ios = config.ios;
+  if (process.env.IOS_WIDGET === '1') {
+    plugins.push(['@bacons/apple-targets', process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}]);
+    ios = { ...ios, entitlements: { ...ios?.entitlements, 'com.apple.security.application-groups': [IOS_WIDGET_GROUP] } };
+  }
+  return { ...config, ios, plugins, extra: { ...config.extra, adsBuild: production ? 'production' : 'test' } };
 };
