@@ -48,7 +48,7 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 
 ## Wave 5 status (v1.1, on `feat/v1.1`)
 
-In code on the local branch `feat/v1.1`, on top of the 1.0.1 release branch, and waiting for device QA. No store build has Pro yet, so the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
+In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 release branch, and waiting for device QA. No store build has Pro yet, so the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
 
 - [x] TR-98 Appearance in Settings: cell style (filled, outlined, dots), Today as a list or as blocks, colours per activity or a single one; a conversational editor as an experiment no store build shows
 - [x] TR-92 Share a month as an image, square or story, with or without the activities' names; once each calendar month on the free plan
@@ -56,7 +56,8 @@ In code on the local branch `feat/v1.1`, on top of the 1.0.1 release branch, and
 - [x] TR-93 Routine templates (Pro): a gallery in the new-activity screen that creates a set of activities, each one editable first
 - [x] TR-95 Mood and sleep, optional and off by default: one tap a day on Today, a row in Month, a card in Stats; never an activity and never in a count
 - [x] TR-94 Routines: activities run in order with a step-by-step screen and an optional timer; a routine never changes what is due
-- [ ] TR-91 home-screen widget; TR-96 the Pro purchase
+- [x] TR-91 home-screen widget (on top of 1.2; on iOS only in a build made with `IOS_WIDGET=1`)
+- [ ] TR-96 the Pro purchase
 - [ ] Device review on iOS and Android; what remains is listed in `docs/backlog.md` → Progress
 
 ## Wave 3 status

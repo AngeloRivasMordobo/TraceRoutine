@@ -77,7 +77,7 @@ Antes de cada build: `npm test`, `npm run typecheck` y `npm run lint` en verde.
 
 ### Versión 1.1 (en desarrollo en `feat/v1.1`)
 
-Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama local `feat/v1.1`, hecha sobre la de la 1.0.1, y espera la revisión en dispositivo de los pasos 22 a 28 del §4. No añade ninguna dependencia, módulo nativo ni permiso, y no cambia `app.json`. Lo que cambiará en las tiendas cuando salga está en el §8.4 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §5 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md); hasta entonces no se introduce nada. No están hechos el widget (TR-91) ni la compra de Pro (TR-96).
+Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama `feat/v1.1`, hecha sobre la de la 1.0.1 (subida el 17 de diciembre de 2026 como pull request 8, en borrador), y espera la revisión en dispositivo de los pasos 22 a 28 del §4. No añade ninguna dependencia, módulo nativo ni permiso, y no cambia `app.json`. Lo que cambiará en las tiendas cuando salga está en el §8.4 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §5 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md); hasta entonces no se introduce nada. No están hechos el widget (TR-91) ni la compra de Pro (TR-96).
 
 | Qué | Dónde | Lo protege |
 |---|---|---|
@@ -97,7 +97,7 @@ Lo que sigue no está en la 1.0.1 ni en ningún build de tienda: es la rama loca
 
 ### Versión 1.2 (en desarrollo en `feat/v1.2`)
 
-Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 29 a 35 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
+Rama hecha sobre `feat/v1.1` (pull request 9, en borrador, desde el 17 de diciembre de 2026), sin ningún build de tienda. Espera la revisión en dispositivo de los pasos 29 a 36 del §4. Lo que cambiará en las tiendas está en el §8.5 de [`APP-STORE-CONNECT.md`](../store/app-store/APP-STORE-CONNECT.md) y en el §6 de [`GOOGLE-PLAY-CONSOLE.md`](../store/google-play/GOOGLE-PLAY-CONSOLE.md).
 
 | Qué | Dónde | Lo protege |
 |---|---|---|
@@ -108,6 +108,7 @@ Rama local hecha sobre `feat/v1.1`, sin ningún build de tienda. Espera la revis
 | **Ambas plataformas** (TR-171): Hoy propone mover un recordatorio que llega lejos de la hora a la que se suele marcar la actividad. Las horas se quedan en el teléfono, ni en el respaldo ni en un evento | `src/reminders/learnedHour.ts` | `src/reminders/learnedHour.test.ts`, `iosScreens.test.ts` ("A reminder that learns the hour"); en dispositivo, §4 paso 33 |
 | **iOS** (TR-172): Siri y la app Atajos marcan una actividad ("Marca Leer en TraceRoutine") y dicen qué queda hoy, con la app cerrada. Ajustes tiene la fila "Siri y Atajos". Sin permisos, sin modo en segundo plano y sin claves nuevas en el Info.plist. **Android**: mantener presionado el icono ofrece hasta 4 actividades de hoy; tocarla abre Hoy con la actividad hecha. Necesita builds nativos nuevos en las dos | `modules/shortcuts/`, `plugins/withAppIntents.js`, `src/shortcuts/`, `src/ui/shortcuts/` | `src/shortcuts/*.test.ts`, `storeConfig.test.ts` ("Siri, the Shortcuts app and the app icon"); en dispositivo, §4 paso 35 |
 | **Ambas plataformas, solo con `EXPO_PUBLIC_HEALTH=1`** (TR-101, Pro): una actividad puede marcarse sola con los pasos del día, un entrenamiento o el sueño de Apple Salud o Health Connect. Solo lee, y solo el dato elegido; revisa hoy y los tres días anteriores al abrir, al volver y cada 5 minutos con la app abierta. No toca lo que anotó el usuario ni rellena un día que vació. Ningún perfil de EAS enciende la variable, así que un build de tienda no lleva ni la librería, ni el permiso, ni la pantalla | `src/health/`, `src/ui/health/`, `plugins/withHealth.js`, `react-native.config.js`, `locales/*.health.json` | `src/health/*.test.ts`, `src/data/health.test.ts`, `storeConfig.test.ts` ("The health link"), `iosScreens.test.ts`; en dispositivo, §4 paso 34 |
+| **Ambas plataformas** (TR-91, Pro): un widget en la pantalla de inicio, con la semana en el tamaño pequeño y el mes en el mediano; en el mediano, el círculo de cada actividad marca el día de hoy sin abrir la app. La app deja una hoja con los próximos 7 días y el código nativo solo la dibuja, así que cambia de día a medianoche con la app cerrada. Un día marcado en el widget se ve hecho al momento y la app lo registra cuando vuelve a ejecutarse. **Android**: dos widgets ("Esta semana" y "Este mes"), sin permisos nuevos; Ajustes → "Widget en la pantalla de inicio" se lo pide al launcher. Sin Pro dibuja una muestra atenuada con "Con TraceRoutine Pro". **iOS**: una extensión de la app que solo entra en un build hecho con `IOS_WIDGET=1`, con un grupo de apps (`group.app.traceroutine`); ningún perfil de EAS define la variable, así que ningún build de tienda lo lleva. Necesita builds nativos nuevos en las dos | `src/widget/`, `modules/widget/`, `targets/widget/`, `app.config.js` | `src/widget/*.test.ts` (el de Swift solo corre en un Mac), `src/release/widgetConfig.test.ts`; en dispositivo, §4 paso 36 |
 | **Ambas plataformas**: la base de datos gana la columna `pauses` (versión 5), `area` (6), `reminder` en las rutinas (7), y `health` en las actividades con `origin` en los registros (8). Una base de una versión anterior sube de una vez y conserva todo | `src/data/schema.ts` | `src/data/repositories.test.ts`, `src/data/routines.test.ts` |
 
 ---
@@ -432,7 +433,7 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - "Guardar respaldo (JSON)", "Borrar todos los datos" (las rutinas se van) e "Importar respaldo" (vuelven). "Reemplazar todo" con un respaldo sin rutinas quita las del teléfono; "Combinar" las deja. Borrar una actividad la quita de sus rutinas; archivarla hace que la rutina la pase por alto.
    - Con "Ánimo y sueño" encendido y una rutina con pasos pendientes: Hoy muestra la entrada arriba y "ÁNIMO Y SUEÑO" al final.
 
-> **Versión 1.2 (pasos 29 a 35)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
+> **Versión 1.2 (pasos 29 a 36)**: revisan la rama `feat/v1.2`, que no está en ningún build de tienda, y necesitan un build QA de esa rama.
 
 29. **Pausas** (TR-167):
    - Ajustes → "Pausas": pausar todas una semana desde hoy. Hoy dice que todo está en pausa y hasta cuándo, sin "Día libre"; Mes dibuja esos días con su marca y la leyenda la nombra; no llega ningún recordatorio.
@@ -455,6 +456,16 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - Con la app cerrada del todo, marcar una con Siri y mirar Hoy después: está hecha, y su recordatorio de ese día no llega. Marcarla otra vez: dice que ya está registrada.
    - Una automatización de Atajos al llegar a un lugar, o con una etiqueta NFC, que marque una actividad. Renombrar y archivar una actividad: la lista de Atajos lo refleja.
    - Android: mantener presionado el icono ofrece lo de hoy. Tocar una con la app cerrada: abre Hoy, sale el aviso y la actividad deja de ofrecerse. Fijar un atajo en la pantalla de inicio y tocarlo dos veces: la segunda dice que ya está. Probar también un launcher que no sea el de Pixel.
+36. **Widget** (TR-91, en un build QA abierto con el enlace de prueba y `&pro=1`, con la fecha de hoy en `today=`; en iPhone, además, hecho con `IOS_WIDGET=1`). Pro se apaga al cerrar la app del todo: el widget vuelve entonces a la muestra, así que cada comprobación se hace sin cerrarla, salvo la que lo pide:
+   - Android: Ajustes → "Widget en la pantalla de inicio" → "Esta semana" y "Este mes". Los dos aparecen con los colores y el tema de la app; cambiar el tema y el estilo de las celdas en Ajustes y ver que el widget los sigue. Probar también el selector de widgets del launcher, y un launcher que no sea el de Pixel. En el emulador de Android 15 ya pasó (18 de diciembre de 2026); **falta en un teléfono real, en un Android anterior al 15, con otro launcher y con TalkBack**. El nombre del widget en la lista del launcher sale en el idioma del teléfono. Tras "Forzar detención", Android cambia los widgets por un aviso suyo hasta que se tocan o se abre la app.
+   - iPhone: mantener presionada la pantalla de inicio → "+" → TraceRoutine, tamaños pequeño y mediano. Mirarlo también en modo oscuro y claro del teléfono con el tema de la app en "Automático"; con los iconos tintados o transparentes (Personalizar), donde un día hecho tiene que seguir distinguiéndose de uno saltado y el visto del círculo tiene que verse; y en StandBy con el tema claro de la app.
+   - En el mediano, tocar el círculo de una actividad pendiente: queda hecho al momento, la línea de arriba baja en uno y, con la app abierta en segundo plano, Hoy la muestra hecha. Tocar fuera de los círculos abre Hoy.
+   - Con la app cerrada del todo, tocar un círculo y abrir la app después: Hoy la muestra hecha. Anotar si el recordatorio de ese día llegó entre medias (es lo esperado hoy, y lo que hay que decidir).
+   - Con la app cerrada del todo, marcar en el widget una actividad diaria y otra de "cada 2 días, contando desde la última vez", y no abrir la app hasta el día siguiente: la diaria se puede marcar otra vez; la otra no muestra nada después del día marcado, su círculo no responde y arriba dice "Abre TraceRoutine para ver tus días". Abrir la app: los dos días quedan registrados y el widget vuelve a lo normal.
+   - Dejar el teléfono hasta pasada la medianoche sin abrir la app: el widget muestra el día nuevo, con el anillo en la columna de hoy, y lo de ayer sin marcar aparece como no hecho.
+   - Sin Pro (abrir la app sin `&pro=1`): en Android el widget dibuja la muestra atenuada con "Con TraceRoutine Pro", ningún círculo responde y tocarlo abre Ajustes, donde está Pro; Ajustes no ofrece la fila.
+   - "Borrar todos los datos": el widget queda con el mensaje de crear la primera actividad.
+   - Tamaño de letra grande y lector de pantalla: cada círculo se anuncia como "Leer: marcar como hecha".
 
 ---
 

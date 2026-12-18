@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same in Spanish (src/i18n/es.json). -->
+<resources>
+  <string name="widget_week_name">Esta semana</string>
+  <string name="widget_week_about">Los días de esta semana de cada actividad.</string>
+  <string name="widget_month_name">Este mes</string>
+  <string name="widget_month_about">El mes de cada actividad, con un círculo para marcar la de hoy.</string>
+</resources>

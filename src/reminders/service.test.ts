@@ -156,8 +156,9 @@ vi.mock('expo-task-manager', () => ({
   },
 }));
 /** What the icon's shortcuts are told is due, by id, each time (TR-172): the module is native, and the task loads it. */
-const icon = vi.hoisted(() => ({ due: [] as string[][] }));
+const icon = vi.hoisted(() => ({ due: [] as string[][], sheets: [] as string[] }));
 vi.mock('../shortcuts/native', () => ({ shortcutsNative: { marks: () => '[]', publish: (_: unknown, due: string[]) => { icon.due.push(due); } } }));
+vi.mock('../widget/native', () => ({ widgetNative: { marks: () => '[]', drop: () => {}, write: (sheet: string) => { icon.sheets.push(sheet); } } }));
 vi.mock('../data/persistence', () => {
   const persister = (): Persister => ({
     load: async () => ({ activities: disk.activities, logs: disk.logs, settings: { onboarded: '1', morningSummary: '0', ...disk.settings } }),
@@ -329,6 +330,7 @@ describe('the background task (Android, TR-151)', () => {
     expect(app.toasts).toEqual(['Gym: done']);
     expect(native.dismissed).toEqual([`act:gym:${DAY}`]);
     expect(icon.due.at(-1), "the app icon's shortcuts stop offering it").toEqual([]);
+    expect(JSON.parse(icon.sheets.at(-1) ?? '{}').days[0], 'the home-screen widget draws the day as logged (TR-91)').toMatchObject({ date: DAY, due: [] });
   });
   it('takes nothing that is not a tap', async () => {
     const app = await start('android', { loaded: false });
