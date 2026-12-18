@@ -62,7 +62,7 @@ at `weekToday - (i - at)` in `week` and at `monthToday - (i - at)` in `month`, w
 ## What is drawn
 
 Both sizes: the ground `bg`, 14 points of padding, at most five rows. A tap anywhere that is not a check opens Today
-(`traceroutine://today`).
+(`traceroutine://today`), or Settings (`traceroutine://settings`), where Pro is, while `access` is `locked`.
 
 A day's cell, of side `s`: a rounded square of radius `max(1.5, 0.3 × s)` (a circle with `r`), filled `f`, with a line
 `l` drawn inside it, `w` wide but never more than a fifth of `s` (the month's cells are small); the lower half filled `h`; a dash `k` half as wide as the cell across its middle,

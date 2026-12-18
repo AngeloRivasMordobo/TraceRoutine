@@ -91,7 +91,8 @@ struct GridView: View {
         }
       }
       .containerBackground(for: .widget) { color(theme.bg) }
-      .widgetURL(URL(string: "traceroutine://today"))
+      // Where the app says Pro is what is missing, a tap opens Settings, where Pro is.
+      .widgetURL(URL(string: shown.sheet.access == "locked" ? "traceroutine://settings" : "traceroutine://today"))
     } else {
       // Before the app has left a sheet: nothing but the ground.
       Color.clear

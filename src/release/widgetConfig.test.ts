@@ -5,7 +5,7 @@
  * two sides must agree on to find each other's files, and the sheet's fields, are compared here.
  */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,7 @@ import type { Activity } from '../engine';
 vi.mock('react-native', () => ({ Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios ?? o.default } }));
 const { dark, light } = await import('../ui/tokens');
 const { widgetSheet } = await import('../widget/model');
+const { resolveSystemPath } = await import('../navigation/links');
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -120,6 +121,15 @@ describe('the two sides of the widget on iOS (TR-91)', () => {
     for (const call of ['Files.add(Mark(activityId: activityId, date: date))', 'WidgetCenter.shared.reloadAllTimelines()', 'Files.tellApp()']) expect(intent).toContain(call);
     expect(swift('targets/widget/Widgets.swift')).toContain('Button(intent: MarkOnWidgetIntent(activityId: row.id, date: day.date))');
     for (const file of readdirSync(join(root, 'targets/widget')).filter((f) => f.endsWith('.swift'))) expect(swift(`targets/widget/${file}`), file).not.toMatch(/sqlite|SQLite/);
+  });
+  it('opens Today from a tap, or Settings, where Pro is, while the sheet says Pro is what is missing', () => {
+    const widgets = read('targets/widget/Widgets.swift'); // as written: a link's two slashes are no comment
+    expect(widgets).toContain('shown.sheet.access == "locked" ? "traceroutine://settings" : "traceroutine://today"');
+    expect([...widgets.matchAll(/traceroutine:\/\/(\w+)/g)].map((m) => m[1]).sort()).toEqual(['settings', 'today', 'today']);
+    expect(resolveSystemPath('traceroutine://today')).toBe('/');
+    // Left as it came: the router opens the tab of that name.
+    expect(resolveSystemPath('traceroutine://settings')).toBe('traceroutine://settings');
+    expect(existsSync(join(root, 'app/(tabs)/settings.tsx'))).toBe(true);
   });
 });
 

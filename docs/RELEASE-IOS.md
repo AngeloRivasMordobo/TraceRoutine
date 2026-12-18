@@ -462,7 +462,7 @@ Revisión en iPhone real (la definición de hecho del repo la exige):
    - En el mediano, tocar el círculo de una actividad pendiente: queda hecho al momento, la línea de arriba baja en uno y, con la app abierta en segundo plano, Hoy la muestra hecha. Tocar fuera de los círculos abre Hoy.
    - Con la app cerrada del todo, tocar un círculo y abrir la app después: Hoy la muestra hecha. Anotar si el recordatorio de ese día llegó entre medias (es lo esperado hoy, y lo que hay que decidir).
    - Dejar el teléfono hasta pasada la medianoche sin abrir la app: el widget muestra el día nuevo, con el anillo en la columna de hoy, y lo de ayer sin marcar aparece como no hecho.
-   - Sin Pro (abrir la app sin `&pro=1`): en Android el widget dibuja la muestra atenuada con "Con TraceRoutine Pro" y ningún círculo responde; Ajustes no ofrece la fila.
+   - Sin Pro (abrir la app sin `&pro=1`): en Android el widget dibuja la muestra atenuada con "Con TraceRoutine Pro", ningún círculo responde y tocarlo abre Ajustes, donde está Pro; Ajustes no ofrece la fila.
    - "Borrar todos los datos": el widget queda con el mensaje de crear la primera actividad.
    - Tamaño de letra grande y lector de pantalla: cada círculo se anuncia como "Leer: marcar como hecha".
 
