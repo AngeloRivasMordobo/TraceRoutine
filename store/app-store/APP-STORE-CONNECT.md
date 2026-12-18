@@ -204,7 +204,7 @@ Qué trae la rama, visto desde iOS:
 
 - **Se ve en iOS** (no es de Pro): compartir el mes como imagen, una vez cada mes (TR-92); ánimo y sueño, opcional y apagado al instalar (TR-95); las rutinas (TR-94); y las opciones de Apariencia (TR-98).
 - **No se ve en iOS**: las plantillas (TR-93) y las estadísticas avanzadas con sus rachas opcionales (TR-97) son de Pro. En iOS nadie tiene Pro ni se dibuja nada de Pro (`proAccess` da `hidden`, `src/store/entitlements.ts`) hasta que exista la compra. El editor en una frase (TR-98) está apagado en todo build de tienda.
-- **No está hecho**: el widget (TR-91) y la compra de Pro (TR-96). Con TR-96 cambia mucho más que esta lista: compras, precio, App Privacy y todo lo que hoy dice que iOS no vende nada.
+- **No está hecho**: la compra de Pro (TR-96). El widget (TR-91) está hecho sobre la 1.2 y apagado en iOS ([§8.5](#85-versión-12-en-desarrollo-en-featv12-sin-fecha)). Con TR-96 cambia mucho más que esta lista: compras, precio, App Privacy y todo lo que hoy dice que iOS no vende nada.
 
 **Ficha, Novedades y notas para la revisión**
 
@@ -281,6 +281,7 @@ Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsage
 | Recordatorio que aprende la hora (TR-171) | Ninguna declaración: las horas no salen del teléfono. App Privacy sigue en "Data Not Collected" |
 | "Pausas" en Ajustes | La captura 08 (Ajustes) cambia con la fila nueva |
 | Siri y Atajos (TR-172) | Ninguna declaración: App Privacy sigue igual, y el build no gana permisos, claves del Info.plist ni modos en segundo plano. La captura 08 (Ajustes) gana la fila "Siri y Atajos". Las notas para la revisión pueden decir dónde están los atajos, y toda frase de la ficha sobre Siri necesita su entrada en `STATEMENTS` |
+| Widget de la pantalla de inicio (TR-91, Pro), **apagado**: ningún perfil de EAS define `IOS_WIDGET` | Nada mientras siga apagado: el build no lleva la extensión ni el grupo de apps (`widgetConfig.test.ts` lo comprueba). El módulo de la app que le deja los datos sí va en el build y no hace nada sin ese grupo |
 | Apple Salud (TR-101), **apagada**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagada: el build no lleva el permiso, la librería ni la pantalla (`storeConfig.test.ts` lo comprueba) |
 
 **El día que un build de tienda encienda Apple Salud** (`EXPO_PUBLIC_HEALTH=1`), que debería ser el mismo en que Pro se venda en iOS, porque sin Pro nadie llega a la función que se declara:
@@ -292,6 +293,14 @@ Declaraciones del JSON que la 1.1 puede mover: `version` (al abrirla), `iosUsage
 5. `docs/privacy.html` y `docs/support.html`, en los dos idiomas: qué se lee, solo si se enlaza una actividad, que no se envía, y cómo quitar el permiso.
 6. `app-store-declarations.json`: `readsHealthData`, la clasificación por edad y el texto del permiso. Las pruebas fallan en esos cuatro puntos con la variable puesta.
 7. Decidir antes lo de la copia de iCloud ([`v1.2-decisiones.md`](../../docs/v1.2-decisiones.md)).
+
+**El día que un build de tienda lleve el widget** (`IOS_WIDGET=1`), que debería ser el mismo en que Pro se venda en iOS, o antes solo si el dueño decide darlo gratis en iPhone, porque la galería de widgets de iOS lo enseña a todo el mundo y la app no puede decir "Pro" allí:
+
+1. Cuenta de desarrollador: registrar el grupo de apps `group.app.traceroutine` y el identificador `app.traceroutine.widget`, con su perfil de aprovisionamiento. EAS lo pide al hacer el build; el equipo de Apple va en la variable `APPLE_TEAM_ID`, nunca en el repositorio.
+2. App Privacy: sigue igual. El widget no usa la red ni lleva anuncios, y lee solo lo que la app le deja en el teléfono.
+3. Ficha y Novedades: toda frase sobre el widget necesita su entrada en `STATEMENTS`. Capturas: decidir si una enseña el widget.
+4. Notas para la revisión: decir cómo se añade (mantener presionada la pantalla de inicio → "+" → TraceRoutine) y que el círculo marca el día sin abrir la app.
+5. `docs/support.html`, en los dos idiomas: cómo añadirlo y qué hace el círculo.
 
 ## 9. Información para la revisión (App Review Information)
 

@@ -92,7 +92,7 @@ Qué trae la rama, visto desde Android (`showsPro('android')` es `true`, y nadie
 
 - **Para todos**: compartir el mes como imagen, una vez cada mes en el plan gratis (TR-92); ánimo y sueño, opcional y apagado al instalar (TR-95); las rutinas (TR-94); y las opciones de Apariencia (TR-98).
 - **Con la etiqueta "Pro", que lleva a Ajustes** (donde está la tarjeta de Pro, "Avísame cuando esté listo", sin compras): la pestaña "Plantillas" de la pantalla de nueva actividad (TR-93) y la entrada "Estadísticas avanzadas" de Estadísticas (TR-97). El segundo envío del mes muestra "Ya usaste el envío gratis de este mes" con "Conocer Pro". Las rachas opcionales (TR-97) no se ven sin Pro: ni su interruptor ni ningún texto.
-- **Apagado en todo build de tienda**: el editor en una frase (TR-98). **No está hecho**: el widget (TR-91) y la compra de Pro (TR-96).
+- **Apagado en todo build de tienda**: el editor en una frase (TR-98). **No está hecho**: la compra de Pro (TR-96). El widget (TR-91) está hecho sobre la 1.2 ([§6](#6-versión-12-en-desarrollo-en-featv12-sin-fecha)).
 
 **Ficha de Play Store y notas de la versión**
 
@@ -156,6 +156,7 @@ La política de privacidad y la página de soporte son las mismas para las dos t
 | Pausas, áreas, un recordatorio por rutina y el recordatorio que aprende la hora (TR-167, TR-169, TR-170, TR-171) | Ninguna declaración: todo queda en el teléfono. Se pueden contar en las notas de la versión y en la descripción |
 | Temporizador (TR-168) | Ninguna declaración, y ningún permiso nuevo: no se pide el de alarmas exactas, que Play exige justificar, así que el aviso del final puede llegar tarde con el teléfono inactivo |
 | Atajos del icono de la app (TR-172) | Ninguna declaración y ningún permiso nuevo |
+| Widget de la pantalla de inicio (TR-91, Pro): "Esta semana" y "Este mes" | Ninguna declaración y ningún permiso nuevo: no usa la red, no lleva anuncios y lee solo lo que la app le deja en el teléfono (su módulo, `modules/widget`, no declara ninguno: `storeConfig.test.ts`). El selector de widgets de Android lo enseña a todo el mundo; sin Pro dibuja una muestra con "Con TraceRoutine Pro", y la tarjeta de Pro de la app, publicada desde la 1.0.0, ya nombra el widget. Se puede contar en las notas de la versión; una captura con el widget es opcional |
 | Health Connect (TR-101), **apagado**: ningún perfil de EAS define `EXPO_PUBLIC_HEALTH` | Nada mientras siga apagado: el manifiesto no nombra ningún dato de salud (`storeConfig.test.ts` lo comprueba) |
 
 **El día que un build de tienda encienda Health Connect** (`EXPO_PUBLIC_HEALTH=1`):

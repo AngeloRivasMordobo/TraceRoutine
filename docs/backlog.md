@@ -145,7 +145,7 @@ Closed beta, store listings, privacy and terms, public launch, pricing, entry ni
 
 Widget, share the month, templates, guided routine, mood and sleep, Pro purchase, advanced stats, UI variants.
 
-Since 2026-12-02 six of the eight are in code on the branch `feat/v1.1` (draft pull request 8 since 2026-12-17) and wait for device QA: TR-92, TR-93, TR-94, TR-95, TR-97 and TR-98. TR-91 and TR-96 are not built. The Status column below is Jira's, where nothing was moved ([Progress](#progress); the decisions are [below](#version-11-wave-5-on-featv11)).
+Since 2026-12-02 six of the eight are in code on the branch `feat/v1.1` (draft pull request 8 since 2026-12-17) and wait for device QA: TR-92, TR-93, TR-94, TR-95, TR-97 and TR-98. TR-96 is not built; TR-91 was built on 2026-12-18 on top of version 1.2 ([below](#version-12-on-featv12)). The Status column below is Jira's, where nothing was moved ([Progress](#progress); the decisions are [below](#version-11-wave-5-on-featv11)).
 
 | Key | Type | Title | Epic | Labels | Status |
 |---|---|---|---|---|---|
@@ -353,6 +353,13 @@ Recorded on 2026-12-16, from the owner's survey of features for the Trace apps o
 - **Google Assistant by voice is not built** (TR-172): Gemini is taking the Assistant's place, and developers report that it does not run an app's App Actions, though Google still documents them. Their successor, AppFunctions, needs Android 16 and its Gemini side was still limited to trusted testers in May 2026. To look at again once it opens; until then the icon's shortcuts do the same job with one tap.
 - **No link marks a day** (TR-172): the marking activity on Android is not exported, so no page and no other app can log anything.
 - **Not built: triggers by place or NFC** (the survey marks them low priority and niche). Place asks for the location permission all the time, which both stores review by hand and which breaks "your data stays on your phone" in people's eyes; NFC needs tags bought and stuck. iOS's Shortcuts app already offers both as automations over TR-172's actions, with no permission in the app.
+- **The home-screen widget draws a sheet, on both platforms** (TR-91): the app works out the next seven days (each activity's week and month, a letter a day, the look of each state in each theme from `cellLook`, and the words) and leaves them as JSON; native code on each platform only looks things up in it and draws. No rule is written twice, and the widget moves to the new day at midnight with the app closed. [`modules/widget/README.md`](../modules/widget/README.md) is the contract both sides follow.
+- **Not Expo's widgets library** (TR-91): its version for SDK 57 draws on iOS only (its Android side draws the widget's name and nothing else until SDK 58), and on iOS each timeline entry keeps its own values, so a day marked on the widget showed as missed again after midnight.
+- **On Android, a classic widget, not Glance** (TR-91): Glance brings WorkManager, with receivers and permissions the Play record would have to explain, and cannot draw an outline. An `AppWidgetProvider` with `RemoteViews` draws each row as a picture and adds no permission; one alarm that never wakes the phone has it drawn again after midnight.
+- **Small is the week, medium the month** (TR-91): at most five activities, in the app's order. The medium one has a circle a row that marks today as done; the minimum, a skip, a value and any other day stay in the app.
+- **A day marked on the widget is drawn at once and logged when the app next runs** (TR-91): the widget never touches the database. While the app runs, that is at once. With the app closed, the day's reminder for that activity can still come, since nothing has planned the reminders again: whether to wake the app for it is decided after the device QA.
+- **The widget is Pro, and on iPhone it waits behind a build flag** (TR-91): a widget cannot be hidden from iOS's gallery, and iOS v1 may not say "Pro". So the iOS widget's target is added only to a build made with `IOS_WIDGET=1`, which no EAS profile sets: it goes into a store build the day Pro is sold on iPhone, or free if the owner decides so. Android's pickers show it to everyone; without Pro it draws a dimmed sample with "With TraceRoutine Pro", as the Pro card, live since 1.0.0, already names the grid widget.
+- **Nothing leaves the phone for it** (TR-91): no network and no ad. It shows activity names on the home screen, as the reminders do on the lock screen.
 
 ## Progress
 
