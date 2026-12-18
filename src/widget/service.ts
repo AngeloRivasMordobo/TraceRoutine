@@ -19,6 +19,13 @@ import { widgetNative, type WidgetSize } from './native';
 let written = '';
 
 /**
+ * How long after a change the sheet is handed over. Working it out takes a few milliseconds on a fast phone and tens on
+ * a slow one, and nobody sees the widget while the app is on screen: so it waits until the tap that made the change is
+ * done with, and goes at once when the app is left.
+ */
+export const PUBLISH_WAIT_MS = 300;
+
+/**
  * Hands the native side the sheet, if anything on it changed. While the screens are up the store's watcher calls it;
  * the reminders' background task on Android, which runs without them, calls it itself.
  */
@@ -71,23 +78,26 @@ export function startWidget(): () => void {
   if (!native) return () => {};
   // Before the first read, so a mark made in between is heard.
   const marked = native.addListener('onMark', () => void drainWidgetMarks());
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+  const publishNow = () => {
+    if (waiting) clearTimeout(waiting);
+    waiting = null;
+    publishWidget();
+  };
   const foreground = AppState.addEventListener('change', (state) => {
     if (state === 'active') void drainWidgetMarks();
+    // Leaving the app: the home screen, and the widget on it, is what comes next.
+    else if (waiting) publishNow();
   });
   void drainWidgetMarks();
   publishWidget();
   let read = pick(appStore.getState());
-  let queued = false;
   const unsubscribe = appStore.subscribe(() => {
     const next = pick(appStore.getState());
-    if (queued || next.every((v, i) => v === read[i])) return;
-    queued = true;
-    // Several changes made together are handed over once.
-    queueMicrotask(() => {
-      queued = false;
-      read = pick(appStore.getState());
-      publishWidget();
-    });
+    if (next.every((v, i) => v === read[i])) return;
+    read = next;
+    // Not inside the tap that changed it: see PUBLISH_WAIT_MS. Changes made meanwhile are handed over together.
+    waiting ??= setTimeout(publishNow, PUBLISH_WAIT_MS);
   });
   // Deleting all data takes what waits outside the database too.
   const stopWipes = appStore.onWipe(() => {
@@ -95,6 +105,7 @@ export function startWidget(): () => void {
     native.clear();
   });
   return () => {
+    if (waiting) clearTimeout(waiting);
     marked.remove();
     foreground.remove();
     unsubscribe();

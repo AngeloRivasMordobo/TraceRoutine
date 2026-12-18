@@ -71,7 +71,13 @@ vi.mock('../data/persistence', () => {
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** The app left for the home screen, which hands over what a change left waiting; then back. */
+const leave = async () => {
+  device.states.forEach((l) => l('background'));
+  await settle();
+};
 let stop: () => void = () => {};
+let PUBLISH_WAIT_MS = 0;
 
 /** The app's JavaScript starting on `os` as app/_layout.tsx starts it. */
 async function start(os: 'ios' | 'android', activities: Activity[], logs: Log[] = []) {
@@ -87,6 +93,7 @@ async function start(os: 'ios' | 'android', activities: Activity[], logs: Log[] 
   await ensureStore(false, os);
   stop = service.startWidget();
   await settle();
+  PUBLISH_WAIT_MS = service.PUBLISH_WAIT_MS;
   return { appStore, entitlements, ...service };
 }
 /** A check tapped on the widget while the app runs: the native side keeps the mark, then says so. */
@@ -116,25 +123,29 @@ describe("the widget's sheet, kept up to date (TR-91)", () => {
     void appStore.setLog('read', TODAY, 'done');
     void appStore.setLog('gym', TODAY, 'min');
     await settle();
+    expect(native.sheets, 'not inside the tap').toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS));
     expect(native.sheets).toHaveLength(2); // two changes made together, handed over once
     expect([todays('read'), todays('gym'), sheet().days[0]!.due]).toEqual(['d', 'm', []]);
     appStore.setThemeMode('light');
-    await settle();
-    expect(sheet().scheme).toBe('light');
+    await leave();
+    expect(sheet().scheme, 'at once when the app is left').toBe('light');
     appStore.setCellStyle('dots');
-    await settle();
+    await leave();
     expect(sheet().themes.dark.hues.sky!.d).toMatchObject({ r: true });
     appStore.setLang('en');
-    await settle();
+    await leave();
     expect(sheet().days[0]!.left[0]).toBe('Done for today');
     const written = native.sheets.length;
     appStore.setMorningSummary(true); // nothing the widget shows
     appStore.setStreaks(true);
-    await settle();
+    await leave();
     expect(native.sheets).toHaveLength(written);
     appStore.setArchived('gym', true);
-    await settle();
+    await leave();
     expect(sheet().days[0]!.rows.map((r) => r.id)).toEqual(['read']);
+    await new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS + 20));
+    expect(native.sheets, 'nothing written twice').toHaveLength(written + 1);
   });
   it('says who may see it: the days with Pro, the preview without, and no word about Pro on an iPhone', async () => {
     await start('ios', [activity('read')]);
@@ -146,7 +157,7 @@ describe("the widget's sheet, kept up to date (TR-91)", () => {
     const { appStore } = await start('ios', [activity('read')]);
     native.marks.push({ activityId: 'read', date: TODAY });
     await appStore.clearAll();
-    await settle();
+    await leave();
     expect(native.cleared).toBe(1);
     expect(native.marks).toEqual([]);
     expect(sheet().days[0]!.rows).toEqual([]);
