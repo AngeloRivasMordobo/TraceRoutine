@@ -73,11 +73,12 @@ A day's cell, of side `s`: a rounded square of radius `max(1.5, 0.3 × s)` (a ci
   them a row of seven cells for each row of the day, 16 points a side at most, 3 apart, rows 4 apart. No names.
 - **Month (medium).** A first line with `month` on the left (12 points, semibold, `text`) and on the right
   `left[due left]`, or `texts.stale` (11 points, `muted`). Under it a row for each row of the day: its check
-  (16 points), its name (11 points, `text`, one line, cut at about 62 points) and its month, one cell a day, as large as
+  (16 points), its name (11 points, `text`, one line, cut at about 68 points) and its month, one cell a day, as large as
   fits the width left with 1 point between them.
 - **A row's check** is today's state in a circle, in the row's hue (`inks[hue]`, never a look's fill: the outlined
   style fills nothing): `p` or `a` a ring of the hue 1.5 points wide; `d` the hue filled, with a tick in `onHue`; `m`
-  the ring with its lower half filled; `s` the look of `s`, as a circle; anything else the look of `-`, as a circle. It takes a tap only while its row's id is in `due`: the tap adds a mark for the day
-  drawn, draws the widget again at once, and tells the app (`onMark`).
+  the ring with its lower half filled; `s` the look of `s`, as a circle; anything else the look of `-`, as a circle. It takes a tap only while its row's id is in `due`, and never on a sheet that has
+  run out (its last day is no longer today): the tap adds a mark for the day drawn, draws the widget again at once,
+  and tells the app (`onMark`).
 - **Without Pro** (`access` is not `open`): `preview` at 45 %, no check takes a tap, and `texts.locked` in `text` at
   full strength at the bottom when it has words.

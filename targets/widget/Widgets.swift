@@ -171,14 +171,15 @@ struct MonthView: View {
       }
       VStack(spacing: 0) {
         ForEach(day.rows.prefix(5), id: \.id) { row in
-          HStack(spacing: 6) {
+          HStack(spacing: 0) {
             check(row, day)
             Text(row.name)
               .font(.system(size: 11))
               .foregroundStyle(color(theme.text))
               .lineLimit(1)
-              .frame(width: 62, alignment: .leading)
+              .frame(width: 68, alignment: .leading)
             Strip(letters: row.month, looks: theme.hues[row.hue] ?? [:], today: day.monthToday, ring: color(theme.ring), ringWidth: 1, gap: 1, side: nil)
+              .padding(.leading, 5)
               .accessibilityHidden(true)
           }
           .frame(height: 18)
@@ -188,14 +189,19 @@ struct MonthView: View {
     }
   }
 
-  /// A row's check. It takes a tap only while its activity is due and not logged, on the person's own days.
+  /**
+   A row's check, with the gap after it: the whole of it takes the tap. Only while its activity is due and not logged,
+   on the person's own days, and never on a sheet that has run out, whose last day is no longer today.
+   */
   @ViewBuilder
   private func check(_ row: Row, _ day: Day) -> some View {
     let letters = Array(row.month)
     let state = letters.indices.contains(day.monthToday) ? letters[day.monthToday] : "-"
     let circle = Check(state: state, ink: color(theme.inks[row.hue]), tick: color(theme.onHue), looks: theme.hues[row.hue] ?? [:])
       .frame(width: 16, height: 16)
-    if shown.open, day.due.contains(row.id) {
+      .frame(width: 21, height: 18, alignment: .leading)
+      .contentShape(Rectangle())
+    if shown.open, !shown.stale, day.due.contains(row.id) {
       Button(intent: MarkOnWidgetIntent(activityId: row.id, date: day.date)) { circle }
         .buttonStyle(.plain)
         .accessibilityLabel(row.mark)

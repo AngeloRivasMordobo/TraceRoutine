@@ -2,7 +2,7 @@ import Foundation
 
 // The sheet the app leaves for the widget, as modules/widget/README.md describes it and src/widget/model.ts writes it.
 
-struct Look: Decodable {
+struct Look: Codable {
   let f: String
   let l: String
   let w: Double
@@ -13,7 +13,7 @@ struct Look: Decodable {
   let r: Bool?
 }
 
-struct Theme: Decodable {
+struct Theme: Codable {
   let bg: String
   let text: String
   let muted: String
@@ -23,7 +23,7 @@ struct Theme: Decodable {
   let hues: [String: [String: Look]]
 }
 
-struct Row: Decodable {
+struct Row: Codable {
   let id: String
   let name: String
   let hue: String
@@ -32,7 +32,7 @@ struct Row: Decodable {
   let mark: String
 }
 
-struct Day: Decodable {
+struct Day: Codable {
   let date: String
   let month: String
   let weekdays: [String]
@@ -48,19 +48,20 @@ struct Day: Decodable {
   }
 }
 
-struct Sheet: Decodable {
-  struct Texts: Decodable {
-    let empty: String
-    let stale: String
-    let locked: String
-  }
+/// The words the widget says that belong to no day.
+struct Words: Codable {
+  let empty: String
+  let stale: String
+  let locked: String
+}
 
+struct Sheet: Codable {
   let v: Int
   let lang: String
   let scheme: String
   let access: String
   let themes: [String: Theme]
-  let texts: Texts
+  let texts: Words
   let days: [Day]
   let preview: Day
 }
