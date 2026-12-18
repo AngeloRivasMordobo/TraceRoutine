@@ -194,7 +194,7 @@ describe('a row whose days move with what is logged (TR-91)', () => {
     const moves = (freq: Activity['freq']) => sheetOf([activity('a', { freq })]).days[0]!.rows[0]!.moves;
     const steps = [{ label: 'A' }, { label: 'B' }, { label: 'Rest', rest: true }];
     expect([moves({ type: 'everyN', n: 2, anchor: 'relative' }), moves({ type: 'cycle', anchor: 'relative', steps }), moves({ type: 'perWeek', times: 3 })]).toEqual([true, true, true]);
-    expect([moves({ type: 'daily' }), moves({ type: 'weekdays', days: [1, 3, 5] }), moves({ type: 'everyN', n: 2, anchor: 'calendar', anchorDate: '2026-11-01' }), moves({ type: 'cycle', anchor: 'calendar', anchorDate: '2026-11-01', steps })]).toEqual([false, false, false, false]);
+    expect([moves({ type: 'daily' }), moves({ type: 'weekdays', days: [1, 3, 5] }), moves({ type: 'everyN', n: 2, anchor: 'calendar' }), moves({ type: 'cycle', anchor: 'calendar', steps })]).toEqual([false, false, false, false]);
   });
   it("is the reason for the rule: the next day's sheet calls it due, and the app, with the day logged, does not", () => {
     expect(sheet.days[0]!.due).toContain('walk');
