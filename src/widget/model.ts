@@ -8,7 +8,7 @@
  * already resolved from the tokens. The native side only looks things up and draws: every rule stays here and in the
  * engine, and both platforms draw the same sheet (modules/widget/README.md says how).
  */
-import { addDays, cellState, daysBetween, dueToday, futureState, parseKey, projectedLookup, startOfWeek, type Activity, type CellState, type DateKey, type Log, type LogLookup } from '../engine';
+import { addDays, cellState, daysBetween, dueToday, futureState, isRelative, parseKey, projectedLookup, startOfWeek, type Activity, type CellState, type DateKey, type Log, type LogLookup } from '../engine';
 import { monthNames, t, tCount, weekdayLetters, type Lang } from '../i18n';
 import type { ProAccess } from '../store/entitlements';
 import { isActive } from '../store/limits';
@@ -75,6 +75,11 @@ export interface WidgetRow {
   month: string;
   /** "Read: mark as done", for a screen reader. */
   mark: string;
+  /**
+   * Its days depend on what is logged: it counts from the last time, or it is a number of times a week. A day marked
+   * on the widget moves what comes after it, and only the app can work that out (`marked`).
+   */
+  moves: boolean;
 }
 
 /** One day as the widget shows it, if nothing is logged between the day the sheet was written and that day. */
@@ -185,7 +190,7 @@ function widgetDay(activities: readonly Activity[], day: DateKey, L: LogLookup, 
       for (let date = monday; daysBetween(date, sunday) >= 0; date = addDays(date, 1)) {
         week += STATE_CODES[daysBetween(day, date) > 0 && PL ? futureState(a, date, PL) : cellState(a, date, day, L)];
       }
-      return { id: a.id, name: a.name, hue: a.color, week, month: (grid.rows[i]?.cells ?? []).map((c) => STATE_CODES[c.state]).join(''), mark: t('today.markDone', { name: a.name }, lang) };
+      return { id: a.id, name: a.name, hue: a.color, week, month: (grid.rows[i]?.cells ?? []).map((c) => STATE_CODES[c.state]).join(''), mark: t('today.markDone', { name: a.name }, lang), moves: isRelative(a) || a.freq.type === 'perWeek' };
     }),
   };
 }
@@ -237,24 +242,48 @@ export interface WidgetMark {
   date: DateKey;
 }
 
+/** A day as the widget draws it, with the marks on it. */
+export interface ShownDay extends WidgetDay {
+  /** One of its rows waits for the app: the medium size says `texts.stale` where it says how many are left. */
+  waits: boolean;
+}
+
 /**
  * `day` with the marks the app has not logged yet drawn on it, as the native side draws them: a marked day is done in
  * the week and in the month of every day from the mark's on, and is no longer due on its own day. A day before the
  * mark's is left as it is. `i` is where `day` is in `sheet.days`.
  *
+ * A row that `moves` waits for the app once it has a mark on a day before `day`: the sheet's later days were worked
+ * out as if that day was not done, so what comes after it is not known. Every cell after the earliest such mark is
+ * `-`, the row is not due, so its check takes no tap, and the day `waits`. Without this a day could be marked that
+ * was not due: every 2 days counting from the last time, marked on Monday, was still due on Tuesday's sheet.
+ *
  * The native side does the same with no dates to work out: the days are in order, one a day, so a mark made on the
  * day `k` places before `day` is `k` places before today in its week and its month.
  */
-export function marked(sheet: Pick<WidgetSheet, 'days'>, i: number, marks: readonly WidgetMark[]): WidgetDay {
+export function marked(sheet: Pick<WidgetSheet, 'days'>, i: number, marks: readonly WidgetMark[]): ShownDay {
   const day = sheet.days[i]!;
-  let { due, rows } = day;
-  for (const mark of marks) {
-    const at = sheet.days.findIndex((d) => d.date === mark.date);
-    if (at < 0 || at > i) continue;
-    const back = i - at;
-    const put = (cells: string, today: number) => (today - back >= 0 && today - back < cells.length ? `${cells.slice(0, today - back)}d${cells.slice(today - back + 1)}` : cells);
-    rows = rows.map((row) => (row.id === mark.activityId ? { ...row, week: put(row.week, day.weekToday), month: put(row.month, day.monthToday) } : row));
-    if (back === 0) due = due.filter((id) => id !== mark.activityId);
-  }
-  return { ...day, due, rows };
+  /** How many days before `day` each mark was made; those of another day's sheet, or after `day`, are left out. */
+  const made = marks.map((mark) => ({ id: mark.activityId, back: i - sheet.days.findIndex((d) => d.date === mark.date) })).filter((m) => m.back >= 0 && m.back <= i);
+  let due = day.due.filter((id) => !made.some((m) => m.id === id && m.back === 0));
+  let waits = false;
+  const rows = day.rows.map((row) => {
+    const mine = made.filter((m) => m.id === row.id);
+    if (!mine.length) return row;
+    const earliest = Math.max(...mine.map((m) => m.back));
+    const waiting = row.moves && earliest > 0;
+    const draw = (cells: string, today: number) => {
+      const letters = [...cells];
+      // Nothing after the first day marked is known: all of it when that day is before this week or month.
+      if (waiting) for (let at = Math.max(0, today - earliest + 1); at < letters.length; at++) letters[at] = '-';
+      for (const { back } of mine) if (today - back >= 0 && today - back < letters.length) letters[today - back] = 'd';
+      return letters.join('');
+    };
+    if (waiting) {
+      waits = true;
+      due = due.filter((id) => id !== row.id);
+    }
+    return { ...row, week: draw(row.week, day.weekToday), month: draw(row.month, day.monthToday) };
+  });
+  return { ...day, due, rows, waits };
 }

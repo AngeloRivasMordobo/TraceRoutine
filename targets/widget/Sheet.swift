@@ -30,6 +30,8 @@ struct Row: Codable {
   var week: String
   var month: String
   let mark: String
+  /// Its days depend on what is logged: a day marked here moves what comes after it.
+  let moves: Bool
 }
 
 struct Day: Codable {
@@ -80,56 +82,71 @@ struct Shown {
   let open: Bool
   /// The last of the sheet's days is behind: the app has not run for a week.
   let stale: Bool
+  /// One of its rows waits for the app to work out what comes after a day marked here.
+  let waits: Bool
 }
 
 extension Sheet {
   /// What to draw on `today` ("2026-12-18"), with the marks the app has not logged yet on it.
   func shown(on today: String, marks: [Mark]) -> Shown? {
     guard access == "open" else {
-      return Shown(sheet: self, day: preview, open: false, stale: false)
+      return Shown(sheet: self, day: preview, open: false, stale: false, waits: false)
     }
     guard let first = days.first, let last = days.last else {
       return nil
     }
     // Today's day; before the first one (a clock set back) the first, after the last one the last.
     let at = days.firstIndex { $0.date == today } ?? (today < first.date ? 0 : days.count - 1)
-    return Shown(sheet: self, day: marked(at, marks), open: true, stale: today > last.date)
+    let (day, waits) = marked(at, marks)
+    return Shown(sheet: self, day: day, open: true, stale: today > last.date, waits: waits)
   }
 
   /**
    The day at `i` with the marks on it, as `marked()` of src/widget/model.ts, which the tests pin: the days are in
    order, one a day, so a mark made on the day `back` places before is `back` places before today in its row's week
    and month, and on its own day its activity is no longer due.
+
+   A row that `moves` waits for the app once it has a mark on a day before this one: every cell after the earliest
+   such mark is "-", it is not due, and the day `waits`.
    */
-  func marked(_ i: Int, _ marks: [Mark]) -> Day {
+  func marked(_ i: Int, _ marks: [Mark]) -> (day: Day, waits: Bool) {
     var day = days[i]
+    var made: [(id: String, back: Int)] = []
     for mark in marks {
-      guard let at = days.firstIndex(where: { $0.date == mark.date }), at <= i else {
+      if let at = days.firstIndex(where: { $0.date == mark.date }), at <= i {
+        made.append((mark.activityId, i - at))
+      }
+    }
+    day.due.removeAll { id in made.contains { $0.id == id && $0.back == 0 } }
+    var waits = false
+    for at in day.rows.indices {
+      let row = day.rows[at]
+      let mine = made.filter { $0.id == row.id }.map(\.back)
+      guard let earliest = mine.max() else {
         continue
       }
-      let back = i - at
-      day.rows = day.rows.map { row in
-        guard row.id == mark.activityId else {
-          return row
-        }
-        var row = row
-        row.week = Self.done(row.week, at: day.weekToday - back)
-        row.month = Self.done(row.month, at: day.monthToday - back)
-        return row
-      }
-      if back == 0 {
-        day.due.removeAll { $0 == mark.activityId }
+      let waiting = row.moves && earliest > 0
+      day.rows[at].week = Self.draw(row.week, today: day.weekToday, marks: mine, blankAfter: waiting ? earliest : nil)
+      day.rows[at].month = Self.draw(row.month, today: day.monthToday, marks: mine, blankAfter: waiting ? earliest : nil)
+      if waiting {
+        waits = true
+        day.due.removeAll { $0 == row.id }
       }
     }
-    return day
+    return (day, waits)
   }
 
-  private static func done(_ cells: String, at place: Int) -> String {
+  private static func draw(_ cells: String, today: Int, marks: [Int], blankAfter earliest: Int?) -> String {
     var letters = Array(cells)
-    guard letters.indices.contains(place) else {
-      return cells
+    if let earliest {
+      // Nothing after the first day marked is known: all of it when that day is before this week or month.
+      for place in letters.indices where place > today - earliest {
+        letters[place] = "-"
+      }
     }
-    letters[place] = "d"
+    for back in marks where letters.indices.contains(today - back) {
+      letters[today - back] = "d"
+    }
     return String(letters)
   }
 }

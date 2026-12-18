@@ -21,6 +21,10 @@ const native = vi.hoisted(() => ({
   sheets: [] as string[],
   pinned: [] as string[],
   cleared: 0,
+  /** What the app asked of it, in order: "write", "drop 2". */
+  calls: [] as string[],
+  /** The phone refuses the sheet's file. */
+  refuses: false,
   listeners: new Set<() => void>(),
 }));
 const disk = vi.hoisted(() => ({ activities: [] as Activity[], logs: [] as Log[], writes: [] as string[], fails: false, plans: 0 }));
@@ -35,9 +39,16 @@ vi.mock('./native', () => ({
         native.listeners.add(l);
         return { remove: () => native.listeners.delete(l) };
       },
-      write: (sheet: string) => { native.sheets.push(sheet); },
+      write: (sheet: string) => {
+        if (native.refuses) throw new Error('no room left');
+        native.calls.push('write');
+        native.sheets.push(sheet);
+      },
       marks: () => JSON.stringify(native.marks),
-      drop: (count: number) => { native.marks.splice(0, count); },
+      drop: (count: number) => {
+        native.calls.push(`drop ${count}`);
+        native.marks.splice(0, count);
+      },
       clear: () => { native.marks = []; native.cleared += 1; },
       ...(device.os === 'android' ? { canPin: () => native.canPin, pin: (size: string) => (native.canPin ? (native.pinned.push(size), true) : false) } : {}),
     };
@@ -84,7 +95,7 @@ async function start(os: 'ios' | 'android', activities: Activity[], logs: Log[] 
   stop();
   Object.assign(device, { os });
   Object.assign(disk, { activities, logs, writes: [], fails: false, plans: 0 });
-  Object.assign(native, { sheets: [], pinned: [], cleared: 0 });
+  Object.assign(native, { sheets: [], pinned: [], cleared: 0, calls: [] });
   sent.length = 0;
   vi.resetModules();
   const { appStore, ensureStore } = await import('../store/appStore');
@@ -111,7 +122,7 @@ const todays = (id: string) => {
 afterEach(() => {
   stop();
   stop = () => {};
-  Object.assign(native, { linked: true, canPin: true, marks: [] });
+  Object.assign(native, { linked: true, canPin: true, marks: [], refuses: false });
 });
 
 describe("the widget's sheet, kept up to date (TR-91)", () => {
@@ -198,11 +209,29 @@ describe('a day marked on the widget (TR-91)', () => {
     expect(disk.writes).toEqual([`read|${TODAY}|done`]);
     expect(appStore.getState().logs[`gym|${TODAY}`]).toMatchObject({ state: 'min', value: 10 });
     expect(native.marks).toEqual([]);
+    // The day's sheet first, then the marks: the old sheet without them would show the day not done in between.
+    expect(native.calls.slice(-2)).toEqual(['write', 'drop 5']);
     const written = native.sheets.length;
-    await mark('gym', TODAY); // already logged: nothing to write, but the mark drawn on the widget has to go
+    await mark('gym', TODAY); // already logged: no sheet to write, but the mark drawn on the widget has to go
     expect(disk.writes).toHaveLength(1);
-    expect(native.sheets).toHaveLength(written + 1);
+    expect(native.sheets).toHaveLength(written);
+    expect(native.calls.at(-1)).toBe('drop 1'); // which has the widget drawn again
+    expect(native.marks).toEqual([]);
     expect(disk.plans).toBe(1);
+  });
+  it('stops nothing when the phone refuses the sheet, and hands it over the next time', async () => {
+    native.refuses = true;
+    const { appStore } = await start('ios', [activity('read')]);
+    expect(native.sheets).toEqual([]);
+    void appStore.setLog('read', TODAY, 'done');
+    await leave();
+    expect(native.sheets).toEqual([]);
+    native.refuses = false;
+    appStore.setThemeMode('light');
+    await leave();
+    expect(native.sheets).toHaveLength(1);
+    expect(sheet()).toMatchObject({ scheme: 'light' });
+    expect(todays('read')).toBe('d');
   });
   it('is not forgotten when the database refuses it', async () => {
     await start('ios', [activity('read')]);

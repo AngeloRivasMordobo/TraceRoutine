@@ -19,6 +19,7 @@ struct Answer: Encodable {
   let day: Day?
   let open: Bool
   let stale: Bool
+  let waits: Bool
 }
 
 struct Answers: Encodable {
@@ -30,7 +31,7 @@ struct Answers: Encodable {
 let check = try JSONDecoder().decode(Check.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
 let cases = check.cases.map { one -> Answer in
   let shown = check.sheet.shown(on: one.today, marks: one.marks)
-  return Answer(day: shown?.day, open: shown?.open ?? false, stale: shown?.stale ?? false)
+  return Answer(day: shown?.day, open: shown?.open ?? false, stale: shown?.stale ?? false, waits: shown?.waits ?? false)
 }
 let days = check.moments.map { dayKey(Date(timeIntervalSince1970: $0)) }
 print(String(data: try JSONEncoder().encode(Answers(cases: cases, days: days)), encoding: .utf8)!)

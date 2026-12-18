@@ -49,10 +49,13 @@ struct Provider: TimelineProvider {
     let sheet = Files.sheet()
     let marks = Files.marks()
     let calendar = gregorian()
-    var moments = [Date()]
+    let now = Date()
+    var moments = [now]
     for days in 1...7 {
-      if let midnight = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: moments[0])) {
-        moments.append(midnight)
+      // The start of each day to come, worked out day by day: where a day's midnight does not exist (clocks going
+      // forward at 00:00), counting 24-hour days from today's start would put every entry an hour late.
+      if let later = calendar.date(byAdding: .day, value: days, to: now) {
+        moments.append(calendar.startOfDay(for: later))
       }
     }
     let entries = moments.map { Entry(date: $0, shown: sheet?.shown(on: dayKey($0), marks: marks)) }
@@ -72,6 +75,7 @@ func color(_ hex: String?) -> Color {
 struct GridView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var phone
+  @Environment(\.showsWidgetContainerBackground) private var grounded
   let entry: Entry
 
   var body: some View {
@@ -101,9 +105,13 @@ struct GridView: View {
     }
   }
 
-  /// The app's theme; "auto" is the phone's own.
+  /// The app's theme; "auto" is the phone's own. Where the system takes the widget's ground away (StandBy), what is
+  /// left is drawn on black: the dark theme's inks, whatever the app's theme.
   private func theme(of sheet: Sheet) -> Theme? {
-    sheet.themes[sheet.scheme == "auto" ? (phone == .dark ? "dark" : "light") : sheet.scheme]
+    guard grounded else {
+      return sheet.themes["dark"]
+    }
+    return sheet.themes[sheet.scheme == "auto" ? (phone == .dark ? "dark" : "light") : sheet.scheme]
   }
 
   @ViewBuilder
@@ -165,7 +173,7 @@ struct MonthView: View {
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(color(theme.text))
         Spacer(minLength: 0)
-        Text(shown.stale ? shown.sheet.texts.stale : day.leftLine)
+        Text(shown.stale || shown.waits ? shown.sheet.texts.stale : day.leftLine)
           .font(.system(size: 11))
           .foregroundStyle(color(theme.muted))
           .lineLimit(1)
@@ -221,8 +229,10 @@ struct Strip: View {
   let ringWidth: CGFloat
   let gap: CGFloat
   let side: CGFloat?
+  @Environment(\.widgetRenderingMode) private var mode
 
   var body: some View {
+    let flat = mode != .fullColor
     Canvas { context, size in
       let cells = Array(letters)
       guard !cells.isEmpty else {
@@ -236,9 +246,10 @@ struct Strip: View {
           continue
         }
         let frame = CGRect(x: CGFloat(i) * (side + gap), y: top, width: side, height: side)
-        draw(look, in: frame, context, ring: i == today ? ring : nil, ringWidth: ringWidth)
+        draw(look, done: letter == "d", in: frame, context, ring: i == today ? ring : nil, ringWidth: ringWidth, flat: flat)
       }
     }
+    .widgetAccentable()
   }
 }
 
@@ -248,8 +259,10 @@ struct Check: View {
   let ink: Color
   let tick: Color
   let looks: [String: Look]
+  @Environment(\.widgetRenderingMode) private var mode
 
   var body: some View {
+    let flat = mode != .fullColor
     Canvas { context, size in
       let frame = CGRect(origin: .zero, size: size)
       let ring = Path(ellipseIn: frame.insetBy(dx: 0.75, dy: 0.75))
@@ -262,7 +275,12 @@ struct Check: View {
         mark.move(to: CGPoint(x: size.width * 0.28, y: size.height * 0.52))
         mark.addLine(to: CGPoint(x: size.width * 0.44, y: size.height * 0.68))
         mark.addLine(to: CGPoint(x: size.width * 0.73, y: size.height * 0.36))
-        context.stroke(mark, with: .color(tick), style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+        // Where only a colour's strength is kept, a tick in another colour would be lost in the circle: it is cut out of it.
+        var over = context
+        if flat {
+          over.blendMode = .destinationOut
+        }
+        over.stroke(mark, with: .color(tick), style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
       case "m":
         var lower = context
         lower.clip(to: Path(ellipseIn: frame))
@@ -270,41 +288,61 @@ struct Check: View {
         context.stroke(ring, with: .color(ink), lineWidth: 1.5)
       default:
         if let look = looks[state == "s" ? "s" : "-"] {
-          draw(look, in: frame, context, ring: nil, ringWidth: 0, round: true)
+          draw(look, done: false, in: frame, context, ring: nil, ringWidth: 0, round: true, flat: flat)
         }
       }
     }
+    .widgetAccentable()
   }
 }
 
-/// A day's cell, as src/ui/Cell.tsx draws it from the same look.
-func draw(_ look: Look, in frame: CGRect, _ context: GraphicsContext, ring: Color?, ringWidth: CGFloat, round: Bool = false) {
-  let side = frame.width
-  let radius = max(1.5, side * 0.3)
-  let shape = { (inset: CGFloat) -> Path in
-    let inner = frame.insetBy(dx: inset, dy: inset)
-    return round || look.r == true ? Path(ellipseIn: inner) : Path(roundedRect: inner, cornerRadius: max(0, radius - inset), style: .continuous)
+/// How strong a colour of the sheet is, from 0 to 1.
+func strength(_ hex: String?) -> Double {
+  guard let hex, hex.count == 9, let value = UInt32(hex.suffix(2), radix: 16) else {
+    return 0
   }
-  context.fill(shape(0), with: .color(color(look.f)))
+  return Double(value) / 255
+}
+
+/**
+ A day's cell, as src/ui/Cell.tsx draws it from the same look. Today's cell carries `ring` at its frame and is itself
+ drawn inside it, so the ring never covers the cell's own line.
+
+ `flat` is where the system keeps only how strong each colour is and paints it all in one (a tinted Home Screen, the
+ Lock Screen, StandBy at night): a done day is filled whole, and a skipped or a paused one is not filled, or its grey
+ would be the same solid square, and keeps an outline for its dash or its bars to sit in.
+ */
+func draw(_ look: Look, done: Bool, in frame: CGRect, _ context: GraphicsContext, ring: Color?, ringWidth: CGFloat, round: Bool = false, flat: Bool = false) {
+  let cell = ring == nil ? frame : frame.insetBy(dx: ringWidth + 0.5, dy: ringWidth + 0.5)
+  let side = cell.width
+  let shape = { (box: CGRect, inset: CGFloat) -> Path in
+    let inner = box.insetBy(dx: inset, dy: inset)
+    return round || look.r == true ? Path(ellipseIn: inner) : Path(roundedRect: inner, cornerRadius: max(0, max(1.5, box.width * 0.3) - inset), style: .continuous)
+  }
+  let marked = look.k != nil || look.b != nil
+  if !(flat && marked) {
+    context.fill(shape(cell, 0), with: .color(flat && done ? .white : color(look.f)))
+  }
   if let half = look.h {
     var lower = context
-    lower.clip(to: shape(0))
-    lower.fill(Path(CGRect(x: frame.minX, y: frame.midY, width: side, height: side / 2)), with: .color(color(half)))
+    lower.clip(to: shape(cell, 0))
+    lower.fill(Path(CGRect(x: cell.minX, y: cell.midY, width: side, height: side / 2)), with: .color(color(half)))
   }
   // Inside the cell, and never so wide that it closes a small one.
   let line = min(look.w, side / 5)
   if line > 0 {
-    context.stroke(shape(line / 2), with: .color(color(look.l)), style: StrokeStyle(lineWidth: line, dash: look.x == true ? [2, 2] : []))
+    let ink = flat && marked && strength(look.l) == 0 ? Color.white.opacity(0.55) : color(look.l)
+    context.stroke(shape(cell, line / 2), with: .color(ink), style: StrokeStyle(lineWidth: line, dash: look.x == true ? [2, 2] : []))
   }
   if let dash = look.k {
-    context.fill(Path(CGRect(x: frame.midX - side / 4, y: frame.midY - 0.5, width: side / 2, height: 1)), with: .color(color(dash)))
+    context.fill(Path(CGRect(x: cell.midX - side / 4, y: cell.midY - 0.5, width: side / 2, height: 1)), with: .color(color(dash)))
   }
   if let bars = look.b {
-    for x in [frame.midX - side / 10 - 1, frame.midX + side / 10] {
-      context.fill(Path(CGRect(x: x, y: frame.midY - side / 4, width: 1, height: side / 2)), with: .color(color(bars)))
+    for x in [cell.midX - side / 10 - 1, cell.midX + side / 10] {
+      context.fill(Path(CGRect(x: x, y: cell.midY - side / 4, width: 1, height: side / 2)), with: .color(color(bars)))
     }
   }
   if let ring {
-    context.stroke(shape(ringWidth / 2), with: .color(ring), lineWidth: ringWidth)
+    context.stroke(shape(frame, ringWidth / 2), with: .color(ring), lineWidth: ringWidth)
   }
 }

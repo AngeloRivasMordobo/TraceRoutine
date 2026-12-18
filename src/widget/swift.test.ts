@@ -24,7 +24,12 @@ const activities = [activity('read'), activity('gym', { color: 'amber', freq: { 
 const sheetFor = (access: WidgetSheet['access']) =>
   widgetSheet({ activities, today: TODAY, lang: 'es', themeMode: 'auto', access, cellStyle: 'outlined', accentMode: 'activity' }, lookup({ 'read|2026-12-28': 'done', 'gym|2026-12-29': 'min' }));
 
-type Answer = { day: WidgetDay | null; open: boolean; stale: boolean };
+type Answer = { day: WidgetDay | null; open: boolean; stale: boolean; waits: boolean };
+/** The app's own answer, in the shape the Swift gives it. */
+const drawn = (sheet: WidgetSheet, i: number, marks: WidgetMark[]) => {
+  const { waits, ...day } = marked(sheet, i, marks);
+  return { day, open: true, waits };
+};
 type Case = { today: DateKey; marks: WidgetMark[] };
 
 describe.skipIf(!hasSwift)("the iOS widget's reading of the sheet (TR-91)", () => {
@@ -51,6 +56,10 @@ describe.skipIf(!hasSwift)("the iOS widget's reading of the sheet (TR-91)", () =
       [{ activityId: 'read', date: TODAY }, { activityId: 'gym', date: addDays(TODAY, 2) }],
       [{ activityId: 'walk', date: addDays(TODAY, 1) }, { activityId: 'walk', date: addDays(TODAY, 1) }],
       [{ activityId: 'gone', date: TODAY }, { activityId: 'read', date: '2026-11-01' }, { activityId: 'gym', date: addDays(TODAY, 6) }],
+      // Rows whose days move with what is logged, marked on an earlier day: they wait for the app.
+      [{ activityId: 'walk', date: TODAY }],
+      [{ activityId: 'gym', date: addDays(TODAY, 1) }, { activityId: 'read', date: addDays(TODAY, 1) }],
+      [{ activityId: 'walk', date: addDays(TODAY, 3) }, { activityId: 'walk', date: TODAY }, { activityId: 'gym', date: addDays(TODAY, 2) }],
     ];
     const cases = marks.flatMap((m) => sheet.days.map((d) => ({ today: d.date, marks: m })));
     const answers = ask(sheet, cases).cases;
@@ -58,8 +67,9 @@ describe.skipIf(!hasSwift)("the iOS widget's reading of the sheet (TR-91)", () =
     answers.forEach((answer, n) => {
       const one = cases[n]!;
       const i = sheet.days.findIndex((d) => d.date === one.today);
-      expect(answer, `${one.today} with ${JSON.stringify(one.marks)}`).toEqual({ day: marked(sheet, i, one.marks), open: true, stale: false });
+      expect(answer, `${one.today} with ${JSON.stringify(one.marks)}`).toEqual({ ...drawn(sheet, i, one.marks), stale: false });
     });
+    expect(answers.filter((answer) => answer.waits).length).toBeGreaterThan(10);
     // A week that reaches into January, and a month that ends: the cases above cross both.
     expect(sheet.days.map((d) => d.month)).toEqual(['Diciembre', 'Diciembre', 'Enero', 'Enero', 'Enero', 'Enero', 'Enero']);
   });
@@ -67,15 +77,15 @@ describe.skipIf(!hasSwift)("the iOS widget's reading of the sheet (TR-91)", () =
     const sheet = sheetFor('open');
     const mark = [{ activityId: 'read', date: TODAY }];
     const [before, after, later] = ask(sheet, [{ today: addDays(TODAY, -3), marks: mark }, { today: addDays(TODAY, 7), marks: mark }, { today: '2027-03-01', marks: [] }]).cases;
-    expect(before).toEqual({ day: marked(sheet, 0, mark), open: true, stale: false });
-    expect(after).toEqual({ day: marked(sheet, 6, mark), open: true, stale: true });
-    expect(later).toEqual({ day: sheet.days[6], open: true, stale: true });
+    expect(before).toEqual({ ...drawn(sheet, 0, mark), stale: false });
+    expect(after).toEqual({ ...drawn(sheet, 6, mark), stale: true });
+    expect(later).toEqual({ day: sheet.days[6], open: true, stale: true, waits: false });
   });
   it('draws the sample, with no mark on it, for someone without Pro', () => {
     for (const access of ['locked', 'hidden'] as const) {
       const sheet = sheetFor(access);
       const [answer] = ask(sheet, [{ today: TODAY, marks: [{ activityId: 'gym', date: TODAY }] }]).cases;
-      expect(answer).toEqual({ day: sheet.preview, open: false, stale: false });
+      expect(answer).toEqual({ day: sheet.preview, open: false, stale: false, waits: false });
     }
   });
   it("names a moment's day as the app does: the phone's own calendar day, on the Gregorian calendar", () => {

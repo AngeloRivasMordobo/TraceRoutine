@@ -14,7 +14,7 @@ export interface WidgetNative {
   write(sheet: string): void;
   /** The days marked on the widget that wait for the store, as JSON (`readMarks` in src/shortcuts/model.ts), oldest first. */
   marks(): string;
-  /** Takes the first `count` marks away: the store has them. */
+  /** Takes away the first `count` marks of those `marks()` last returned: the store has them. One made since stays. */
   drop(count: number): void;
   /** Forgets the sheet and the marks, and draws the widgets empty. */
   clear(): void;

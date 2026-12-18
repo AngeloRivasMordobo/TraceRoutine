@@ -56,16 +56,21 @@ enum WidgetFiles {
     redraw()
   }
 
-  /// The marks waiting, as JSON. A file that is not a mark is thrown away here, so `drop` counts what this returned.
+  /// The files of the marks `marks()` last returned, in its order: what `drop` counts.
+  private static var returned: [URL] = []
+
+  /// The marks waiting, as JSON. A file that is not a mark is thrown away here.
   static func marks() -> String {
     guard let folder else {
       return "[]"
     }
     var marks: [[String: String]] = []
+    returned = []
     for url in markFiles(folder) {
       let mark = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
       if let id = mark?["activityId"] as? String, let date = mark?["date"] as? String {
         marks.append(["activityId": id, "date": date])
+        returned.append(url)
       } else {
         try? FileManager.default.removeItem(at: url)
       }
@@ -74,13 +79,16 @@ enum WidgetFiles {
     return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
   }
 
+  /// Takes away the first `count` marks of those `marks()` last returned. Never by listing the folder again: a mark
+  /// made since, which the app has not read, could come first in it (a clock set back between two marks).
   static func drop(_ count: Int) {
-    guard let folder, count > 0 else {
+    guard count > 0 else {
       return
     }
-    for url in markFiles(folder).prefix(count) {
+    for url in returned.prefix(count) {
       try? FileManager.default.removeItem(at: url)
     }
+    returned.removeFirst(min(count, returned.count))
     redraw()
   }
 
@@ -92,6 +100,7 @@ enum WidgetFiles {
     for url in markFiles(folder) {
       try? FileManager.default.removeItem(at: url)
     }
+    returned = []
     redraw()
   }
 

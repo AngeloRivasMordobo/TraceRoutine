@@ -169,9 +169,10 @@ describe('a day marked on the widget, before the app has logged it (TR-91)', () 
     expect(monday.rows[0]!.month.slice(17, 21)).toBe('dxxp');
   });
   it('changes nothing for a day the sheet does not hold, a later day, or an activity it does not draw', () => {
-    expect(marked(sheet, 0, [{ activityId: 'read', date: '2026-12-01' }])).toEqual(sheet.days[0]);
-    expect(marked(sheet, 0, [{ activityId: 'read', date: addDays(TODAY, 1) }])).toEqual(sheet.days[0]);
-    expect(marked(sheet, 0, [{ activityId: 'other', date: TODAY }])).toEqual(sheet.days[0]);
+    const asItIs = { ...sheet.days[0], waits: false };
+    expect(marked(sheet, 0, [{ activityId: 'read', date: '2026-12-01' }])).toEqual(asItIs);
+    expect(marked(sheet, 0, [{ activityId: 'read', date: addDays(TODAY, 1) }])).toEqual(asItIs);
+    expect(marked(sheet, 0, [{ activityId: 'other', date: TODAY }])).toEqual(asItIs);
   });
   it('leaves the month alone when the marked day was in the month before', () => {
     const end = widgetSheet(input([activity('read')], { today: '2026-12-31' }), lookup({}));
@@ -179,6 +180,73 @@ describe('a day marked on the widget, before the app has logged it (TR-91)', () 
     expect(newYear.date).toBe('2027-01-01');
     expect(newYear.rows[0]!.week).toBe('xxxdpff');
     expect(newYear.rows[0]!.month).toBe(end.days[1]!.rows[0]!.month);
+  });
+});
+
+describe('a row whose days move with what is logged (TR-91)', () => {
+  const walk = activity('walk', { freq: { type: 'everyN', n: 2, anchor: 'relative' } });
+  const rows = [activity('read'), walk, activity('gym', { freq: { type: 'perWeek', times: 2 } })];
+  const sheet = sheetOf(rows);
+  const mark = [{ activityId: 'walk', date: TODAY }];
+  const row = (day: { rows: { id: string; week: string; month: string }[] }, id: string) => day.rows.find((r) => r.id === id)!;
+
+  it('is one that counts from the last time, or a number of times a week, and no other', () => {
+    const moves = (freq: Activity['freq']) => sheetOf([activity('a', { freq })]).days[0]!.rows[0]!.moves;
+    const steps = [{ label: 'A' }, { label: 'B' }, { label: 'Rest', rest: true }];
+    expect([moves({ type: 'everyN', n: 2, anchor: 'relative' }), moves({ type: 'cycle', anchor: 'relative', steps }), moves({ type: 'perWeek', times: 3 })]).toEqual([true, true, true]);
+    expect([moves({ type: 'daily' }), moves({ type: 'weekdays', days: [1, 3, 5] }), moves({ type: 'everyN', n: 2, anchor: 'calendar', anchorDate: '2026-11-01' }), moves({ type: 'cycle', anchor: 'calendar', anchorDate: '2026-11-01', steps })]).toEqual([false, false, false, false]);
+  });
+  it("is the reason for the rule: the next day's sheet calls it due, and the app, with the day logged, does not", () => {
+    expect(sheet.days[0]!.due).toContain('walk');
+    expect(sheet.days[1]!.due).toContain('walk'); // worked out as if Friday was not done
+    expect(sheetOf(rows, { [`walk|${TODAY}`]: 'done' }).days[1]!.due).not.toContain('walk');
+  });
+  it('is done on the day it is marked, like any other, with nothing waiting', () => {
+    const day = marked(sheet, 0, mark);
+    expect(row(day, 'walk').week[4]).toBe('d');
+    expect(row(day, 'walk').week.slice(5)).toBe(row(sheet.days[0]!, 'walk').week.slice(5));
+    expect(day.due).toEqual(['read', 'gym']);
+    expect(day.waits).toBe(false);
+  });
+  it('waits for the app from the next day on: nothing after the marked day, not due, no tap, and the day says so', () => {
+    const next = marked(sheet, 1, mark);
+    expect(row(next, 'walk').week).toBe(`${row(sheet.days[1]!, 'walk').week.slice(0, 4)}d--`);
+    expect(row(next, 'walk').month).toBe(`${row(sheet.days[1]!, 'walk').month.slice(0, 17)}d${'-'.repeat(13)}`);
+    expect(next.due).toEqual(['read', 'gym']);
+    expect(next.left[next.due.length]).toBe('2 due today');
+    expect(next.waits).toBe(true);
+    // The rows that follow the calendar are as the sheet says, and keep their taps.
+    expect(row(next, 'read')).toEqual(row(sheet.days[1]!, 'read'));
+    expect(row(next, 'gym')).toEqual(row(sheet.days[1]!, 'gym'));
+  });
+  it('has nothing to show of a week or a month that starts after the marked day', () => {
+    const monday = marked(sheet, 3, mark);
+    expect(row(monday, 'walk').week).toBe('-------');
+    expect(row(monday, 'walk').month.slice(17)).toBe(`d${'-'.repeat(13)}`);
+    const end = widgetSheet(input([walk], { today: '2026-12-31' }), lookup({}));
+    const newYear = marked(end, 1, [{ activityId: 'walk', date: '2026-12-31' }]);
+    // Thursday the 31st is in Friday's week, and in no day of January.
+    expect(newYear.rows[0]).toMatchObject({ week: `${end.days[1]!.rows[0]!.week.slice(0, 3)}d---`, month: '-'.repeat(31) });
+  });
+  it('is the same whatever order its marks come in, and keeps every marked day done', () => {
+    const two = [{ activityId: 'walk', date: TODAY }, { activityId: 'walk', date: addDays(TODAY, 1) }];
+    const a = marked(sheet, 2, two);
+    expect(marked(sheet, 2, [...two].reverse())).toEqual(a);
+    expect(row(a, 'walk').week.slice(4)).toBe('dd-');
+    expect(a.waits).toBe(true);
+  });
+  it('is also a number of times a week, whose goal a marked day may have met', () => {
+    const next = marked(sheet, 1, [{ activityId: 'gym', date: TODAY }]);
+    expect(row(next, 'gym').week.slice(4)).toBe('d--');
+    expect(next.due).toEqual(['read', 'walk']);
+    expect(next.waits).toBe(true);
+  });
+  it('does not wait for a row that follows the calendar, however many days it was marked on', () => {
+    const days = [0, 1, 2].map((n) => ({ activityId: 'read', date: addDays(TODAY, n) }));
+    const day = marked(sheet, 3, days);
+    expect(row(day, 'read').month.slice(17, 21)).toBe('dddp');
+    expect(day.due).toContain('read');
+    expect(day.waits).toBe(false);
   });
 });
 

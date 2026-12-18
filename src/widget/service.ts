@@ -35,8 +35,13 @@ export function publishWidget(): void {
   const { activities, today, logs, lang, themeMode, cellStyle, accentMode } = appStore.getState();
   const next = JSON.stringify(widgetSheet({ activities, today, lang, themeMode, cellStyle, accentMode, access: proAccess(Platform.OS) }, logLookup(logs)));
   if (next === written) return;
-  written = next;
-  native.write(next);
+  try {
+    native.write(next);
+    written = next;
+  } catch {
+    // The phone refused the file (no room left, say): the sheet stays to be written, with the next change or the next
+    // return to the app, and nothing of the app stops for a widget.
+  }
 }
 
 async function logMarks(): Promise<void> {
@@ -55,10 +60,15 @@ async function logMarks(): Promise<void> {
     track('complete', { source: 'widget' });
     logged += 1;
   }
-  native?.drop(marks.length);
   // At once, not on the watchers' timers: the phone may have woken the app for this alone, and suspends it again.
-  written = ''; // the marks drawn over the sheet are gone, so the widget is drawn again even from the same sheet
+  // The sheet first, then the marks: a mark drawn on a sheet that has its day done already changes nothing, while the
+  // old sheet without its marks would show the day not done to a widget drawn in between.
   publishWidget();
+  try {
+    native?.drop(marks.length); // which has the widgets drawn again, from the same sheet too
+  } catch {
+    // They are read again the next time, and a day that has its log keeps it.
+  }
   if (logged) {
     publishShortcuts();
     await rescheduleReminders();
