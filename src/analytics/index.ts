@@ -6,7 +6,7 @@
 export type EventName =
   | 'create_activity' | 'complete' | 'minimum' | 'skip' | 'open_grid' | 'edit_past' | 'export' | 'backup' | 'import'
   | 'free_limit_reached' | 'pro_interest' | 'onboarding_completed' | 'onboarding_skipped' | 'language' | 'theme' | 'reminders_scheduled'
-  | 'share_month';
+  | 'share_month' | 'pro_screen' | 'purchase_started' | 'purchase_completed' | 'purchase_restored';
 
 export type Props = Record<string, string | number | boolean | null | undefined>;
 export interface Sink {
@@ -34,6 +34,11 @@ export const ALLOWED_PROPS: Record<EventName, readonly string[]> = {
   theme: ['theme'],
   reminders_scheduled: ['count'],
   share_month: ['format', 'names_hidden'],
+  // The Pro purchase (TR-96): which plan, never a price, a currency or anything of the store account.
+  pro_screen: [],
+  purchase_started: ['plan'],
+  purchase_completed: ['plan', 'trial'],
+  purchase_restored: [],
 };
 
 const MAX_STRING = 24;

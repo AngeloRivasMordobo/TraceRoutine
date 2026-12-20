@@ -6,7 +6,7 @@ import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
 import { editorVariant, type EditorVariant } from '@/src/store/experiments';
 import { proAccess } from '@/src/store/entitlements';
-import { frequencyHelp, isActive, passesActiveLimit, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
+import { frequencyHelp, isActive, passesActiveLimit, proRoute, warnsAtLimitOnOpen, type LimitRoute } from '@/src/store/limits';
 import { fitNotice, templateActivities, templateFit, TEMPLATES, type Template } from '@/src/templates';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Insets, type LayoutChangeEvent } from 'react-native';
@@ -26,7 +26,7 @@ import {
   type RecordType,
 } from '@/src/engine';
 import { formatMonthYear, formatRelativeDay, LANGS, localizedCycleSteps, t, tCount, weekdayLetters, weekdayNames } from '@/src/i18n';
-import { appStore, newId, useActivity, useAppStore, useLogLookup } from '@/src/store/appStore';
+import { appStore, newId, useActivity, useAppStore, useLogLookup, usePro } from '@/src/store/appStore';
 import { Button, Seg, ToastHost } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
@@ -104,6 +104,7 @@ export default function EditorScreen() {
   // The tabs (TR-93): with Pro, both; without it, on Android "Templates" carries the Pro tag and leads to Settings, and
   // on iOS, which sells nothing, there are none and the screen is the editor as it was. Never on an edit (which has an
   // id) nor on the first activity's editor, a guided step of its own.
+  usePro(); // bought or ended while the editor is open: the tabs and the health section follow
   const access = proAccess(Platform.OS);
   const tabbed = !id && firstParam !== '1' && access !== 'hidden';
   const flow = useTemplatesFlow();
@@ -364,12 +365,13 @@ export default function EditorScreen() {
   const archive = () => (appStore.setArchived(draft.id, !draft.archived) ? dismiss() : alertActiveLimit(leaveTo));
 
   /**
-   * A tap on a tab (TR-93). Without Pro, "Templates" leads to Settings, where the Pro card is, as "About Pro" does;
+   * A tap on a tab (TR-93). Without Pro, "Templates" leads to where Pro is explained (`proRoute`: the Pro screen in a
+   * build that sells it, Settings' Pro card in one that does not yet), as "About Pro" does;
    * that closes the editor, so it asks first when the form has changes. Tapped while a template is reviewed, it goes
    * back to all the templates.
    */
   const showPane = (to: Pane) => {
-    if (to === 'templates' && access === 'locked') return touched ? askDiscard(() => leaveTo('/(tabs)/settings')) : leaveTo('/(tabs)/settings');
+    if (to === 'templates' && access === 'locked') return touched ? askDiscard(() => leaveTo(proRoute(Platform.OS))) : leaveTo(proRoute(Platform.OS));
     if (to === 'templates' && pane === 'templates' && review) return leaveReview();
     templatesFlow.show(to);
   };
@@ -503,7 +505,7 @@ export default function EditorScreen() {
         tabs
         options={[
           { value: 'new', label: t('templates.tabNew'), testID: 'editor-tab-new' },
-          { value: 'templates', label: t('templates.tabTemplates'), testID: 'editor-tab-templates', ...(access === 'locked' ? { tag: t('templates.pro'), hint: t('templates.proHint') } : {}) },
+          { value: 'templates', label: t('templates.tabTemplates'), testID: 'editor-tab-templates', ...(access === 'locked' ? { tag: t('templates.pro'), hint: t(proRoute(Platform.OS) === '/pro' ? 'templates.proHintSold' : 'templates.proHint') } : {}) },
         ]}
         value={pane}
         onChange={showPane}
@@ -754,7 +756,7 @@ export default function EditorScreen() {
           <ErrorText>{err('time')}</ErrorText>
           {/* The health goal that marks it done on its own (TR-101). Not on the first activity's editor, a guided step. */}
           {firstParam !== '1' && (
-            <HealthSection activity={draft} onChange={(health) => patch({ health })} onLocked={() => (touched ? askDiscard(() => leaveTo('/(tabs)/settings')) : leaveTo('/(tabs)/settings'))} />
+            <HealthSection activity={draft} onChange={(health) => patch({ health })} onLocked={() => (touched ? askDiscard(() => leaveTo(proRoute(Platform.OS))) : leaveTo(proRoute(Platform.OS)))} />
           )}
 
           <View style={{ height: space[10] }} />

@@ -70,7 +70,7 @@ export function ShareMonthSheet({ y, m, access, start, onClose }: { y: number; m
  * The alert for a second share in the same month without Pro (`shareLimitPrompt`): `next` is the day the next share
  * is. `go` runs for a button that leads somewhere, which only Android's "About Pro" does.
  */
-export function alertShareLimit(next: DateKey, go: (route: '/(tabs)/settings') => void): void {
+export function alertShareLimit(next: DateKey, go: (route: '/pro' | '/(tabs)/settings') => void): void {
   const prompt = shareLimitPrompt(Platform.OS);
   Alert.alert(
     t(prompt.title),

@@ -7,7 +7,7 @@ import type { Streak } from '@/src/engine';
 import { formatNumber, monthNames, t, tCount, type Lang } from '@/src/i18n';
 import { compareActivities, monthExtremes, weeklyValues, yearHeatmap, type YearMonth } from '@/src/stats/advancedModel';
 import { statsScope, tooEarly, type MonthPoint } from '@/src/stats/statsModel';
-import { useAppStore, useLogLookup } from '@/src/store/appStore';
+import { useAppStore, useLogLookup, usePro } from '@/src/store/appStore';
 import { proAccess } from '@/src/store/entitlements';
 import { Button, Card } from '@/src/ui/components';
 import { ActivityIcon } from '@/src/ui/icons';
@@ -25,6 +25,7 @@ import NotFoundScreen from './+not-found';
  * both platforms, with no word about Pro. The canvas draws none of this; it is built from Stats' own cards and rows.
  */
 export default function AdvancedStatsRoute() {
+  usePro();
   return proAccess(Platform.OS) === 'open' ? <AdvancedStats /> : <NotFoundScreen />;
 }
 

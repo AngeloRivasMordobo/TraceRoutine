@@ -123,8 +123,11 @@ export function startWidget(): () => void {
   };
 }
 
-/** What shows on the widget: nothing else in the store matters to it. */
-const pick = (s: Store) => [s.activities, s.logs, s.today, s.lang, s.themeMode, s.cellStyle, s.accentMode];
+/**
+ * What shows on the widget: nothing else in the store matters to it. Whether the phone has Pro is part of it (TR-96):
+ * the widget opens the moment Pro is bought or restored, and goes back to its preview when it ends.
+ */
+const pick = (s: Store) => [s.activities, s.logs, s.today, s.lang, s.themeMode, s.cellStyle, s.accentMode, s.pro];
 
 /** Android: whether Settings can offer to put the widget on the home screen. */
 export const canPinWidget = (): boolean => widgetNative?.canPin?.() ?? false;

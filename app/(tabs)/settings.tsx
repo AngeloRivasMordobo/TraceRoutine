@@ -14,8 +14,9 @@ import { pickTextFile, shareText } from '@/src/data/files';
 import { GRACE_DAYS, type CellState } from '@/src/engine';
 import { formatShortDate, freqLabel, LANGS, t, tCount, type Lang } from '@/src/i18n';
 import { askReminderPermission, getPermissionState, openSystemSettings, type PermissionState } from '@/src/reminders/service';
-import { appStore, useAppStore } from '@/src/store/appStore';
-import { proAccess } from '@/src/store/entitlements';
+import { appStore, useAppStore, usePro } from '@/src/store/appStore';
+import { hasPro, proAccess } from '@/src/store/entitlements';
+import { sellsPro } from '@/src/purchases/config';
 import { FREE_ACTIVE_LIMIT, isActive, showsPro } from '@/src/store/limits';
 import type { AccentMode, CellStyle, TodayLayout } from '@/src/ui/appearance';
 import { Cell } from '@/src/ui/Cell';
@@ -37,6 +38,8 @@ import { accentRamp, activityColor, focusRing, font, radius, space, stateFill, s
 export default function SettingsScreen() {
   const th = useTheme();
   const lang = useAppStore((s) => s.lang);
+  usePro(); // drawn again when Pro is bought, restored or ends
+  const pro = hasPro();
   const themeMode = useAppStore((s) => s.themeMode);
   const cellStyle = useAppStore((s) => s.cellStyle);
   const todayLayout = useAppStore((s) => s.todayLayout);
@@ -262,13 +265,15 @@ export default function SettingsScreen() {
           </>
         )}
 
-        {/* The Pro card: accent hairline over a fading tint, with the brand mark. Not on iOS v1, which sells
-            nothing yet (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready".
+        {/* The Pro card: accent hairline over a fading tint, with the brand mark. Not on an iPhone build that sells
+            nothing (TR-69): no benefits, no counter of the free plan and no "Let me know when it's ready".
             The tint is the theme's (TR-133): the canvas's accent-900 on the dark ground, a light one on the light
             ground, so the title and the body keep the theme's inks, the body in neutral-500 as the canvas has it. */}
         {showsPro(Platform.OS) && (
           <View style={[styles.pro, { borderColor: accentRamp[800] }]}>
-            <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
+            {/* Sized by the four edges alone: a width of "100%" on a view placed absolutely is the card's width
+                less its padding, which left a strip without the tint down the card's right side (Android, 2026-12-20). */}
+            <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
               <Defs>
                 <LinearGradient id="proGround" x1="0" y1="0" x2="0" y2="1">
                   <Stop offset="0" stopColor={th.proTint} stopOpacity={0.55} />
@@ -281,17 +286,33 @@ export default function SettingsScreen() {
               <Logo size={8} gap={2.5} variant="compact" />
               <Text style={[styles.proName, { color: th.text }]}>{`${t('app.name')} Pro`}</Text>
             </View>
-            <Text style={[styles.proBody, { color: th.muted }]}>{t('settings.proBody')}</Text>
-            <Text style={[styles.proNote, { color: th.accentText }]}>
-              {t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: Math.max(0, FREE_ACTIVE_LIMIT - activeCount) })}
-            </Text>
-            <Button
-              label={proInterest ? t('settings.proNotified') : t('settings.notifyMe')}
-              variant={proInterest ? 'ghost' : 'primary'}
-              disabled={proInterest}
-              onPress={() => { appStore.markProInterest(); track('pro_interest'); }}
-              style={{ marginTop: space[4] }}
-            />
+            {sellsPro(Platform.OS) ? (
+              // Where Pro is sold (TR-96): what it is in a line, how much of the free limit is left, and the way to
+              // the Pro screen, which has the plans; someone who has it reads that they do, with no counter.
+              <>
+                <Text style={[styles.proBody, { color: th.muted }]}>{t(pro ? 'settings.proOwned' : 'settings.proBodySold')}</Text>
+                {!pro && (
+                  <Text style={[styles.proNote, { color: th.accentText }]}>
+                    {t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: Math.max(0, FREE_ACTIVE_LIMIT - activeCount) })}
+                  </Text>
+                )}
+                <Button label={t('settings.proSee')} variant={pro ? 'ghost' : 'primary'} onPress={() => router.navigate('/pro')} style={{ marginTop: space[4] }} testID="settings-pro" />
+              </>
+            ) : (
+              <>
+                <Text style={[styles.proBody, { color: th.muted }]}>{t('settings.proBody')}</Text>
+                <Text style={[styles.proNote, { color: th.accentText }]}>
+                  {t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: Math.max(0, FREE_ACTIVE_LIMIT - activeCount) })}
+                </Text>
+                <Button
+                  label={proInterest ? t('settings.proNotified') : t('settings.notifyMe')}
+                  variant={proInterest ? 'ghost' : 'primary'}
+                  disabled={proInterest}
+                  onPress={() => { appStore.markProInterest(); track('pro_interest'); }}
+                  style={{ marginTop: space[4] }}
+                />
+              </>
+            )}
           </View>
         )}
 

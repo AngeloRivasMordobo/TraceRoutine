@@ -34,6 +34,7 @@ import { parseBackup, toBackup } from '../data/backup';
 import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, isHit, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
+import { BUILD_KEYS, revenueCatKey, sellsPro } from '../purchases/config';
 import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
 import { FREE_ACTIVE_LIMIT, importWithinLimit, isActive, showsPro } from '../store/limits';
 import { applyDuration, moveCycleStep, newDraft, previewSummary, stepDrag, withType, type DurationKind } from '../ui/editor/editorModel';
@@ -191,6 +192,29 @@ const adsHits = [
   ...pluginNames.filter((p) => SDKS.ads.test(p)).map((p) => `plugin ${p}`),
   ...('GADApplicationIdentifier' in infoPlist ? ['GADApplicationIdentifier in Info.plist'] : []),
   ...(ios.config && 'googleMobileAdsAppId' in ios.config ? ['ios.config.googleMobileAdsAppId'] : []),
+];
+/**
+ * The purchase (TR-96). RevenueCat's SDK ships in every build and does nothing on a platform the build has no key for
+ * (src/purchases/revenuecat.json), as PostHog and Sentry ship and never start on iOS: the app then sells nothing
+ * there, shows nothing about Pro and never loads the SDK. So the declaration follows the key and what the code does
+ * with it, not the dependency: whether the file holds an App Store key (and `sellsPro('ios')` says so), whether the
+ * service still asks `sellsPro` before it makes its store (src/purchases/purchases.test.ts runs it with and without a
+ * key: none made, no SDK asked for), and whether anything but its one loader loads the SDK.
+ */
+const PURCHASE_SDK = 'react-native-purchases';
+const PURCHASE_LOADER = 'src/purchases/sdk.native.ts';
+const iosPurchaseKey = revenueCatKey('ios', BUILD_KEYS) !== null;
+const purchaseService = read('src/purchases/service.ts');
+/** `store()`, the one place a billing is made, returns before making one where nothing is sold. */
+const purchaseGated = /function store\(\): Billing \| null \{\s*if \(!sellsPro\(os\)\) return forget\(\);/.test(purchaseService) && (purchaseService.match(/\bmake\(/g) ?? []).length === 1;
+const purchaseSdkLoadedElsewhere = SOURCES.filter((s) => s.file !== PURCHASE_LOADER && /^\s*import (?!type\b)[^\n]*from '(?:react-native-purchases|@revenuecat\/[^']+)'|require\(\s*'(?:react-native-purchases|@revenuecat\/[^']+)'\s*\)/m.test(s.text)).map((s) => s.file);
+const purchaseHits = [
+  ...(showsPro('ios') ? ['showsPro("ios") is true (src/store/limits.ts): the Pro section shows on iOS'] : []),
+  ...(iosPurchaseKey ? ['src/purchases/revenuecat.json holds an App Store key: the app sells TraceRoutine Pro on iOS'] : []),
+  ...(sellsPro('ios') ? ['sellsPro("ios") is true (src/purchases/config.ts)'] : []),
+  ...(purchaseGated ? [] : ['src/purchases/service.ts no longer asks sellsPro(os) before it makes its store, the one place the purchase SDK is asked for']),
+  ...purchaseSdkLoadedElsewhere.map((f) => `${f} loads the purchase SDK outside ${PURCHASE_LOADER}`),
+  ...depsMatching(SDKS.iap).filter((d) => d !== PURCHASE_SDK).map((d) => `${d} in dependencies`),
 ];
 /** The libraries a dependency list names but the iOS build links none of (package.json, expo.autolinking.ios.exclude). */
 const notLinkedOnIos = (JSON.parse(read('package.json')) as { expo: { autolinking: { ios: { exclude: string[] } } } }).expo.autolinking.ios.exclude;
@@ -907,12 +931,12 @@ const CHECKS: Record<Key, Check> = {
     also: 'docs/privacy.html ("Anuncios" / "Ads"), docs/support.html, LISTING.md (review Notes; storeListing.test.ts forbids "ads" in the public texts) and Google Play "Contains ads" (store/google-play/GOOGLE-PLAY-CONSOLE.md).',
   },
   inAppPurchases: {
-    verify: same(() => {
-      const hits = [...(showsPro('ios') ? ['showsPro("ios") is true (src/store/limits.ts): the Pro section shows on iOS'] : []), ...depsMatching(SDKS.iap).map((d) => `${d} in dependencies`)];
-      return { now: hits.length > 0, evidence: list(hits, 'showsPro("ios") is false and no purchase SDK ships') };
-    }),
-    asc: 'Business → Paid Apps Agreement, banking and tax; In-App Purchases / Subscriptions → create the products (TR-87) with their review screenshot and attach them to the version; App Review Information → Notes (how to reach the purchase, restore purchases).',
-    also: 'LISTING.md (storeListing.test.ts forbids prices and paid plans), docs/privacy.html (purchases), RELEASE-IOS.md §9 and the Settings screenshot.',
+    verify: same(() => ({
+      now: purchaseHits.length > 0,
+      evidence: list(purchaseHits, `showsPro("ios") is false, src/purchases/revenuecat.json holds no App Store key, and ${PURCHASE_SDK} (in dependencies since TR-96) is loaded only by ${PURCHASE_LOADER}, which a build without that key never reaches`),
+    })),
+    asc: 'Business → Paid Apps Agreement, banking and tax, all active; In-App Purchases / Subscriptions → the two products of §6.1 (TR-87) with their review screenshot, attached to the version; App Privacy → Purchases → Purchase History (RevenueCat, not linked to the user, App Functionality); App Review Information → Notes (where the purchase is, how to restore it, a sandbox account is not needed); Pricing and Availability stays Free.',
+    also: 'LISTING.md (storeListing.test.ts forbids prices and paid plans; the review Notes drop "This version has no in-app purchases and no subscriptions."), docs/privacy.html (RevenueCat and the purchase history, owner approval first), docs/support.html, RELEASE-IOS.md §9, the Settings screenshot (the Pro card), CLAUDE.md ("iOS sells nothing until the purchase ships") and the same day Google Play: Data safety → Purchase history (store/google-play/GOOGLE-PLAY-CONSOLE.md §6).',
   },
   minimumAge: {
     verify: same(() => ({ now: minimumAgeInCode, evidence: list(ageHits.map((f) => `age rule in ${f}`), 'no minimum-age constant or age check in app/ and src/') })),

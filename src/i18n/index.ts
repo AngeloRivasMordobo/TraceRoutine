@@ -111,6 +111,12 @@ export function formatDayMonth(key: DateKey, lang: Lang = current): string {
   return t('dates.dayMonth', { day: d, month: monthNames(lang)[m - 1] }, lang);
 }
 
+/** "27 de agosto de 2026" · "August 27, 2026": a day far enough away that its year has to be said (TR-96). */
+export function formatFullDate(key: DateKey, lang: Lang = current): string {
+  const { y, m, d } = parseKey(key);
+  return t('dates.fullDate', { day: d, month: monthNames(lang)[m - 1], year: y }, lang);
+}
+
 /** "agosto 2026" · "August 2026" */
 export function formatMonthYear(y: number, m: number, lang: Lang = current): string {
   return t('dates.monthYear', { month: monthNames(lang)[m - 1], year: y }, lang);

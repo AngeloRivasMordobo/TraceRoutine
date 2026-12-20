@@ -19,7 +19,8 @@ import { moveItem, tidyRoutine, tidyRoutines, withoutActivity, type Routine } fr
 import { liveTimer, minutesRun, newTimer, readTimer, toggled, valueWith, type ActivityTimer } from '../timer/timerModel';
 import { areaOf, type Area } from '../areas/areas';
 import { changeNote, mergeNotes, type DailyNote, type NoteChange } from '../wellness/dailyNotes';
-import { setProForQa } from './entitlements';
+import { demoStoreOn, sellsPro, setDemoStoreForQa } from '../purchases/config';
+import { hasPro, isBought, setBought, setProForQa } from '../purchases/owned';
 import { setEditorVariantForQa } from './experiments';
 import { importWithinLimit, isActive, passesActiveLimit, type LimitedImport } from './limits';
 import { monthOf, readShareMonth } from './shareLimit';
@@ -35,6 +36,11 @@ export interface AppState extends Appearance {
   morningTime: string;
   analyticsOptOut: boolean;
   proInterest: boolean;
+  /**
+   * Whether this install has TraceRoutine Pro (TR-96): `hasPro()` of src/purchases/owned.ts, mirrored here so the
+   * screens, the widget and the reminders' watcher hear when it is bought, restored or ends.
+   */
+  pro: boolean;
   /** Optional streaks (TR-97): off unless turned on in Settings, and shown only in the advanced stats. */
   streaks: boolean;
   /** How many missed days in a row a streak survives: 0, 1 or 2. */
@@ -70,6 +76,7 @@ let state: AppState = {
   morningTime: '08:00',
   analyticsOptOut: false,
   proInterest: false,
+  pro: false,
   streaks: false,
   streakGrace: DEFAULT_GRACE_DAYS,
   today: todayKey(),
@@ -132,7 +139,7 @@ function emit(next: Partial<AppState>) {
 
 /**
  * A backup's activities as an import in `mode` would bring them in now (TR-161): those the limit of 5 active ones has
- * no place for come in archived (`importWithinLimit`). A QA build (src/qa.ts) keeps them all active, so
+ * no place for come in archived (`importWithinLimit`); with Pro there is no limit (TR-96). A QA build (src/qa.ts) keeps them all active, so
  * docs/performance.md can load 7 and 10 activities.
  */
 function importedActivities(snap: Snapshot, mode: 'replace' | 'merge'): LimitedImport {
@@ -203,6 +210,10 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
   lastTab = isTab(snap.settings.lastTab) ? snap.settings.lastTab : 'index';
   lastShareMonth = readShareMonth(snap.settings.lastShareMonth);
   healthUndone = readUndone(snap.settings.healthUndone);
+  // What the store account owned when the app last asked (TR-96), so Pro holds from the first screen and with no
+  // network. Only in a build that sells Pro on this platform: any other never asks the store, and would keep a
+  // value nothing could take back. src/purchases/service.ts asks again as the app starts.
+  setBought(sellsPro(os) && snap.settings.pro === '1');
   emit({
     ready: true,
     lang,
@@ -214,6 +225,7 @@ export async function bootstrapStore(seedSamples = __DEV__, os = 'unknown'): Pro
     morningTime: snap.settings.morningTime ?? '08:00',
     analyticsOptOut: snap.settings.analyticsOptOut === '1',
     proInterest: snap.settings.proInterest === '1',
+    pro: hasPro(),
     streaks: snap.settings.streaks === '1',
     streakGrace: readGrace(snap.settings.streakGrace),
     activities,
@@ -292,6 +304,11 @@ export const appStore = {
     wiped();
     pinnedToday = seed.today;
     setProForQa(seed.pro);
+    // The seed's `store=demo` sells from a made-up catalogue until the app is relaunched (src/purchases/demo.ts); a
+    // purchase made before the seed is forgotten with the rest, and the store account is asked again at the next
+    // return to the app.
+    setDemoStoreForQa(seed.store === 'demo');
+    setBought(false);
     setEditorVariantForQa(seed.editor ?? 'form');
     lastTab = 'index';
     lastShareMonth = null;
@@ -307,6 +324,7 @@ export const appStore = {
       morningSummary: true,
       morningTime: '08:00',
       proInterest: false,
+      pro: hasPro(),
       streaks: false,
       streakGrace: DEFAULT_GRACE_DAYS,
       activities,
@@ -611,6 +629,20 @@ export const appStore = {
     emit({ proInterest: true });
     void persister.setSetting('proInterest', '1');
   },
+  /**
+   * What the store account owns (TR-96), told by src/purchases/service.ts as the app starts, at each return to it and
+   * when a purchase or a restore ends. Kept as a setting, so the next launch has Pro before the store answers and
+   * with no network: it is no part of a backup, and Delete all data and a Replace write it back, since what was
+   * bought is not data to delete. A demo store's "purchase" (a QA build, src/purchases/demo.ts) is never kept. The
+   * screens, the widget and the ads hear the change; someone whose Pro ended keeps every activity they have active.
+   */
+  setBoughtPro(on: boolean) {
+    if (on !== isBought()) {
+      setBought(on);
+      if (!demoStoreOn()) void persister.setSetting('pro', on ? '1' : '0');
+    }
+    if (state.pro !== hasPro()) emit({ pro: hasPro() });
+  },
   /** Optional streaks on or off (TR-97). Off by default; they show only in the advanced stats. */
   setStreaks(streaks: boolean) {
     emit({ streaks });
@@ -687,6 +719,8 @@ export const appStore = {
       lastTab,
       ...(lastShareMonth ? { lastShareMonth } : {}),
       ...(healthUndone.size ? { healthUndone: JSON.stringify([...healthUndone]) } : {}),
+      // What was bought is the phone's, never the backup's (TR-96).
+      ...(isBought() && !demoStoreOn() ? { pro: '1' } : {}),
     } : {};
     await persister.importAll({ wipe: mode === 'replace', settings: keep, activities: [...byId.values()], logs: snap.logs, dailyNotes: written, routines });
     if (mode === 'replace') wiped();
@@ -708,6 +742,8 @@ export const appStore = {
     await persister.setSetting('analyticsOptOut', state.analyticsOptOut ? '1' : '0');
     // Nor is the month's one share (TR-92): deleting everything and importing a backup would give it back.
     if (lastShareMonth) await persister.setSetting('lastShareMonth', lastShareMonth);
+    // Nor is what was bought (TR-96): Pro holds at the next launch, before the store is asked.
+    if (isBought() && !demoStoreOn()) await persister.setSetting('pro', '1');
     lastTab = 'index'; // a fresh start opens on Today, after the onboarding
     healthUndone = new Set(); // the days went with the activities
     wiped();
@@ -720,6 +756,14 @@ export const appStore = {
 
 export function useAppStore<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(appStore.subscribe, () => selector(state), () => selector(state));
+}
+
+/**
+ * Whether this install has Pro, drawn again the moment it changes (TR-96). A screen that asks `proAccess`, `hasPro`
+ * or anything built on them calls this too, or it would keep the look it had until something else redrew it.
+ */
+export function usePro(): boolean {
+  return useAppStore((s) => s.pro);
 }
 
 /** One lookup per logs object (see `logLookup`). */

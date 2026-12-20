@@ -11,6 +11,8 @@ import { LOOKBACK_DAYS, valueFor } from '../../health/health';
 import { HEALTH_METRICS, METRICS, newLink } from '../../health/link';
 import { askHealth, openHealthSettings, refreshHealth, useHealthStatus } from '../../health/status';
 import { formatNumber, t } from '../../i18n';
+import { usePro } from '../../store/appStore';
+import { proRoute } from '../../store/limits';
 import { Button, Tag } from '../components';
 import { Chip, Help, Stepper } from '../controls';
 import { UIIcon } from '../icons';
@@ -26,6 +28,7 @@ const openPlay = () => void Linking.openURL(PLAY_APP).catch(() => Linking.openUR
 
 export function HealthSection({ activity, onChange, onLocked }: { activity: Activity; onChange: (health: HealthLink | null) => void; onLocked: () => void }) {
   const th = useTheme();
+  usePro();
   const access = healthAccess(Platform.OS);
   const link = activity.health ?? null;
   const metric = access === 'open' ? link?.metric : undefined;
@@ -110,7 +113,7 @@ function HealthAccessHelp({ metric, store }: { metric: HealthMetric; store: stri
   return <Help>{`${t('health.private')} ${t(android ? 'health.nothingAndroid' : 'health.nothingIos')}`}</Help>;
 }
 
-/** Without Pro, on Android: the section's name with the "Pro" tag, leading to Settings as the other locked entries do. */
+/** Without Pro, where the app may talk about it: the section's name with the "Pro" tag, leading where the other locked entries do (`proRoute`). */
 function LockedEntry({ title, onPress }: { title: string; onPress: () => void }) {
   const th = useTheme();
   const ui = usePressState();
@@ -119,7 +122,7 @@ function LockedEntry({ title, onPress }: { title: string; onPress: () => void })
       testID="health-locked"
       accessibilityRole="button"
       accessibilityLabel={`${title}, ${t('templates.pro')}, ${t('health.lockedHelp')}`}
-      accessibilityHint={t('templates.proHint')}
+      accessibilityHint={t(proRoute(Platform.OS) === '/pro' ? 'templates.proHintSold' : 'templates.proHint')}
       onPress={onPress}
       {...ui.handlers}
       style={[styles.locked, { borderColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th)]}>

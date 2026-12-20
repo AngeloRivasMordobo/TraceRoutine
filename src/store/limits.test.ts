@@ -2,13 +2,16 @@
  * TR-68 / TR-69 on the first iOS release (owner decision, 2026-10-19): iOS sells nothing yet, so it shows
  * no Pro card, no line that implies a paid tier and, at the limit of 5 active activities, a neutral message
  * with no upsell. Android keeps the Pro section and the "About Pro" way out that are live on Google Play.
+ * That is every build until one carries a store's key (TR-96, owner decision 2026-12-20): then that platform sells
+ * Pro, an iPhone included, and the alerts lead to the Pro screen.
  * src/release/iosScreens.test.ts renders Settings and the editor to check that the screens use these rules.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { LANGS, t } from '../i18n';
+import { setKeysForTests } from '../purchases/config';
 import { PURCHASE_WORDS, stringKeys } from '../test/copy';
 import { newDraft } from '../ui/editor/editorModel';
-import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, isActive, passesActiveLimit, PRO_ONLY_KEYS, showsPro, warnsAtLimitOnOpen } from './limits';
+import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, isActive, passesActiveLimit, PRO_ONLY_KEYS, proRoute, showsPro, warnsAtLimitOnOpen } from './limits';
 
 /** Everyday words that the purchase pattern also catches, and what they mean where the app shows them. */
 const NOT_AN_UPSELL: Record<string, string> = {
@@ -103,7 +106,62 @@ describe('what a backup import brings in active (TR-161)', () => {
   });
 });
 
-describe('Pro on iOS v1', () => {
+describe('Pro in a build that sells it (TR-96)', () => {
+  // A build sells Pro on a platform when src/purchases/revenuecat.json holds that store's key. The repository holds
+  // none, so everything below this block is the app as it is built today.
+  afterEach(() => setKeysForTests(null));
+  const KEYS = { ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' };
+  it('an iPhone may talk about Pro only where its build sells it', () => {
+    expect(showsPro('ios')).toBe(false);
+    setKeysForTests({ ios: '', android: KEYS.android });
+    expect(showsPro('ios')).toBe(false); // Google Play's key sells nothing on an iPhone
+    expect(proRoute('ios')).toBe('/(tabs)/settings');
+    expect(proRoute('android')).toBe('/pro');
+    setKeysForTests(KEYS);
+    expect(showsPro('ios')).toBe(true);
+    expect(proRoute('ios')).toBe('/pro');
+  });
+  it('the limit alert is the same on both platforms: what Pro does now, and "About Pro" to the Pro screen', () => {
+    setKeysForTests(KEYS);
+    for (const os of ['ios', 'android']) {
+      expect(freeLimitPrompt(os), os).toEqual({
+        title: 'settings.freeLimitTitle',
+        body: 'settings.freeLimitBodySold',
+        buttons: [
+          { label: 'editor.cancel', goTo: null },
+          { label: 'settings.freeLimitArchive', goTo: '/(tabs)/settings' },
+          { label: 'settings.freeLimitPro', goTo: '/pro' },
+        ],
+      });
+    }
+    expect(t('settings.freeLimitBodySold', undefined, 'en')).toBe('Archive one you no longer use (its history is kept), or get TraceRoutine Pro, which has no limit.');
+    expect(t('settings.freeLimitBodySold', undefined, 'es')).toBe('Puedes archivar una que ya no uses (su historial se conserva) o pasar a TraceRoutine Pro, que no tiene límite.');
+  });
+  it('promises nothing for later in the words of a build that sells: no "when it\'s ready", no "soon"', () => {
+    for (const key of ['settings.proBodySold', 'settings.proSee', 'settings.proOwned', 'settings.freeLimitBodySold', 'share.limitProBodySold', 'templates.proHintSold']) {
+      expect(PRO_ONLY_KEYS as readonly string[], key).toContain(key);
+      for (const lang of LANGS) expect(t(key, { date: 'x' }, lang), `${key} (${lang})`).not.toMatch(/ready|listo|soon|pronto/i);
+    }
+  });
+  it('frequencies stay free, and the card says so', () => {
+    setKeysForTests(KEYS);
+    for (const os of ['ios', 'android']) expect(frequencyHelp(os), os).toBe('freq.neverPaid');
+    expect(t('settings.proBodySold', undefined, 'en')).toContain('Every frequency stays free.');
+    expect(t('settings.proBodySold', undefined, 'es')).toContain('Todas las frecuencias siguen gratis.');
+  });
+  it('with Pro there is no limit: any number active, and a backup comes in whole', () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ ...newDraft(`a${i}`, '2026-12-01'), name: `a${i}` }));
+    const sixth = { ...newDraft('sixth', '2026-12-01'), name: 'sixth' };
+    expect(passesActiveLimit(five, sixth, '2026-12-20', false)).toBe(true);
+    expect(passesActiveLimit(five, sixth, '2026-12-20', true)).toBe(false);
+    const backup = Array.from({ length: 8 }, (_, i) => ({ ...newDraft(`b${i}`, '2026-12-01'), name: `b${i}` }));
+    expect(importWithinLimit([], backup, '2026-12-20', false).archived).toBe(3);
+    expect(importWithinLimit([], backup, '2026-12-20', true)).toEqual({ activities: backup, archived: 0 });
+    expect(importWithinLimit(five, backup, '2026-12-20', true).archived).toBe(0);
+  });
+});
+
+describe('Pro on an iPhone that sells nothing (iOS v1)', () => {
   it('hides the Pro card on iOS', () => {
     expect(showsPro('ios')).toBe(false);
   });
