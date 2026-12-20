@@ -6,8 +6,9 @@ import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
-import { useAppStore, useLogLookup } from '@/src/store/appStore';
+import { useAppStore, useLogLookup, usePro } from '@/src/store/appStore';
 import { proAccess } from '@/src/store/entitlements';
+import { proRoute } from '@/src/store/limits';
 import { AdSlot } from '@/src/ui/AdSlot';
 import { AreaFilter, useShownActivities } from '@/src/ui/AreaFilter';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
@@ -64,6 +65,7 @@ export default function StatsScreen() {
   // Archived activities alone are no activity to log, as on Today and Month.
   const hasActive = activities.some((a) => !a.archived);
   // The advanced stats are Pro (TR-97): open with it; without it, locked on Android and not drawn at all on iOS.
+  usePro();
   const advanced = proAccess(Platform.OS);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
@@ -222,7 +224,7 @@ function AdvancedEntry({ locked }: { locked: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[t('advanced.title'), locked ? t('advanced.proTag') : null, t('advanced.entryHelp')].filter(Boolean).join(', ')}
-      onPress={() => (locked ? router.navigate('/(tabs)/settings') : router.push('/advanced-stats'))}
+      onPress={() => (locked ? router.navigate(proRoute(Platform.OS)) : router.push('/advanced-stats'))}
       {...ui.handlers}
       style={[styles.advanced, { borderColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th)]}>
       <UIIcon name="stats" color={th.icon} size={16} />

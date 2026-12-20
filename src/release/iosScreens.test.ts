@@ -15,16 +15,22 @@ import { parseBackup, toBackup } from '../data/backup';
 import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule, type HealthLink, type Log } from '../engine';
 import { setHealthStatus } from '../health/status';
 import type { HealthStatus } from '../health/store';
-import { formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
+import { formatDayMonth, formatFullDate, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
+import type { Billing } from '../purchases/billing';
+import { setKeysForTests } from '../purchases/config';
+import type { Outcome, Owned, Plan } from '../purchases/model';
+import { isBought } from '../purchases/owned';
+import { loadPlans, refreshPurchases, startPurchases } from '../purchases/service';
 import { goOn, pauseTimer, runSteps, startRun, startTimer, STEP_SETTLE_MS, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run, type RunStep } from '../routines/routineModel';
 import { compareActivities, monthExtremes, weeklyValues, yearHeatmap } from '../stats/advancedModel';
+import { privacyPolicyUrl } from '../about/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { FREE_ACTIVE_LIMIT } from '../store/limits';
 import { shareAccess } from '../store/shareLimit';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { fitNotice, templateActivities, templateById, TEMPLATES } from '../templates';
-import { PURCHASE_WORDS, visibleText } from '../test/copy';
+import { PURCHASE_WORDS, stringKeys, visibleText } from '../test/copy';
 import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, shapes, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
@@ -205,13 +211,11 @@ vi.mock('../ui/share/exportImage', async (importOriginal) => {
   const svg = { toDataURL: (callback: (base64: string) => void, options?: object) => { shared.asked.push(options); callback(shared.png); } };
   return { ...real, shareSvg: (run: Parameters<typeof real.shareSvg>[0]) => real.shareSvg({ ...run, svg }) };
 });
-// Who has Pro (src/store/entitlements.ts): nobody in a store build, so nobody here unless a test sets `pro.on`, as a
-// QA build's seed link does and the purchase will (TR-96). How a Pro feature then shows on each platform is the real
-// `proAccess`. One mock for every Pro feature's cases (TR-92, TR-93, TR-97): Vitest keeps only one per module.
-vi.mock('../store/entitlements', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../store/entitlements')>();
-  return { ...real, hasPro: () => pro.on, proAccess: (os: string, has: boolean = pro.on) => real.proAccess(os, has) };
-});
+// Who has Pro (src/purchases/owned.ts): nobody unless a test sets `pro.on`, as the purchase does (TR-96) and a QA
+// build's seed link. Everything that asks takes it from there: how a Pro feature shows on each platform (the real
+// `proAccess`), the limit of active activities, which Pro lifts, the share limit and the ads. One mock for every Pro
+// feature's cases (TR-92, TR-93, TR-97): Vitest keeps only one per module.
+vi.mock('../purchases/owned', async (importOriginal) => ({ ...(await importOriginal<typeof import('../purchases/owned')>()), hasPro: () => pro.on }));
 // The home-screen widget's module (TR-91): none in a static render unless a case sets `widget.linked`; then Android's
 // can be asked for a widget while `widget.canPin`.
 const widget = vi.hoisted(() => ({ linked: false, canPin: true, pinned: [] as string[] }));
@@ -276,6 +280,7 @@ let Onboarding: ComponentType;
 let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 let Advanced: ComponentType;
+let Pro: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; accentMode?: AccentMode; children?: ReactNode }>;
@@ -305,6 +310,7 @@ beforeAll(async () => {
   FirstActivity = (await import('../../app/first-activity')).default;
   NotFound = (await import('../../app/+not-found')).default;
   Advanced = (await import('../../app/advanced-stats')).default;
+  Pro = (await import('../../app/pro')).default;
 });
 afterEach(() => {
   platform.OS = 'ios';
@@ -1519,73 +1525,59 @@ describe('The new-activity screen and its templates (TR-93)', () => {
     });
   });
 
-  describe('the limit of 5 active activities', () => {
+  // Templates are a Pro feature, and Pro has no limit of active activities (TR-96): whoever reaches a template's
+  // review can create all of it. What the review would say against the limit (`fitNotice`, src/templates/index.ts,
+  // "Only 2 of these 3 fit") is for someone with a limit, and nobody with one gets this far.
+  describe('no limit of active activities, as Pro has none (TR-96)', () => {
     for (const os of OSES) {
       for (const lang of LANGS) {
         it(`creates a template that fits in the places left (${os}, ${lang})`, async () => {
           notifications.granted = true;
           here(2);
           const { text } = review(os, lang, 'morning');
-          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT)); // nothing about the limit while they fit
+          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT)); // nothing about the limit
           press(createLabel(3, lang));
           await settle();
           expect(appStore.activeCount()).toBe(5);
           expect(events.map((e) => e.event)).toEqual(['create_activity', 'create_activity', 'create_activity']);
         });
-        it(`says how many fit and creates nothing until the choice fits, with no word about plans or paying (${os}, ${lang})`, async () => {
+        it(`creates a whole template past ${FREE_ACTIVE_LIMIT} active ones, with no word about a limit, plans or paying (${os}, ${lang})`, async () => {
           notifications.granted = true;
-          here(3);
+          here(4);
           const { text } = review(os, lang, 'morning');
-          const notice = fitNotice(2, 3, lang)!;
-          expect(text).toContain(`${notice} ${createLabel(3, lang)}`); // just above the button
+          for (const fit of [0, 1, 2]) expect(text).not.toContain(fitNotice(fit, 3, lang)!);
+          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT));
           expect(text.slice(text.indexOf(t('templates.items.morning.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
           press(createLabel(3, lang));
           await settle();
-          expect(appStore.activeCount()).toBe(3);
-          expect(currentToast()).toBeNull();
-          expect(haptics.played).toEqual([]);
-          expect(alerts).toEqual([]); // the review already says it, and leaving one out is the way on
-          expect(announced).toEqual([{ message: notice, ...(os === 'ios' ? { queue: true } : {}) }]);
-          expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 3 } }]);
-          expect(route.dismissedTo).toEqual([]);
-          // One left out: the two that are chosen fit.
-          press(t('templates.items.morning.stretch', undefined, lang));
-          const fits = render(Editor, os, lang);
-          expect(fits.text).not.toContain(notice);
+          expect(appStore.activeCount()).toBe(7);
+          expect(alerts).toEqual([]);
+          for (const fit of [0, 1, 2]) expect(announced.map((a) => a.message)).not.toContain(fitNotice(fit, 3, lang)!);
+          expect(events.map((e) => e.event)).toEqual(['create_activity', 'create_activity', 'create_activity']); // no free_limit_reached
+          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+        });
+        it(`with ${FREE_ACTIVE_LIMIT} already active, still creates it: no alert about the limit (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          here(5);
+          const { text } = review(os, lang, 'skincare');
+          expect(text).not.toContain(fitNotice(0, 2, lang)!);
           press(createLabel(2, lang));
           await settle();
-          expect(appStore.activeCount()).toBe(5);
-          expect(made().map((a) => a.name)).not.toContain(t('templates.items.morning.stretch', undefined, lang));
-          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+          expect(appStore.activeCount()).toBe(7);
+          expect(alerts).toEqual([]);
+          expect(events.some((e) => e.event === 'free_limit_reached')).toBe(false);
         });
       }
     }
-    for (const lang of LANGS) {
-      it(`with no place left, says none fits; on iOS Create states the limit with no upsell and leads to the activities (${lang})`, async () => {
-        here(5);
-        const { text } = review('ios', lang, 'skincare');
-        expect(text).toContain(fitNotice(0, 2, lang)!);
-        press(createLabel(2, lang));
-        await settle();
-        expect(appStore.activeCount()).toBe(5);
-        const alert = alerts.at(-1)!;
-        expect(alert.title).toBe(t('settings.activeLimitTitle', { limit: 5 }, lang));
-        expect(alert.buttons).toEqual([t('editor.cancel', undefined, lang), t('settings.activeLimitSee', undefined, lang)]);
-        expect([alert.title, alert.body, ...alert.buttons].join(' ')).not.toMatch(PURCHASE_WORDS);
-        expect(text.slice(text.indexOf(t('templates.items.skincare.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
-        tapAlert(t('settings.activeLimitSee', undefined, lang));
-        expect({ backs: route.backs, pushed: route.pushed }).toEqual({ backs: 1, pushed: ['/(tabs)/month'] });
-      });
-    }
-    it('with no place left, Android keeps the alert that is live on Google Play, with See archived and About Pro', async () => {
-      here(5);
-      review('android', 'en', 'pushPullLegs');
-      expect(render(Editor, 'android', 'en').text).toContain(fitNotice(0, 1, 'en')!);
-      press(t('editor.create', undefined, 'en'));
-      await settle();
-      expect(appStore.activeCount()).toBe(5);
-      expect(alerts.at(-1)).toMatchObject({ title: t('settings.freeLimitTitle', { limit: 5 }, 'en'), buttons: ['Cancel', t('settings.freeLimitArchive', undefined, 'en'), t('settings.freeLimitPro', undefined, 'en')] });
-      expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 5 } }]);
+    it('the line the review keeps for a limit says how many fit, in words that sell nothing', () => {
+      for (const lang of LANGS) {
+        expect(fitNotice(3, 3, lang)).toBeNull();
+        for (const [fit, chosen] of [[2, 3], [0, 2], [0, 1]] as const) {
+          const notice = fitNotice(fit, chosen, lang)!;
+          expect(notice).toContain(String(FREE_ACTIVE_LIMIT));
+          expect(notice).not.toMatch(PURCHASE_WORDS);
+        }
+      }
     });
   });
 
@@ -5569,6 +5561,20 @@ describe('The advanced stats (TR-97)', () => {
       });
     }
     for (const os of ['ios', 'android'] as const) {
+      it(`in a build that sells Pro is locked on both platforms, and a tap leads to the Pro screen (${os}, TR-96)`, () => {
+        setKeysForTests({ ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' });
+        try {
+          const { text } = render(Stats, os, 'en');
+          expect(text).toContain(`${t('advanced.title', undefined, 'en')} ${t('advanced.entryHelp', undefined, 'en')} ${t('advanced.proTag', undefined, 'en')}`);
+          press(entry('en', true));
+          expect(route.navigated).toEqual(['/pro']);
+          expect(route.pushed).toEqual([]);
+        } finally {
+          setKeysForTests(null);
+        }
+      });
+    }
+    for (const os of ['ios', 'android'] as const) {
       it(`opens the advanced stats with Pro, with no tag (${os})`, () => {
         pro.on = true;
         const { text } = render(Stats, os, 'en');
@@ -7199,6 +7205,288 @@ describe('A routine beside the rest of 1.1 (TR-94 with TR-98, TR-95 and TR-97)',
         expect(file.exportedAt.slice(0, 10), os).toBe(new Date().toISOString().slice(0, 10));
         const parsed = parseBackup(backupFile.shared[0].text);
         expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length, parsed.backup.dailyNotes.length, parsed.backup.routines], os).toEqual([3, 1, 1, [morning]]);
+      }
+    });
+  });
+});
+
+describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
+  // A build sells Pro on a platform when src/purchases/revenuecat.json holds that store's key. With none, as the
+  // repository has it, the app is what it was: nothing about Pro on iOS, the "Let me know when it's ready" card on
+  // Android, and no Pro screen. With a key: the card leads to the Pro screen, which offers the store's two plans at the
+  // store's prices, a restore, and for someone who has Pro what they have. Only the store is a stand-in here.
+  const OSES = ['ios', 'android'] as const;
+  const KEYS = { ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' };
+  const PLANS: Plan[] = [
+    { id: 'annual', product: 'app.traceroutine.pro.annual', price: 'US$19.99', trial: { n: 7, unit: 'day' } },
+    { id: 'lifetime', product: 'app.traceroutine.pro.lifetime', price: 'US$34.99', trial: null },
+  ];
+  const YEAR: Owned = { until: '2027-12-20', renews: true, trial: false, manageUrl: null };
+  const FOREVER: Owned = { until: null, renews: false, trial: false, manageUrl: null };
+  const shop = { plans: PLANS as Plan[], owned: null as Owned | null, nextBuy: { status: 'cancelled' } as Outcome, nextRestore: { status: 'none' } as Outcome, buys: [] as string[], asked: 0 };
+  const billing: Billing = {
+    owned: async () => shop.owned,
+    plans: async () => { shop.asked += 1; return shop.plans; },
+    buy: async (id) => { shop.buys.push(id); return shop.nextBuy; },
+    restore: async () => shop.nextRestore,
+    listen: () => () => {},
+  };
+  const opened: string[] = [];
+  const realOpen = reactNativeStub.Linking.openURL;
+  let stop: () => void = () => {};
+  /** The app started on `os` in a build with both stores' keys, the store asked for its plans as the Pro screen asks. */
+  const sell = async (os: 'ios' | 'android') => {
+    stop();
+    platform.OS = os;
+    setKeysForTests(KEYS);
+    stop = startPurchases(os, { addEventListener: () => ({ remove: () => {} }) }, () => billing);
+    await settle();
+    await loadPlans();
+  };
+  const storeOf = (os: string) => (os === 'ios' ? 'App Store' : 'Google Play');
+  const today = () => appStore.getState().today;
+  /** Every string of the dictionary's `section`, the stores' own names apart. */
+  const stringKeysUnder = (section: string) => stringKeys().filter((key) => key.startsWith(`${section}.`) && !/\.store(?:Ios|Android)$/.test(key));
+  const events: [string, unknown][] = [];
+  beforeAll(() => {
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    (reactNativeStub.Linking as { openURL: (url: string) => Promise<void> }).openURL = async (url: string) => { opened.push(url); };
+  });
+  afterAll(() => {
+    setAnalyticsSink({ track: () => {} });
+    reactNativeStub.Linking.openURL = realOpen;
+  });
+  afterEach(() => {
+    stop();
+    stop = () => {};
+    setKeysForTests(null);
+    appStore.setBoughtPro(false);
+    pro.on = false;
+    widget.linked = false;
+    Object.assign(shop, { plans: PLANS, owned: null, nextBuy: { status: 'cancelled' }, nextRestore: { status: 'none' }, buys: [], asked: 0 });
+    opened.length = 0;
+    events.length = 0;
+    hideToast();
+  });
+
+  describe('a build with no key, as the repository has it', () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`has no Pro screen: a link to it shows what any link the app has no screen for shows (${os}, ${lang})`, () => {
+          const { text } = render(Pro, os, lang);
+          expect(text).toBe(`${t('notFound.body', undefined, lang)} ${t('notFound.goToday', undefined, lang)}`);
+          expect(text).not.toMatch(/\bPro\b/);
+        });
+      }
+    }
+    it('Settings is what it was: no Pro card on iOS, and on Android the card that takes a "Let me know when it\'s ready"', () => {
+      expect(render(Settings, 'ios', 'en').text).not.toMatch(/\bPro\b/);
+      const android = render(Settings, 'android', 'en').text;
+      expect(android).toContain(`${t('settings.proBody', undefined, 'en')} ${t('settings.freeLimit', { limit: 5, left: 5 }, 'en')} ${t('settings.notifyMe', undefined, 'en')}`);
+      expect(android).not.toContain(t('settings.proSee', undefined, 'en'));
+      expect(pressables.some((p) => p.testID === 'settings-pro')).toBe(false);
+    });
+  });
+
+  describe("Settings' Pro card", () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`says what Pro is in a line, how much of the free limit is left, and leads to the Pro screen (${os}, ${lang})`, async () => {
+          await sell(os);
+          appStore.upsertActivity({ ...newDraft('one', today()), name: 'One' });
+          try {
+            const { text } = render(Settings, os, lang);
+            expect(text).toContain(`TraceRoutine Pro ${t('settings.proBodySold', undefined, lang)} ${t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: 4 }, lang)} ${t('settings.proSee', undefined, lang)}`);
+            // Nothing is promised for later where it can be had now.
+            for (const key of ['settings.notifyMe', 'settings.proNotified', 'settings.proBody']) expect(text, key).not.toContain(t(key, undefined, lang));
+            press(t('settings.proSee', undefined, lang));
+            expect(route.navigated).toEqual(['/pro']);
+            expect(events).toEqual([]); // no "interest" where there is a purchase
+          } finally {
+            appStore.deleteActivity('one');
+          }
+        });
+        it(`with Pro says so, with no counter of a limit that is gone (${os}, ${lang})`, async () => {
+          await sell(os);
+          pro.on = true;
+          const { text } = render(Settings, os, lang);
+          expect(text).toContain(`TraceRoutine Pro ${t('settings.proOwned', undefined, lang)} ${t('settings.proSee', undefined, lang)}`);
+          expect(text).not.toContain(t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: 5 }, lang).split('—')[0]!.trim());
+          press(t('settings.proSee', undefined, lang));
+          expect(route.navigated).toEqual(['/pro']);
+        });
+      }
+    }
+  });
+
+  describe('the Pro screen', () => {
+    const buyTrial = (lang: Lang) => t('pro.buyTrial', undefined, lang);
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`offers the year and the one payment at the store's prices, the year chosen, with what the button commits to said above it (${os}, ${lang})`, async () => {
+          await sell(os);
+          const { text, html } = render(Pro, os, lang);
+          const yearly = `${t('pro.planAnnual', undefined, lang)} ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}`;
+          const once = `${t('pro.planLifetime', undefined, lang)} ${t('pro.priceLifetime', { price: 'US$34.99' }, lang)}`;
+          const terms = `${t('pro.termsTrial', undefined, lang)} ${t('pro.termsAnnual', { price: 'US$19.99', store: storeOf(os) }, lang)}`;
+          expect(text).toContain(`${t('settings.pro', undefined, lang)} ${t('pro.lead', undefined, lang)} ${t('pro.benefitsTitle', undefined, lang).toUpperCase()} ${t('pro.benefitActivities', { limit: FREE_ACTIVE_LIMIT }, lang)}`);
+          expect(text).toContain(`${yearly} ${once} ${terms} ${buyTrial(lang)} ${t('pro.restore', undefined, lang)}`);
+          // The two plans are radios in a named group, the first one checked.
+          expect(html).toContain(`<div aria-label="${t('pro.plansLabel', undefined, lang)}"`);
+          expect(html).toContain(`<button aria-label="${t('pro.planAnnual', undefined, lang)}, ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}" role="radio" aria-checked="true" aria-selected="true"`);
+          expect(html).toContain(`<button aria-label="${t('pro.planLifetime', undefined, lang)}, ${t('pro.priceLifetime', { price: 'US$34.99' }, lang)}" role="radio" aria-checked="false" aria-selected="false"`);
+          // Every amount on screen is the store's: take its two prices out and no figure with decimals or a currency is left.
+          expect(text.replaceAll('US$19.99', '').replaceAll('US$34.99', '')).not.toMatch(/[$€£]|\d[.,]\d\d/);
+          // No pressure: no countdown, no "only today", no word that the free version is going away.
+          expect(text).not.toMatch(/only today|last chance|hurry|solo hoy|última oportunidad|apúrate/i);
+          expect(pressables.find((p) => p.testID === 'pro-buy')).toMatchObject({ label: buyTrial(lang), disabled: false });
+        });
+        it(`a purchase turns Pro on and says so, with the haptic of a save (${os}, ${lang})`, async () => {
+          await sell(os);
+          shop.nextBuy = { status: 'owned', owned: { ...YEAR, trial: true } };
+          render(Pro, os, lang);
+          press(buyTrial(lang));
+          await settle();
+          expect(shop.buys).toEqual(['annual']);
+          expect(isBought()).toBe(true);
+          expect(currentToast()).toBe(t('pro.bought', undefined, lang));
+          expect(haptics.played).toEqual([FEEL.saved[os]]);
+        });
+        it(`a restore that finds nothing names the store account it looked in (${os}, ${lang})`, async () => {
+          await sell(os);
+          render(Pro, os, lang);
+          press(t('pro.restore', undefined, lang));
+          await settle();
+          expect(currentToast()).toBe(t('pro.restoreNone', { store: storeOf(os) }, lang));
+          expect(isBought()).toBe(false);
+          expect(haptics.played).toEqual([]);
+        });
+        it(`someone who has the year reads when it renews and can manage it; the plans are gone (${os}, ${lang})`, async () => {
+          shop.owned = YEAR;
+          await sell(os);
+          pro.on = true;
+          const { text } = render(Pro, os, lang);
+          expect(text).toContain(`${t('pro.bought', undefined, lang)} ${t('pro.ownedRenews', { date: formatFullDate('2027-12-20', lang) }, lang)} ${t('pro.manage', undefined, lang)}`);
+          expect(formatFullDate('2027-12-20', lang)).toBe(lang === 'es' ? '20 de diciembre de 2027' : 'December 20, 2027');
+          for (const key of ['pro.lead', 'pro.restore', 'pro.planAnnual', 'pro.buyTrial']) expect(text, key).not.toContain(t(key, undefined, lang));
+          expect(pressables.some((p) => p.testID === 'pro-buy')).toBe(false);
+          press(t('pro.manage', undefined, lang));
+          expect(opened).toEqual([os === 'ios' ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions']);
+        });
+      }
+    }
+
+    it('a purchase backed out of says nothing; one that failed or waits for the store says which', async () => {
+      await sell('ios');
+      for (const [outcome, toast] of [[{ status: 'cancelled' }, null], [{ status: 'failed' }, t('pro.failed', undefined, 'en')], [{ status: 'pending' }, t('pro.pending', undefined, 'en')]] as [Outcome, string | null][]) {
+        hideToast();
+        shop.nextBuy = outcome;
+        render(Pro, 'ios', 'en');
+        press('Try it free');
+        await settle();
+        expect(currentToast(), outcome.status).toBe(toast);
+        expect(isBought()).toBe(false);
+      }
+      expect(haptics.played).toEqual([]);
+    });
+    it('a restore that finds Pro turns it on', async () => {
+      await sell('android');
+      shop.nextRestore = { status: 'owned', owned: FOREVER };
+      render(Pro, 'android', 'es');
+      press(t('pro.restore', undefined, 'es'));
+      await settle();
+      expect(isBought()).toBe(true);
+      expect(currentToast()).toBe('Ya tienes TraceRoutine Pro');
+    });
+    it('names no free days the store does not offer this account: the price, and a button that says what it charges', async () => {
+      shop.plans = [{ ...PLANS[0]!, trial: null }, PLANS[1]!];
+      await sell('ios');
+      const { text } = render(Pro, 'ios', 'en');
+      expect(text).toContain('Yearly US$19.99 a year One payment US$34.99 once, with nothing to renew It renews each year at US$19.99 until you cancel, which you can do at any time in your App Store account. Subscribe for US$19.99 a year Restore purchases');
+      expect(text).not.toMatch(/days free|Try it free|Nothing is charged/);
+    });
+    it('with only the one payment on offer, sells that, with nothing said about renewing', async () => {
+      shop.plans = [PLANS[1]!];
+      await sell('android');
+      const { text } = render(Pro, 'android', 'en');
+      expect(text).toContain('One payment US$34.99 once, with nothing to renew One payment and nothing to renew. It stays with your Google Play account. Buy for US$34.99 Restore purchases');
+      expect(text).not.toContain('Yearly');
+      press('Buy for US$34.99');
+      await settle();
+      expect(shop.buys).toEqual(['lifetime']);
+    });
+    it('while the store is asked says so, and when it does not answer offers to ask again; a restore is there either way', async () => {
+      await sell('ios');
+      const asking = loadPlans(); // not answered yet
+      const waiting = render(Pro, 'ios', 'en');
+      expect(waiting.text).toContain('Asking the store for its plans… Restore purchases');
+      expect(pressables.some((p) => p.testID === 'pro-buy')).toBe(false);
+      await asking;
+      shop.plans = [];
+      await loadPlans();
+      const { text } = render(Pro, 'ios', 'es');
+      expect(text).toContain(`${t('pro.unavailable', undefined, 'es')} ${t('pro.retry', undefined, 'es')} ${t('pro.restore', undefined, 'es')}`);
+      expect(text).not.toMatch(/US\$/);
+      const asked = shop.asked;
+      press(t('pro.retry', undefined, 'es'));
+      await settle();
+      expect(shop.asked).toBe(asked + 1);
+    });
+    it('the one payment never expires and has nothing to manage; a year that was cancelled says when it ends', async () => {
+      shop.owned = FOREVER;
+      await sell('ios');
+      pro.on = true;
+      const forever = render(Pro, 'ios', 'en').text;
+      expect(forever).toContain("You have TraceRoutine Pro One payment. It doesn't expire. WHAT PRO ADDS");
+      expect(pressables.some((p) => p.testID === 'pro-manage')).toBe(false);
+      shop.owned = { ...YEAR, renews: false };
+      await refreshPurchases();
+      expect(render(Pro, 'ios', 'en').text).toContain("It ends on December 20, 2027 and won't renew. Manage subscription");
+      shop.owned = { ...YEAR, trial: true, manageUrl: 'https://play.google.com/store/account/subscriptions?sku=tr_pro' };
+      await refreshPurchases();
+      expect(render(Pro, 'android', 'es').text).toContain('Tus días gratis terminan el 20 de diciembre de 2027. Ese día se renueva, a menos que canceles. Administrar suscripción');
+      // The address the store gave for this account wins over the store's general page.
+      press('Administrar suscripción');
+      expect(opened).toEqual(['https://play.google.com/store/account/subscriptions?sku=tr_pro']);
+    });
+    it("links Apple's terms on iOS only, and the privacy policy in the app's language on both", async () => {
+      await sell('ios');
+      render(Pro, 'ios', 'en');
+      press('Terms of use');
+      press('Privacy policy');
+      expect(opened).toEqual(['https://www.apple.com/legal/internet-services/itunes/dev/stdeula/', privacyPolicyUrl('en')]);
+      opened.length = 0;
+      await sell('android');
+      const { text } = render(Pro, 'android', 'es');
+      expect(text).not.toContain(t('pro.terms', undefined, 'es'));
+      press(t('pro.privacy', undefined, 'es'));
+      expect(opened).toEqual([privacyPolicyUrl('es')]);
+    });
+    it('lists only what the build in hand has: the widget where its module is, never a frequency', async () => {
+      await sell('ios');
+      const plain = render(Pro, 'ios', 'en').text;
+      expect(plain).toContain('As many active activities as you want (free: up to 5) Templates: a whole routine created in one step Advanced stats: activities compared, the year month by month Your month shared as an image, as often as you like Yearly');
+      for (const key of ['pro.benefitWidget', 'pro.benefitHealth', 'pro.benefitNoAds']) expect(plain, key).not.toContain(t(key, undefined, 'en'));
+      widget.linked = true;
+      expect(render(Pro, 'ios', 'en').text).toContain('as often as you like The home screen widget: your week or your month Yearly');
+      expect(plain.slice(plain.indexOf('WHAT PRO ADDS'), plain.indexOf('Yearly'))).not.toMatch(/frequenc/i);
+    });
+    it('goes back to where it was opened from, or to Settings when it was opened alone', async () => {
+      await sell('android');
+      render(Pro, 'android', 'en');
+      press('Back');
+      expect(route.backs).toBe(1);
+      route.canGoBack = false;
+      render(Pro, 'android', 'en');
+      press('Back');
+      expect(route.replaced).toEqual(['/(tabs)/settings']);
+    });
+    it('writes no amount of its own: the dictionaries hold no price, no currency and no number of free days', () => {
+      for (const lang of LANGS) {
+        for (const key of stringKeysUnder('pro')) {
+          const text = t(key, undefined, lang);
+          expect(text, `${key} (${lang})`).not.toMatch(/[$€£]|\bUS\b|\bUSD\b|\d+[.,]\d\d|\b(?:7|14|30)\b/);
+        }
       }
     });
   });

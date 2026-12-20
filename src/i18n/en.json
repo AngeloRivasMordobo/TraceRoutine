@@ -233,7 +233,8 @@
     "limitTitle": "You've already shared this month",
     "limitBody": "You can share once each calendar month. The next one is from {date}.",
     "limitProTitle": "You've used this month's free share",
-    "limitProBody": "The free plan shares once each calendar month: the next one is from {date}. TraceRoutine Pro will share as often as you like, when it's ready."
+    "limitProBody": "The free plan shares once each calendar month: the next one is from {date}. TraceRoutine Pro will share as often as you like, when it's ready.",
+    "limitProBodySold": "The free plan shares once each calendar month: the next one is from {date}. With TraceRoutine Pro you share as often as you like."
   },
   "stats": {
     "title": "Your consistency",
@@ -416,7 +417,11 @@
     "activeLimitBody": "That's as many as can be active at once. To add another, open one you no longer use and tap Archive (its history is kept).",
     "activeLimitSee": "See my activities",
     "feedback": "Send feedback",
-    "feedbackSubject": "TraceRoutine feedback"
+    "feedbackSubject": "TraceRoutine feedback",
+    "proBodySold": "No limit on active activities, no ads and a few extras. Every frequency stays free.",
+    "proSee": "See TraceRoutine Pro",
+    "proOwned": "You have TraceRoutine Pro: no limit on activities, and no ads.",
+    "freeLimitBodySold": "Archive one you no longer use (its history is kept), or get TraceRoutine Pro, which has no limit."
   },
   "onboarding": {
     "step1Title": "Not everything is daily",
@@ -508,7 +513,8 @@
     "weekdayDay": "{weekday} {day}",
     "dayMonth": "{month} {day}",
     "pickerOk": "OK",
-    "pickerCancel": "Cancel"
+    "pickerCancel": "Cancel",
+    "fullDate": "{month} {day}, {year}"
   },
   "icons": {
     "barbell": "barbell",
@@ -650,7 +656,8 @@
         "study": "Study",
         "review": "Review"
       }
-    }
+    },
+    "proHintSold": "Opens TraceRoutine Pro"
   },
   "notFound": {
     "body": "This screen does not exist.",
@@ -831,6 +838,54 @@
     "addWeek": "Add the week",
     "addMonth": "Add the month",
     "cannotAdd": "Your home screen can't add it from here. Press and hold an empty spot on the home screen and choose Widgets."
+  },
+  "pro": {
+    "back": "Back",
+    "lead": "Everything you use today stays free, every frequency included. Pro takes the limit off and adds a few extras.",
+    "benefitsTitle": "What Pro adds",
+    "benefitActivities": "As many active activities as you want (free: up to {limit})",
+    "benefitNoAds": "No ads",
+    "benefitTemplates": "Templates: a whole routine created in one step",
+    "benefitStats": "Advanced stats: activities compared, the year month by month",
+    "benefitShare": "Your month shared as an image, as often as you like",
+    "benefitWidget": "The home screen widget: your week or your month",
+    "benefitHealth": "Days marked on their own from your steps, a workout or your sleep",
+    "plansLabel": "Ways to get it",
+    "planAnnual": "Yearly",
+    "planLifetime": "One payment",
+    "priceAnnual": "{price} a year",
+    "priceLifetime": "{price} once, with nothing to renew",
+    "trialDays": "{n} days free, then {price} a year",
+    "trialDaysOne": "1 day free, then {price} a year",
+    "trialMonths": "{n} months free, then {price} a year",
+    "trialMonthsOne": "1 month free, then {price} a year",
+    "trialYears": "{n} years free, then {price} a year",
+    "trialYearsOne": "1 year free, then {price} a year",
+    "buyTrial": "Try it free",
+    "buyAnnual": "Subscribe for {price} a year",
+    "buyLifetime": "Buy for {price}",
+    "termsAnnual": "It renews each year at {price} until you cancel, which you can do at any time in your {store} account.",
+    "termsTrial": "Nothing is charged during the free days. Cancel before they end and you pay nothing.",
+    "termsLifetime": "One payment and nothing to renew. It stays with your {store} account.",
+    "restore": "Restore purchases",
+    "terms": "Terms of use",
+    "privacy": "Privacy policy",
+    "loading": "Asking the store for its plans…",
+    "unavailable": "The store didn't answer. Check your connection and try again.",
+    "retry": "Try again",
+    "bought": "You have TraceRoutine Pro",
+    "pending": "The store is still confirming the payment. Pro turns on by itself once it does.",
+    "failed": "The purchase couldn't be completed. Try again in a moment.",
+    "restoreNone": "This {store} account has no TraceRoutine Pro purchase.",
+    "restoreFailed": "It couldn't be restored just now. Try again in a moment.",
+    "ownedForever": "One payment. It doesn't expire.",
+    "ownedRenews": "It renews on {date}.",
+    "ownedEnds": "It ends on {date} and won't renew.",
+    "ownedTrial": "Your free days end on {date}. It renews then unless you cancel.",
+    "manage": "Manage subscription",
+    "demo": "Demo store: nothing is charged",
+    "storeIos": "App Store",
+    "storeAndroid": "Google Play"
   },
   "ads": {
     "label": "Ad",

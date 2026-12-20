@@ -1,6 +1,7 @@
 /**
- * Who has Pro and how a Pro feature shows without it (v1.1). Nobody has Pro in a store build until the purchase
- * exists (TR-96); a QA build can turn it on; iOS draws nothing for a Pro feature it cannot sell.
+ * Who has Pro and how a Pro feature shows without it (v1.1). Here, a build that sells nothing, as the repository's
+ * has no store key: nobody has Pro in a store build; a QA build can turn it on; iOS draws nothing for a Pro feature
+ * it cannot sell. Pro from a purchase, in a build that sells it, is in src/purchases/purchases.test.ts (TR-96).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +17,7 @@ async function load(qaBuild: boolean) {
   return import('./entitlements');
 }
 
-describe('who has Pro before the purchase exists', () => {
+describe('who has Pro in a build that sells nothing', () => {
   it('nobody in a store build, whatever asks for it', async () => {
     const pro = await load(false);
     expect(pro.hasPro()).toBe(false);

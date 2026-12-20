@@ -40,8 +40,9 @@ export function adRequestOptions(): { requestNonPersonalizedAdsOnly: boolean } {
 export const MAX_AD_CONTENT_RATING = 'PG' as const;
 
 /**
- * Whether ads are off for this person right now: with Pro they are. Every banner asks this one function. No store build
- * has Pro until TR-96 sells it, so until then everyone has the banner. There is no rewarded video to turn it off.
+ * Whether ads are off for this person right now: with Pro they are (TR-96, owner decision 2026-12-17). Every banner asks
+ * this one function. A build that sells nothing has no Pro to buy, so everyone has the banner in it. There is no
+ * rewarded video to turn it off.
  */
 export function isAdFree(): boolean {
   return hasPro();

@@ -164,6 +164,25 @@ describe("the widget's sheet, kept up to date (TR-91)", () => {
     await start('android', [activity('read')]);
     expect(sheet()).toMatchObject({ access: 'locked', texts: { locked: 'Con TraceRoutine Pro' } });
   });
+  it('opens the moment Pro is bought and goes back to its preview when Pro ends, with no other change (TR-96)', async () => {
+    const { appStore } = await start('android', [activity('read')]);
+    const { setKeysForTests } = await import('../purchases/config');
+    setKeysForTests({ ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' });
+    try {
+      expect(sheet().access).toBe('locked');
+      const written = native.sheets.length;
+      appStore.setBoughtPro(true);
+      await new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS + 20));
+      expect(native.sheets).toHaveLength(written + 1);
+      expect(sheet()).toMatchObject({ access: 'open' });
+      appStore.setBoughtPro(false);
+      await new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS + 20));
+      expect(sheet()).toMatchObject({ access: 'locked', texts: { locked: 'Con TraceRoutine Pro' } });
+    } finally {
+      appStore.setBoughtPro(false);
+      setKeysForTests(null);
+    }
+  });
   it('goes with Delete all data, and so do the marks waiting', async () => {
     const { appStore } = await start('ios', [activity('read')]);
     native.marks.push({ activityId: 'read', date: TODAY });

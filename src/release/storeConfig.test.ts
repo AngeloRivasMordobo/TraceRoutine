@@ -226,6 +226,14 @@ describe('Android permissions (TR-162)', () => {
    */
   const ADS_MAVEN = 'play-services-ads (Maven)';
   /**
+   * Google Play's billing library (com.android.billingclient:billing, from Maven), which RevenueCat's SDK brings
+   * (TR-96): it declares Play's billing permission in its own AAR manifest, as the merged manifest of a release build
+   * showed on 2026-12-20. Every Android build since carries it, with a store key or without one.
+   */
+  const BILLING_MAVEN = 'Google Play Billing (Maven)';
+  /** Declared by a library Gradle fetches, which no manifest in node_modules shows. */
+  const fromMaven = (by: string[]) => by.some((who) => who.endsWith('(Maven)'));
+  /**
    * Every permission the Android build can declare: who declares it (Expo's template, which prebuild starts the
    * manifest from, or a shipped module's own manifest, "(debug)" for one only a development build merges), and what in
    * the app needs it. Build 1.0.0 declared every one. One nothing in the app uses is blocked: app.json's
@@ -247,6 +255,8 @@ describe('Android permissions (TR-162)', () => {
     'android.permission.ACCESS_ADSERVICES_AD_ID': { by: [ADS_MAVEN], unused: "the same, through Android's Privacy Sandbox" },
     'android.permission.ACCESS_ADSERVICES_ATTRIBUTION': { by: [ADS_MAVEN], unused: 'no ad attribution: the app measures no installs or conversions' },
     'android.permission.ACCESS_ADSERVICES_TOPICS': { by: [ADS_MAVEN], unused: 'no interest-based ads (Topics): every ad is non-personalised' },
+    // Not a permission the phone ever asks its user for: Google Play requires it of an app that sells through it.
+    'com.android.vending.BILLING': { by: [BILLING_MAVEN], needs: 'the purchase of TraceRoutine Pro through Google Play (TR-96, src/purchases/): buying, restoring and asking what the account owns' },
   };
   const BLOCKED = Object.keys(PERMISSIONS).filter((p) => PERMISSIONS[p].unused).sort();
   const RECORD = 'store/google-play/GOOGLE-PLAY-CONSOLE.md §2 says what the build declares: update it with this table';
@@ -306,12 +316,27 @@ describe('Android permissions (TR-162)', () => {
   });
 
   it("knows every permission Expo's template or a shipped module declares, and who declares it", async () => {
-    // The ads SDK's Maven libraries are not in node_modules: what they declare is checked blocked, below and above.
-    const table = Object.fromEntries(Object.entries(PERMISSIONS).filter(([, { by }]) => !by.includes(ADS_MAVEN)).map(([permission, { by }]) => [permission, [...by].sort()]));
+    // The Maven libraries of the ads SDK and of the purchase SDK are not in node_modules: what the first declare is
+    // checked blocked, below and above, and what the second declares is checked to still come with it, below.
+    const table = Object.fromEntries(Object.entries(PERMISSIONS).filter(([, { by }]) => !fromMaven(by)).map(([permission, { by }]) => [permission, [...by].sort()]));
     expect(await declared(), `a module declares a new permission, or no longer one: say what needs it or block it. ${RECORD}`).toEqual(table);
     // The app's own modules are read too: the icon's shortcuts (TR-172) and the home-screen widget (TR-91), whose
     // receivers and midnight alarm need no permission.
     expect((await moduleManifests()).map((m) => m.by)).toEqual(expect.arrayContaining(['shortcuts', 'widget']));
+  });
+
+  it("carries Google Play's billing permission through the purchase SDK, and never blocks it (TR-96)", () => {
+    // RevenueCat's Android library brings Google's billing library, whose manifest declares the permission: with
+    // react-native-purchases in the dependencies the build has it, and the Play record says so.
+    const deps = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies;
+    expect(deps['react-native-purchases']).toBe('11.1.1');
+    expect(readFileSync(join(packageDir('react-native-purchases'), 'android', 'build.gradle'), 'utf8')).toMatch(/implementation 'com\.revenuecat\.purchases:purchases-hybrid-common:[\d.]+'/);
+    // Its own manifest declares nothing: the permission comes from Maven alone.
+    expect(usesPermissions(readFileSync(join(packageDir('react-native-purchases'), 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8'))).toEqual([]);
+    expect(BLOCKED).not.toContain('com.android.vending.BILLING');
+    expect(appJson.expo.android.blockedPermissions).not.toContain('com.android.vending.BILLING');
+    const record = readFileSync(join(root, 'store', 'google-play', 'GOOGLE-PLAY-CONSOLE.md'), 'utf8');
+    expect(record, RECORD).toContain('`com.android.vending.BILLING`');
   });
 
   it('never blocks one the reminders, their task after a restart, the haptics, the network or the banner need', async () => {

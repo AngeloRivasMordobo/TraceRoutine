@@ -10,7 +10,8 @@
  */
 import { addDays, daysInMonth, makeKey, parseKey, type DateKey } from '../engine';
 import { hasPro } from './entitlements';
-import { showsPro } from './limits';
+import { proRoute, showsPro } from './limits';
+import { sellsPro } from '../purchases/config';
 
 /** The calendar month a day is in, as the settings keep it: "2026-12". */
 export const monthOf = (day: DateKey): string => day.slice(0, 7);
@@ -42,14 +43,18 @@ export interface ShareLimitPrompt {
   title: string;
   body: string;
   /** In display order; the one with no route closes the alert. */
-  buttons: { label: string; goTo: '/(tabs)/settings' | null }[];
+  buttons: { label: string; goTo: '/pro' | '/(tabs)/settings' | null }[];
 }
 
-/** The alert for a second share in the same month: the Pro prompt where the app may talk about Pro, the plain limit on iOS. */
+/**
+ * The alert for a second share in the same month: the Pro prompt where the app may talk about Pro, the plain limit on
+ * an iPhone that sells nothing. "About Pro" leads to the Pro screen in a build that sells Pro (TR-96), with a body
+ * that says what Pro does, and to Settings' card in one that does not yet, with the body that says "when it's ready".
+ */
 export function shareLimitPrompt(os: string): ShareLimitPrompt {
   const close = { label: 'app.close', goTo: null };
   return showsPro(os)
-    ? { title: 'share.limitProTitle', body: 'share.limitProBody', buttons: [close, { label: 'settings.freeLimitPro', goTo: '/(tabs)/settings' }] }
+    ? { title: 'share.limitProTitle', body: sellsPro(os) ? 'share.limitProBodySold' : 'share.limitProBody', buttons: [close, { label: 'settings.freeLimitPro', goTo: proRoute(os) }] }
     : { title: 'share.limitTitle', body: 'share.limitBody', buttons: [close] };
 }
 

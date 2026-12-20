@@ -12,6 +12,7 @@ import { watchStoreForAnalytics } from '@/src/analytics/watch';
 import { watchHealth } from '@/src/health/watch';
 import { editorScreenId } from '@/src/navigation/links';
 import { applyQaSeeds } from '@/src/navigation/qaSeed';
+import { startPurchases } from '@/src/purchases/service';
 import { peekOpenRequest, subscribeOpenRequest, takeOpenRequest } from '@/src/reminders/openRequest';
 import { configureNotifications, rescheduleReminders, watchStoreForReminders } from '@/src/reminders/service';
 import { todayEntries } from '@/src/routines/routineModel';
@@ -50,6 +51,7 @@ function RootLayout() {
     let stopHealth: (() => void) | undefined;
     let stopShortcuts: (() => void) | undefined;
     let stopWidget: (() => void) | undefined;
+    let stopPurchases: (() => void) | undefined;
     // Shared with a reminder's background task, which may have loaded the store first (TR-151).
     void ensureStore(__DEV__, Platform.OS).then(async () => {
       // A QA build's seed link waits for the store, the one that launched the app included (TR-76); in any other
@@ -66,6 +68,9 @@ function RootLayout() {
       stopShortcuts = startShortcuts();
       // The home-screen widget (TR-91): the days marked on it are logged, and it is drawn again after each change.
       stopWidget = startWidget();
+      // The Pro purchase (TR-96): what the store account owns, asked now and at each return to the app. A build that
+      // sells nothing on this platform starts nothing and loads no purchase SDK.
+      stopPurchases = startPurchases(Platform.OS, AppState);
       try {
         await configureNotifications();
         await rescheduleReminders();
@@ -84,7 +89,7 @@ function RootLayout() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void rescheduleReminders();
     });
-    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopTimer?.(); stopHealth?.(); stopShortcuts?.(); stopWidget?.(); };
+    return () => { sub.remove(); stopMidnight(); stopWatching?.(); stopAnalytics?.(); stopSeeds?.(); stopTimer?.(); stopHealth?.(); stopShortcuts?.(); stopWidget?.(); stopPurchases?.(); };
   }, []);
 
   if (!ready || !fontsLoaded) return null; // splash stays visible until the store and Inter have loaded
@@ -136,6 +141,8 @@ function RootStack() {
           <Stack.Screen name="first-activity" />
           {/* The advanced stats (TR-97), pushed over the tabs from Stats; without Pro the screen shows nothing of them. */}
           <Stack.Screen name="advanced-stats" />
+          {/* TraceRoutine Pro (TR-96), only in a build that sells it; in any other the route shows the not-found screen. */}
+          <Stack.Screen name="pro" />
           {/* traceroutine://new over an edit opens a new activity's editor on top, and over a new activity's editor keeps that one (TR-144). */}
           <Stack.Screen name="editor" dangerouslySingular={editorScreenId} options={{ presentation: 'modal' }} />
           {/* Routines (TR-94): their list, opened from Settings, a routine's form, and a run, full screen, opened from Today. */}
