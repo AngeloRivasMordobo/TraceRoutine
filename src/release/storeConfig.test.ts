@@ -492,6 +492,17 @@ describe('EAS', () => {
   it('keeps the Google Play submit profile as it was', () => {
     expect(submit.android).toEqual({ serviceAccountKeyPath: '/Users/angelorivas/.config/eas-keys/mordobo-play-eas-submit.json', track: 'internal' });
   });
+  it('names no update channel, and the app carries no expo-updates: no build asks a server for new code', () => {
+    // A profile with a "channel" and no expo-updates makes `eas build` offer to install it and set up EAS Update. A yes
+    // adds the module, writes updates.url and runtimeVersion into app.json (and the plugins' resolved values with them)
+    // and stops the build: it happened on 2026-12-21 and was undone. With it the app asks Expo's servers for new code at
+    // each launch, which the store records, the privacy policy and App Privacy would have to say first.
+    for (const [name, profile] of Object.entries(build)) expect(profile, `the "${name}" profile of eas.json`).not.toHaveProperty('channel');
+    const { dependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+    expect(dependencies).not.toHaveProperty('expo-updates');
+    expect(appJson.expo).not.toHaveProperty('updates');
+    expect(appJson.expo).not.toHaveProperty('runtimeVersion');
+  });
 });
 
 describe('The QA build (TR-161)', () => {
