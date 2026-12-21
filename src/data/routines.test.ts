@@ -95,7 +95,9 @@ describe.skipIf(!sqlite)('the migration that adds routines (TR-94)', () => {
     await expect(migrate(db, broken)).rejects.toThrow();
     expect(await version(db)).toBe(ROUTINES_SCHEMA_VERSION - 1);
     expect(await tables(db)).not.toContain('routines');
-    expect((await new ActivityRepository(db).list()).map((a) => a.id)).toEqual(['water']);
+    // Read from the table itself: the repository reads a database that has run every migration (the family links'
+    // table too, TR-166), which this one has not yet.
+    expect((await db.all<{ id: string }>('SELECT id FROM activities')).map((a) => a.id)).toEqual(['water']);
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
     expect(await tables(db)).toEqual(expect.arrayContaining(['routines', 'routine_steps']));
   });

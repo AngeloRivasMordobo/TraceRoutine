@@ -30,6 +30,7 @@ src/i18n/            es.json, en.json, t(), own date formatting, freqLabel (TR-1
 src/ui/              Nocturne tokens, theme provider, base components (TR-15)
 src/data/            SQLite schema, migrations, driver, repositories (TR-16)
 src/store/           Wave 1 in-memory store + sample data (replaced by SQLite in Wave 2)
+src/family/          Trace family links, contract trace-family/v1 (docs/trace-family-v1.md, TR-166)
 docs/                how-we-work.md (TR-83)
 ```
 
@@ -58,6 +59,7 @@ In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 re
 - [x] TR-94 Routines: activities run in order with a step-by-step screen and an optional timer; a routine never changes what is due
 - [x] TR-91 home-screen widget (on top of 1.2; on iOS only in a build made with `IOS_WIDGET=1`)
 - [x] TR-96 the Pro purchase (RevenueCat: a year and one payment at the store's prices, restore, no account), on top of 1.2 and off until a build carries a store's key (`src/purchases/revenuecat.json`)
+- [x] TR-166 Trace family links (an activity asked for by TraceObjective or TraceMastery, its id handed back, "Open in" that app), on top of 1.2 since 2026-12-21
 - [ ] Device review on iOS and Android; what remains is listed in `docs/backlog.md` → Progress
 
 ## Wave 3 status

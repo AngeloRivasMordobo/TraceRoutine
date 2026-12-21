@@ -71,7 +71,8 @@
           "es": "./locales/es.json"
         }
       ],
-      "./plugins/withAppIntents"
+      "./plugins/withAppIntents",
+      "./plugins/withFamilyQueries"
     ],
     "experiments": {
       "typedRoutes": true

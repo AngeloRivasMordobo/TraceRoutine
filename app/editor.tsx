@@ -1,6 +1,10 @@
 import { useLocalSearchParams, useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
 import { track } from '@/src/analytics';
 import { AREAS } from '@/src/areas/areas';
+import { FAMILY } from '@/src/family/catalogue';
+import { showsOpenIn } from '@/src/family/client';
+import { linkedUrl, originApp, readHabitLink, readOrigin } from '@/src/family/links';
+import { openOrigin, sendLinkedBack, useInstalled } from '@/src/family/native';
 import { heldElsewhere, holdDraft, type Draft } from '@/src/navigation/links';
 import { readTime } from '@/src/reminders/planner';
 import { offerReminders } from '@/src/reminders/service';
@@ -21,6 +25,7 @@ import {
   PRESET_IDS,
   weekday,
   type Activity,
+  type FamilyOrigin,
   type FrequencyRule,
   type FrequencyType,
   type RecordType,
@@ -31,7 +36,7 @@ import { Button, Seg, ToastHost } from '@/src/ui/components';
 import { Chip, ErrorText, FieldLabel, Help, Input, Sheet, Stepper, Toggle } from '@/src/ui/controls';
 import { CycleStepChips } from '@/src/ui/editor/CycleStepChips';
 import { WEEK_ORDER, WeekdayButton } from '@/src/ui/editor/WeekdayButton';
-import { addCycleStep, anchorExamples, applyDuration, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdStep, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
+import { addCycleStep, anchorExamples, applyDuration, applyHabitLink, cycleLegend, DRAFT_ERROR_TEXT, editorHome, firstError, holdBack, holdStep, holdUnsaved, minimalSuggestions, moveCycleStep, newDraft, offScheduleDays, previewSummary, removeCycleStep, toggleWeekday, validateDraft, withType, type DraftError } from '@/src/ui/editor/editorModel';
 import { SentenceEditor } from '@/src/ui/editor/SentenceEditor';
 import { SENTENCE_ERRORS } from '@/src/ui/editor/sentenceModel';
 import { haptic } from '@/src/ui/haptics';
@@ -82,15 +87,21 @@ const NEXT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: space[3] / 2, rig
  * activity's editor, have no tabs.
  */
 export default function EditorScreen() {
-  const params = useLocalSearchParams<{ id?: string; first?: string; preset?: string; icon?: string; color?: string; name?: string; end?: string }>();
+  // A link's query comes in as these params: TR-144's name, icon, color, preset and end, and the Trace family's ref, v,
+  // days, time and from (docs/trace-family-v1.md §2, read by `readHabitLink`).
+  const params = useLocalSearchParams<{ id?: string; first?: string; preset?: string; icon?: string; color?: string; name?: string; end?: string; ref?: string; v?: string; days?: string; time?: string; from?: string }>();
   // traceroutine://new while a new activity's editor is open (the "+"'s or the first activity's) comes to this same
   // screen: expo-router keeps it and swaps its params for the link's. The editor stays what it opened as, so the first
   // activity's arrow, and Android's Discard, still go back to the first-activity screen (TR-159), and its Create still
   // counts as the first activity. Over an edit the link opens a new editor on top (editorScreenId); one that did
   // reach an edit would still leave it an edit, never a create that takes the edited activity's id and history (TR-144).
   const [opened] = useState(params);
-  const { id, first: firstParam, preset: presetParam, icon, color: colorParam, name: nameParam, end: endParam } = opened;
+  const { id, first: firstParam, preset: presetParam, icon, color: colorParam, end: endParam } = opened;
   const existing = useActivity(id);
+  // traceroutine://item/<id> (docs/trace-family-v1.md §2) opens an activity's editor by its id. One the app does not
+  // have (deleted since, or never on this phone) closes the editor onto the tabs, the app's first screen, rather than
+  // open a new activity's form; decided as the editor opens, so a Delete here is not taken for it.
+  const [unknownId] = useState(() => !!id && !appStore.getState().activities.some((a) => a.id === id));
   const today = useAppStore((s) => s.today);
   const lang = useAppStore((s) => s.lang);
   const activities = useAppStore((s) => s.activities);
@@ -126,9 +137,10 @@ export default function EditorScreen() {
     if (presetParam) d = { ...d, freq: applyPreset(d.freq, presetParam as Parameters<typeof applyPreset>[1], { cycleSteps: localizedCycleSteps(lang) }) };
     if (icon) d = { ...d, icon };
     if (colorParam) d = { ...d, color: colorParam };
-    if (nameParam) d = { ...d, name: nameParam };
     if (endParam === '21d') d = { ...d, end: applyDuration(today, '21d') };
-    return d;
+    // The name (trimmed and cut to the field's 30 characters), and with the family contract the weekdays, the
+    // reminder's time and the app that asked for it (docs/trace-family-v1.md §2). Nothing is saved until Create.
+    return applyHabitLink(d, readHabitLink(opened));
   });
   const [ownTouched, setOwnTouched] = useState(false);
   /** What the form edits: this screen's own activity, or the template's activity opened in it. */
@@ -299,8 +311,23 @@ export default function EditorScreen() {
   useEffect(() => {
     if (warnedAtOpen.current) return;
     warnedAtOpen.current = true;
-    if (!existing && warnsAtLimitOnOpen(Platform.OS) && passesActiveLimit(activities, draft, today)) alertActiveLimit(leaveTo, dismiss);
-  }, [existing, activities, draft, today, leaveTo, dismiss]);
+    if (!existing && !unknownId && warnsAtLimitOnOpen(Platform.OS) && passesActiveLimit(activities, draft, today)) alertActiveLimit(leaveTo, dismiss);
+  }, [existing, unknownId, activities, draft, today, leaveTo, dismiss]);
+
+  // An item link with an id the app does not have: back to the tabs (see `unknownId`).
+  useEffect(() => {
+    if (unknownId) dismiss();
+  }, [unknownId, dismiss]);
+
+  // traceroutine://item/<id> while an editor with no changes is on top can reach this same screen, its params swapped
+  // for the link's (see above and editorScreenId). The editor stays what it opened as, so the activity the link names
+  // opens in its place instead of the link doing nothing. An editor with changes asked first (TR-158).
+  const linkedId = typeof params.id === 'string' && params.id !== '' ? params.id : undefined;
+  useEffect(() => {
+    if (!linkedId || linkedId === id) return;
+    leaving.current = true;
+    router.replace({ pathname: '/editor', params: { id: linkedId } });
+  }, [linkedId, id, router]);
 
   /** After Create: the editor closes and the tabs under it turn to Month; with nothing under it, Month takes its place. */
   const landOnMonth = () => {
@@ -349,6 +376,9 @@ export default function EditorScreen() {
     // Create goes back to that one instead: Month would close it, changes and all.
     if (existing || heldElsewhere(hold)) dismiss();
     else landOnMonth();
+    // The way back (docs/trace-family-v1.md §2): an activity created from another Trace app's link hands its id to
+    // that app, once, now that it is saved. It brings that app to the front; Cancel, Discard or the limit send nothing.
+    if (!existing && next.family) void sendLinkedBack(next.family, next.id);
   };
   // The back arrow (Cancel to a screen reader) leaves as Android's back does (TR-159): back to the screen under the
   // editor, or with nothing under it for where the editor belongs, the first-activity screen for the first activity's,
@@ -405,6 +435,7 @@ export default function EditorScreen() {
   };
 
 
+  if (unknownId) return null; // closing onto the tabs (see `unknownId`)
   const { first } = monthRange(pm.y, pm.m);
   const offset = (weekday(first) + 6) % 7;
   const daysN = daysInMonth(pm.y, pm.m);
@@ -485,7 +516,14 @@ export default function EditorScreen() {
   );
   // Always active, as the canvas's: with no name, a tap stops at the Name field and its error (TR-132, TR-31).
   // On one of a template's activities, "Done" goes back to the review with it as the form has it (TR-93).
-  const createButton = <Button testID="editor-save" label={part ? t('templates.done') : existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />;
+  // Over it, for a new activity from another Trace app's link: Create goes back to that app (docs/trace-family-v1.md §2,
+  // TR-166), in the form and in the sentence alike. Not in the canvas (docs/backlog.md → Other decisions).
+  const createButton = (
+    <>
+      {!existing && !part && <BackToOrigin origin={draft.family} id={draft.id} />}
+      <Button testID="editor-save" label={part ? t('templates.done') : existing ? t('editor.save') : t('editor.create')} onPress={() => void save()} />
+    </>
+  );
   // The experiment's switch between the two editors, over either of them: the draft stays as it is. One of a
   // template's activities has none: it is in the form, as an edit is.
   const variantSwitch = experiment && !part && (
@@ -763,6 +801,7 @@ export default function EditorScreen() {
           {createButton}
           {existing && (
             <View style={{ gap: space[3], marginTop: space[4] }}>
+              {!!existing.family && <OpenInOrigin origin={existing.family} />}
               <Button label={t('editor.archive')} variant="secondary" onPress={archive} />
               <Button label={t('editor.delete')} variant="ghost" tone="danger" onPress={remove} />
             </View>
@@ -811,6 +850,39 @@ function Swatch({ hue, name, on, hitSlop, onPress }: { hue: string; name: string
       <View style={[styles.swatch, { backgroundColor: hue }]} />
     </Pressable>
   );
+}
+
+/** The name of the Trace app an origin names, or null when it is no catalogue origin. */
+const originName = (origin: FamilyOrigin | null | undefined): string | null => {
+  const o = readOrigin(origin);
+  return o ? FAMILY[originApp(o)].name : null;
+};
+
+/**
+ * Over Create, for a new activity a Trace app asked for: Create hands its id back to that app and brings it to the
+ * front (docs/trace-family-v1.md §2), so the editor says so first. Nothing on the web, where nothing is sent (F5).
+ */
+function BackToOrigin({ origin, id }: { origin: FamilyOrigin | null | undefined; id: string }) {
+  const name = originName(origin);
+  if (!name || Platform.OS === 'web' || !linkedUrl(origin, id)) return null;
+  return (
+    <View style={{ marginBottom: space[3] }}>
+      <Help>{t('editor.backTo', { app: name })}</Help>
+    </View>
+  );
+}
+
+/**
+ * «Abrir en <app>» on an activity created from another Trace app's link (docs/trace-family-v1.md §2): opens what it
+ * came from, in the build of that app it came from. Hidden once that app is known to be gone (§3); while nobody can
+ * tell, it shows and falls back to the app's store page. Asking whether it is installed starts only here, with an
+ * activity that has an origin, and the answer stays on the phone. Not in the canvas (docs/backlog.md → Other decisions).
+ */
+function OpenInOrigin({ origin }: { origin: FamilyOrigin }) {
+  const installed = useInstalled(readOrigin(origin)?.scheme);
+  const name = originName(origin);
+  if (!name || !showsOpenIn(origin, installed, Platform.OS)) return null;
+  return <Button label={t('editor.openIn', { app: name })} variant="secondary" onPress={() => void openOrigin(origin)} />;
 }
 
 /**

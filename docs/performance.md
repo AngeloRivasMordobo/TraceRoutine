@@ -54,7 +54,9 @@ What is left in the assets:
 | Android | 7.71 MB | 9.65 MB (9,648,486 B) | 7.88 MB (7,876,250 B) | 8 MB |
 | iOS | 7.48 MB | 9.41 MB (9,414,825 B) | 7.64 MB (7,641,349 B) | 8 MB |
 
-Android is 0.12 MB under the bundle budget: the next feature of any size has to find its room, or the budget be raised with a measurement on the devices below.
+With the Trace family links on top (TR-166, measured 2026-12-21): Android 7.90 MB (7,897,741 B) and iOS 7.66 MB (7,663,606 B), 0.02 MB more on each.
+
+Android is 0.10 MB under the bundle budget: the next feature of any size has to find its room, or the budget be raised with a measurement on the devices below.
 
 These are the JavaScript and assets that a build embeds. The store download also carries the native code (Hermes, React Native, the Expo modules), so download size is measured in the stores (see the device table).
 
@@ -161,3 +163,4 @@ npx eas build --profile qa --platform ios
 - 2026-12-02 (TR-92): the image of a shared month is laid out in 1.2 ms in Node for 5 activities; its device rows are to fill in.
 - 2026-12-02 (TR-97): the advanced stats' 12 months of grids build in 10.6 ms in Node for 7 activities with a year of history, against a target of 200 ms; its device rows are to fill in.
 - 2026-12-20 (TR-96): the purchase SDK, with its web half resolved to an empty module on phones. Android 7.71 → 7.88 MB of bundle, iOS 7.48 → 7.64 MB; with that half in, 9.65 and 9.41 MB.
+- 2026-12-21 (TR-166): the Trace family links joined 1.2. Android 7.88 → 7.90 MB of bundle, iOS 7.64 → 7.66 MB.

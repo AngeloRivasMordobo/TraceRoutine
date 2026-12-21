@@ -23,6 +23,12 @@ export const ROUTINES_SCHEMA_VERSION = 4;
  */
 export const HEALTH_SCHEMA_VERSION = 8;
 
+/**
+ * The version of the migration that adds where an activity came from in the Trace family (TR-166). Renumbered as
+ * ROUTINES_SCHEMA_VERSION is, here and nowhere else, and with the same warning.
+ */
+export const FAMILY_SCHEMA_VERSION = 9;
+
 const migrations: Migration[] = [
   {
     version: 1,
@@ -130,6 +136,22 @@ const migrations: Migration[] = [
     // the rest. The readings are not kept: only the log, with its value where it has one.
     version: HEALTH_SCHEMA_VERSION,
     statements: ['ALTER TABLE activities ADD COLUMN health TEXT', 'ALTER TABLE logs ADD COLUMN origin TEXT'],
+  },
+  {
+    // The Trace app an activity was created for (docs/trace-family-v1.md §2, TR-166): its catalogue key, its `ref` and the
+    // scheme of the build that asked. One row per activity made from a family link, none for the rest; it goes with
+    // its activity. A table of its own, so the migration adds no column a second run would fail on, and stands on its
+    // own. It was written as 3 on a branch cut from 1.0.1 and renumbered when it joined 1.2 (2026-12-21), before any
+    // build with it reached a phone whose data is kept.
+    version: FAMILY_SCHEMA_VERSION,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS family_links (
+        activity_id TEXT PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        app TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        scheme TEXT NOT NULL
+      )`,
+    ],
   },
 ];
 
