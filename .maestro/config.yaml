@@ -1,0 +1,4 @@
+# Maestro's settings for this folder (TR-76). Every flow at the top level runs; the steps they share, in common/,
+# run only from them. `--include-tags=critical` runs the three critical flows alone (create, mark done, edit the past).
+flows:
+  - "*"

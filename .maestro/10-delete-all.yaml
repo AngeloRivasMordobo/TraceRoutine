@@ -1,0 +1,58 @@
+# TR-76 · flow 10: Delete all data, from the sample, in Spanish with BORRAR and in English with DELETE. Until the word
+# is typed the button stays disabled; then the app starts over with its onboarding, and Today has nothing.
+appId: app.traceroutine
+name: Delete all data
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-delete-all
+- assertVisible: '¿Borrar todos los datos\?'
+- tapOn:
+    id: delete-continue
+- assertVisible: Escribe BORRAR para confirmar
+- assertVisible:
+    id: delete-confirm
+    enabled: false
+- tapOn:
+    id: delete-word
+- inputText: BORRAR
+- assertVisible:
+    id: delete-confirm
+    enabled: true
+- tapOn:
+    id: delete-confirm
+- assertVisible: Tu rutina, a tu ritmo.
+- tapOn:
+    id: onboarding-skip
+- tapOn:
+    id: first-skip
+- assertVisible: 'Toca \+ para crear tu primera actividad'
+
+- runFlow:
+    file: common/seed.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=en
+      READY: August 26
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-delete-all
+- assertVisible: 'Delete all data\?'
+- tapOn:
+    id: delete-continue
+- assertVisible: Type DELETE to confirm
+- assertVisible:
+    id: delete-confirm
+    enabled: false
+- tapOn:
+    id: delete-word
+- inputText: DELETE
+- tapOn:
+    id: delete-confirm
+- assertVisible: Your routine, at your pace.

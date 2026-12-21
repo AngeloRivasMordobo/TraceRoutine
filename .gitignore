@@ -42,3 +42,6 @@ yarn-error.*
 
 # secrets
 .env
+
+# end-to-end runs (scripts/e2e.sh)
+e2e-output/

@@ -12,6 +12,8 @@ describe('analytics without PII (TR-77)', () => {
     expect(sanitize('skip', { reason: 'no time' })).toEqual({});
     expect(sanitize('skip', { reason: 'noTime' })).toEqual({ reason: 'noTime' });
     expect(sanitize('open_grid', { anything: 1 })).toEqual({});
+    // An import the limit of 5 left partly archived says so (TR-163, TR-161); the activities' names never go.
+    expect(sanitize('free_limit_reached', { active: 5, source: 'import', names: 'Walk,Read' })).toEqual({ active: 5, source: 'import' });
   });
   it('honors opt-out before reaching the sink', () => {
     const sink: Sink = { track: vi.fn(), setOptOut: vi.fn(), setUserProperties: vi.fn() };

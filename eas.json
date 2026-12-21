@@ -13,13 +13,23 @@
     },
     "preview": {
       "distribution": "internal",
-      "channel": "preview",
       "ios": {
         "image": "sdk-57"
       }
     },
+    "qa": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "image": "sdk-57"
+      },
+      "env": {
+        "EXPO_PUBLIC_QA_BUILD": "1"
+      }
+    },
     "production": {
-      "channel": "production",
       "autoIncrement": true,
       "ios": {
         "image": "sdk-57"
@@ -35,7 +45,8 @@
       "ios": {
         "bundleIdentifier": "app.traceroutine",
         "appleTeamId": "CTC5PRH3D3",
-        "appName": "TraceRoutine"
+        "appName": "TraceRoutine",
+        "ascAppId": "6825586710"
       }
     }
   }

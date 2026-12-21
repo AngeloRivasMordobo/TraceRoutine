@@ -1,0 +1,36 @@
+# TR-76 · flow 3 (critical): mark done on Today, from the sample in Spanish on Wednesday 26 August, when Leer (an
+# amount), Tratamiento and Regar plantas are due. A tap on a circle marks it done; one logged as an amount asks how
+# much first; a second tap undoes it.
+appId: app.traceroutine
+name: Mark done on Today
+tags:
+  - critical
+---
+- runFlow:
+    file: common/start.yaml
+    env:
+      LINK: traceroutine://qa/seed?today=2026-08-26&lang=es
+      READY: 26 de agosto
+- assertVisible: 0 de 3 hechas
+- assertVisible: 'Tratamiento: marcar como hecha'
+- tapOn:
+    id: check-treatment
+- assertVisible: 'Tratamiento: hecha, toca para deshacer'
+- assertVisible: 1 de 3 hechas
+- tapOn:
+    id: check-plants
+- assertVisible: 'Regar plantas: hecha, toca para deshacer'
+- assertVisible: 2 de 3 hechas
+- tapOn:
+    id: check-read
+- tapOn:
+    id: log-value
+- inputText: '12'
+- tapOn:
+    id: log-confirm
+- assertVisible: 'Leer: hecha, toca para deshacer'
+- assertVisible: 3 de 3 hechas
+- tapOn:
+    id: check-treatment
+- assertVisible: 'Tratamiento: marcar como hecha'
+- assertVisible: 2 de 3 hechas
