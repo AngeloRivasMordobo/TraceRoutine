@@ -213,10 +213,17 @@ export function accessibilityAction(label: string, name: string): unknown {
   return target.onAccessibilityAction?.({ nativeEvent: { actionName: name } });
 }
 
+/**
+ * The URLs the screens handed to the system (`Linking.openURL`), in order, and the schemes of the apps on the fake
+ * phone (`Linking.canOpenURL`, which answers for those; https pages always open). A test sets `installed` itself.
+ */
+export const linking = { opened: [] as string[], installed: new Set<string>() };
+
 export function resetStubs(): void {
   pressables.length = 0;
   alerts.length = 0;
   announced.length = 0;
+  linking.opened.length = 0;
 }
 
 export const reactNativeStub = {
@@ -265,7 +272,15 @@ export const reactNativeStub = {
       alerts.push({ title, body, buttons: buttons.map((b) => b.text ?? ''), actions: buttons });
     },
   },
-  Linking: { openURL: async () => {}, openSettings: async () => {} },
+  Linking: {
+    openURL: async (url: string) => {
+      const scheme = url.split(':')[0];
+      if (scheme !== 'https' && scheme !== 'mailto' && scheme !== 'app-settings' && !linking.installed.has(scheme)) throw new Error(`No app handles ${url}`);
+      linking.opened.push(url);
+    },
+    canOpenURL: async (url: string) => linking.installed.has(url.split(':')[0]),
+    openSettings: async () => {},
+  },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   /** Android's back button, which nothing presses: the editor listens to it from an effect (TR-159). */
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },

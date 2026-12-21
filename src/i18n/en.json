@@ -163,6 +163,8 @@
     "archive": "Archive",
     "delete": "Delete activity",
     "deleteConfirm": "Delete “{name}” and its history?",
+    "openIn": "Open in {app}",
+    "backTo": "Creating it takes you back to {app}.",
     "today": "Today",
     "dateHelp": "Format YYYY‑MM‑DD",
     "duration21": "21 days",

@@ -118,6 +118,23 @@ export interface Activity {
   /** The health goal that logs it on its own (TR-101). None for most. */
   health?: HealthLink | null;
   freq: FrequencyRule;
+  /**
+   * The Trace app that asked for this activity, when it was created from one of its links (docs/trace-family-v1.md
+   * §2): kept so the editor can offer «Abrir en <app>». None for every activity made in TraceRoutine. The engine
+   * never reads it.
+   */
+  family?: FamilyOrigin | null;
+}
+
+/**
+ * Who asked for an activity through a `trace-family/v1` link: the app's catalogue key ('objective', 'mastery'), its
+ * `ref` (opaque, handed back unchanged) and the scheme of the build it came from ('traceobjective-qa'), where
+ * «Abrir en <app>» goes. src/family/links.ts checks all three against the catalogue.
+ */
+export interface FamilyOrigin {
+  app: string;
+  ref: string;
+  scheme: string;
 }
 
 /**
