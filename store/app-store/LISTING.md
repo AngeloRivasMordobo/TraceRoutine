@@ -79,6 +79,8 @@ ALSO
 TraceRoutine is not a medical device and does not diagnose, treat, cure or prevent any condition. Medication or treatment reminders are organizational only; always consult a healthcare professional.
 
 Questions or ideas? Write to support@mordobo.com.
+
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -190,6 +192,8 @@ ADEMÁS
 TraceRoutine no es un dispositivo médico y no diagnostica, trata, cura ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional de la salud.
 
 ¿Dudas o ideas? Escríbenos a support@mordobo.com.
+
+Términos de uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -301,6 +305,8 @@ ADEMÁS
 TraceRoutine no es un dispositivo médico y no diagnostica, trata, cura ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional sanitario.
 
 ¿Dudas o ideas? Escríbenos a support@mordobo.com.
+
+Términos de uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -355,19 +361,19 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Name | 12 | 30 |
 | en-US | Subtitle | 29 | 30 |
 | en-US | Promotional text | 165 | 170 |
-| en-US | Description | 2591 | 4000 |
+| en-US | Description | 2672 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
 | en-US | What's New | 1445 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
-| es-MX | Description | 2704 | 4000 |
+| es-MX | Description | 2788 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
 | es-MX | What's New | 1602 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
-| es-ES | Description | 2712 | 4000 |
+| es-ES | Description | 2796 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
 | es-ES | What's New | 1607 | 4000 |
 

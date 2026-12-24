@@ -78,8 +78,8 @@ describe('privacy policy text (docs/privacy.html)', () => {
     // to its text needs a new approval. GitHub Pages publishes it when it reaches main (pull request 4).
     // On this branch the text has changed since: on 2026-12-24, as the stores' keys went into src/purchases/revenuecat.json
     // (TR-96), it gained "Compras: TraceRoutine Pro" / "Purchases: TraceRoutine Pro", which names RevenueCat and what it
-    // receives. That version is a draft the owner has NOT approved yet: it needs his approval before it reaches main and
-    // before a build that sells Pro reaches anyone outside the testers (docs/v1.2-decisiones.md).
+    // receives. The owner approved that text on 2026-12-24 (docs/backlog.md, "Version 1.2"); a change to it needs a new
+    // approval. It is public only once this branch reaches main.
     expect(es).toContain('Última actualización: 24 de diciembre de 2026');
     expect(en).toContain('Last updated: December 24, 2026');
     expect(es).toContain('<h2>Compras: TraceRoutine Pro</h2>');

@@ -40,6 +40,7 @@ import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '..
 import { PRO_FEATURES, proAccess } from '../store/entitlements';
 import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, isActive, passesActiveLimit, proRoute, showsPro, warnsAtLimitOnOpen } from '../store/limits';
 import { applyDuration, moveCycleStep, newDraft, previewSummary, stepDrag, withType, type DurationKind } from '../ui/editor/editorModel';
+import { APPLE_TERMS_URL } from '../ui/pro/proText';
 import { buildMonthGrid } from '../ui/month/gridModel';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -726,6 +727,13 @@ function purchaseStatements(declared: boolean): { claim: string; holds: boolean;
         ['supportEn', `tap "${ui('en', 'pro.restore')}" on that same screen`],
         ['supportEs', `toca "${ui('es', 'pro.restore')}" en esa misma pantalla`],
       ],
+    },
+    {
+      // An app with a subscription links its terms of use in the Description: Apple's standard agreement, the one the
+      // Pro screen opens on an iPhone (owner's approval of the line, 2026-12-24).
+      claim: "the terms of use of a version that sells a subscription: Apple's standard agreement, linked from the Pro screen (APPLE_TERMS_URL)",
+      holds: sells && APPLE_TERMS_URL === 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/' && proScreen.includes("os === 'ios' && <TextLink label={t('pro.terms')} color={th.subtle} onPress={() => open(APPLE_TERMS_URL)}"),
+      phrases: [['enDescription', `Terms of Use: ${APPLE_TERMS_URL}`], ['mxDescription', `Términos de uso: ${APPLE_TERMS_URL}`], ['esDescription', `Términos de uso: ${APPLE_TERMS_URL}`]],
     },
     {
       claim: 'what TraceRoutine Pro adds in a store build (proBenefits, passesActiveLimit, isAdFree): no limit, no ads, templates, advanced stats, the month shared',
