@@ -76,8 +76,15 @@ describe('privacy policy text (docs/privacy.html)', () => {
     // The version with the ads section (TR-165, owner decisions 2026-12-13 and 2026-12-16), which says the banner comes
     // with 1.0.1, so it is true while 1.0.0 is still live. Approved by the owner on 2026-12-16 (docs/backlog.md); a change
     // to its text needs a new approval. GitHub Pages publishes it when it reaches main (pull request 4).
-    expect(es).toContain('Última actualización: 16 de diciembre de 2026');
-    expect(en).toContain('Last updated: December 16, 2026');
+    // On this branch the text has changed since: on 2026-12-24, as the stores' keys went into src/purchases/revenuecat.json
+    // (TR-96), it gained "Compras: TraceRoutine Pro" / "Purchases: TraceRoutine Pro", which names RevenueCat and what it
+    // receives. That version is a draft the owner has NOT approved yet: it needs his approval before it reaches main and
+    // before a build that sells Pro reaches anyone outside the testers (docs/v1.2-decisiones.md).
+    expect(es).toContain('Última actualización: 24 de diciembre de 2026');
+    expect(en).toContain('Last updated: December 24, 2026');
+    expect(es).toContain('<h2>Compras: TraceRoutine Pro</h2>');
+    expect(en).toContain('<h2>Purchases: TraceRoutine Pro</h2>');
+    for (const half of [es, en]) expect(half).toContain('<a href="https://www.revenuecat.com/privacy">');
     expect(es).toContain('Desde la versión 1.0.1, la app muestra un anuncio pequeño');
     expect(en).toContain('From version 1.0.1, the app shows one small ad');
   });

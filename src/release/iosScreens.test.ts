@@ -4,6 +4,11 @@
  * Node, once as iOS and once as Android, with the native modules replaced by plain stand-ins
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
+ *
+ * The repository holds both stores' RevenueCat keys since 2026-12-24 (TR-96), so its own build sells Pro on both
+ * platforms. Every screen here is still drawn in a build with no store key unless a test says otherwise (`NO_KEYS`,
+ * below): what builds 1.0.0 and 1.0.1 are, and what the app goes back to if a key leaves the file. What a build with
+ * keys shows, the repository's own included, is in "TraceRoutine Pro, where the build sells it".
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -312,6 +317,9 @@ beforeAll(async () => {
   Advanced = (await import('../../app/advanced-stats')).default;
   Pro = (await import('../../app/pro')).default;
 });
+/** A build with no store key: it sells nothing on either platform. */
+const NO_KEYS = { ios: '', android: '' };
+beforeEach(() => setKeysForTests(NO_KEYS));
 afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
@@ -7211,10 +7219,11 @@ describe('A routine beside the rest of 1.1 (TR-94 with TR-98, TR-95 and TR-97)',
 });
 
 describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
-  // A build sells Pro on a platform when src/purchases/revenuecat.json holds that store's key. With none, as the
-  // repository has it, the app is what it was: nothing about Pro on iOS, the "Let me know when it's ready" card on
-  // Android, and no Pro screen. With a key: the card leads to the Pro screen, which offers the store's two plans at the
-  // store's prices, a restore, and for someone who has Pro what they have. Only the store is a stand-in here.
+  // A build sells Pro on a platform when src/purchases/revenuecat.json holds that store's key. With none the app is
+  // what it was: nothing about Pro on iOS, the "Let me know when it's ready" card on Android, and no Pro screen. With a
+  // key, as the repository has both since 2026-12-24: the card leads to the Pro screen, which offers the store's two
+  // plans at the store's prices, a restore, and for someone who has Pro what they have. Only the store is a stand-in
+  // here, and the keys are made-up ones but in the last block, which draws the repository's own build.
   const OSES = ['ios', 'android'] as const;
   const KEYS = { ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' };
   const PLANS: Plan[] = [
@@ -7234,11 +7243,14 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
   const opened: string[] = [];
   const realOpen = reactNativeStub.Linking.openURL;
   let stop: () => void = () => {};
-  /** The app started on `os` in a build with both stores' keys, the store asked for its plans as the Pro screen asks. */
-  const sell = async (os: 'ios' | 'android') => {
+  /**
+   * The app started on `os` in a build with both stores' keys, the store asked for its plans as the Pro screen asks.
+   * `keys` null is the repository's own file.
+   */
+  const sell = async (os: 'ios' | 'android', keys: typeof KEYS | null = KEYS) => {
     stop();
     platform.OS = os;
-    setKeysForTests(KEYS);
+    setKeysForTests(keys);
     stop = startPurchases(os, { addEventListener: () => ({ remove: () => {} }) }, () => billing);
     await settle();
     await loadPlans();
@@ -7269,7 +7281,25 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
     hideToast();
   });
 
-  describe('a build with no key, as the repository has it', () => {
+  describe("the repository's own build, with both stores' keys", () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`has the Pro screen, and Settings' card leads to it with no "Let me know when it's ready" (${os}, ${lang})`, async () => {
+          await sell(os, null);
+          const screen = render(Pro, os, lang).text;
+          expect(screen).not.toContain(t('notFound.body', undefined, lang));
+          expect(screen).toContain(t('pro.restore', undefined, lang));
+          const { text } = render(Settings, os, lang);
+          expect(text).toContain(`TraceRoutine Pro ${t('settings.proBodySold', undefined, lang)}`);
+          for (const key of ['settings.notifyMe', 'settings.proNotified', 'settings.proBody']) expect(text, key).not.toContain(t(key, undefined, lang));
+          press(t('settings.proSee', undefined, lang));
+          expect(route.navigated).toEqual(['/pro']);
+        });
+      }
+    }
+  });
+
+  describe('a build with no key', () => {
     for (const os of OSES) {
       for (const lang of LANGS) {
         it(`has no Pro screen: a link to it shows what any link the app has no screen for shows (${os}, ${lang})`, () => {

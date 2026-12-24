@@ -90,14 +90,21 @@ const leave = async () => {
 let stop: () => void = () => {};
 let PUBLISH_WAIT_MS = 0;
 
-/** The app's JavaScript starting on `os` as app/_layout.tsx starts it. */
-async function start(os: 'ios' | 'android', activities: Activity[], logs: Log[] = []) {
+/** A build with no store key: it sells nothing on either platform. */
+const NO_KEYS = { ios: '', android: '' };
+
+/**
+ * The app's JavaScript starting on `os` as app/_layout.tsx starts it. `keys` are the store keys of the build: the
+ * repository's own (both stores', since 2026-12-24) unless a test names others.
+ */
+async function start(os: 'ios' | 'android', activities: Activity[], logs: Log[] = [], keys: { ios: string; android: string } | null = null) {
   stop();
   Object.assign(device, { os });
   Object.assign(disk, { activities, logs, writes: [], fails: false, plans: 0 });
   Object.assign(native, { sheets: [], pinned: [], cleared: 0, calls: [] });
   sent.length = 0;
   vi.resetModules();
+  (await import('../purchases/config')).setKeysForTests(keys);
   const { appStore, ensureStore } = await import('../store/appStore');
   const entitlements = await import('../store/entitlements');
   const service = await import('./service');
@@ -158,11 +165,16 @@ describe("the widget's sheet, kept up to date (TR-91)", () => {
     await new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS + 20));
     expect(native.sheets, 'nothing written twice').toHaveLength(written + 1);
   });
-  it('says who may see it: the days with Pro, the preview without, and no word about Pro on an iPhone', async () => {
-    await start('ios', [activity('read')]);
+  it('says who may see it: the days with Pro, the preview without, and no word about Pro on an iPhone that sells nothing', async () => {
+    await start('ios', [activity('read')], [], NO_KEYS);
     expect(sheet()).toMatchObject({ access: 'hidden', texts: { locked: '' } });
-    await start('android', [activity('read')]);
+    await start('android', [activity('read')], [], NO_KEYS);
     expect(sheet()).toMatchObject({ access: 'locked', texts: { locked: 'Con TraceRoutine Pro' } });
+    // The repository's own build sells Pro on both platforms, so an iPhone without Pro gets the preview too.
+    for (const os of ['ios', 'android'] as const) {
+      await start(os, [activity('read')]);
+      expect(sheet(), os).toMatchObject({ access: 'locked', texts: { locked: 'Con TraceRoutine Pro' } });
+    }
   });
   it('opens the moment Pro is bought and goes back to its preview when Pro ends, with no other change (TR-96)', async () => {
     const { appStore } = await start('android', [activity('read')]);

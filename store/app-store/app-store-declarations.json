@@ -36,7 +36,7 @@
     "inAppBrowserCalls": [],
     "tracking": false,
     "containsAds": true,
-    "inAppPurchases": false,
+    "inAppPurchases": true,
     "minimumAge": null,
     "ageRating": { "rating": "4+", "raisedBy": ["advertising = Yes"] },
     "ageRatingOverride": "13+",

@@ -2,7 +2,7 @@
   "$comment": "RevenueCat's public SDK keys for TraceRoutine (TR-96). The App Store one starts with appl_ and Google Play's with goog_; they ship inside the app, so they are not secrets. A secret key (sk_) never goes here. An empty key means the build sells nothing on that platform: the SDK is never loaded and the app shows what it showed before the purchase existed. Filling one in is a store declaration change: src/release/appStoreDeclarations.test.ts fails until the records say so.",
   "entitlement": "pro",
   "keys": {
-    "ios": "",
-    "android": ""
+    "ios": "appl_yLtXHsjrqfItdGyqihXuLGmvnTh",
+    "android": "goog_jRrcIMsFnkQGlVcUTsfvrJPMOzO"
   }
 }
