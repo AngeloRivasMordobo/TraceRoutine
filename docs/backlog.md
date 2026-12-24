@@ -136,7 +136,7 @@ Closed beta, store listings, privacy and terms, public launch, pricing, entry ni
 | [TR-80](https://mordobo.atlassian.net/browse/TR-80) | Task | ES/EN store listings: screenshots, description and the 20-second grid video | TR-10 | business, design | To Do |
 | [TR-81](https://mordobo.atlassian.net/browse/TR-81) | Task | Privacy, terms, store data declarations and non-medical positioning | TR-10 | business | To Do |
 | [TR-82](https://mordobo.atlassian.net/browse/TR-82) | Task | Public launch v1.0 with checklist, staged rollout and 72-hour monitoring | TR-10 | business, qa | To Do |
-| [TR-87](https://mordobo.atlassian.net/browse/TR-87) | Task | Define pricing (annual and one-time, regional) and create the products in the stores and RevenueCat | TR-11 | business | To Do |
+| [TR-87](https://mordobo.atlassian.net/browse/TR-87) | Task | Define pricing (annual and one-time, regional) and create the products in the stores and RevenueCat | TR-11 | business | In Progress |
 | [TR-88](https://mordobo.atlassian.net/browse/TR-88) | Task | Entry niche and content plan for the first 1,000 users | TR-11 | business | To Do |
 | [TR-89](https://mordobo.atlassian.net/browse/TR-89) | Task | Success metrics dashboard (activation, D7/D30, average consistency, Pro interest and conversion) | TR-11 | business | To Do |
 | [TR-165](https://mordobo.atlassian.net/browse/TR-165) | Story | [W4] AdMob banner on Today and Stats (banner only, non-personalised) and the store declarations it changes | TR-11 | business, today, stats | In code on `feat/ads` (draft PR against `fix/qa-1.0.1`) |
