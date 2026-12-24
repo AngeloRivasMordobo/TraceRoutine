@@ -140,7 +140,7 @@ Decisión del dueño del 20 de diciembre de 2026 («si, adelante», a la pregunt
 - Los dos están disponibles en los 175 países o regiones, con el precio equivalente que calcula Apple a partir del de EE. UU. No se fijó a mano ningún precio regional (TR-87 los menciona: queda por decidir si hacen falta).
 - No hay plan mensual.
 - A cada uno le falta la captura para la revisión, y la primera suscripción y la primera compra se envían junto con una versión nueva de la app: van con la versión que lleve TR-96.
-- En RevenueCat (proyecto TraceRoutine) están los dos productos bajo el derecho `pro` y la oferta `default`, con un paquete anual y otro de pago único. RevenueCat usa la clave de compras dentro de la app que la cuenta ya tenía; ni la clave ni sus identificadores van en este repositorio.
+- En RevenueCat (proyecto TraceRoutine) están los dos productos bajo el derecho `pro` y la oferta `default`, con un paquete anual y otro de pago único. Desde el 24 de diciembre de 2026 esos dos paquetes llevan también los productos de Google Play ([registro de Play](../google-play/GOOGLE-PLAY-CONSOLE.md), §6); los de iPhone no cambian. RevenueCat usa la clave de compras dentro de la app que la cuenta ya tenía; ni la clave ni sus identificadores van en este repositorio.
 - El nombre para mostrar del pago único promete "forever": el día que una ficha o la tarjeta de Pro lo repitan, esa frase va a `STATEMENTS` y a `PRO_ONLY_KEYS`.
 - Antes de vender: el acuerdo de apps de pago activo (§1), App Privacy con los datos de compra que recoge RevenueCat, las notas para la revisión (dónde está la compra y cómo se restaura) y la fila `inAppPurchases` de [Compras y anuncios](#compras-y-anuncios).
 
