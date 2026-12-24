@@ -34,7 +34,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
 | `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
 | `free_limit_reached` | `active`, `source` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active. Also an import of a backup that brought activities in archived because the limit had no place for them (TR-161), with `source` = `import` and `active` how many are active after it |
-| `pro_interest` | none | "Let me know when it's ready" on the Pro card, on Android only (iOS shows no Pro card). The button turns off after the tap |
+| `pro_interest` | none | "Let me know when it's ready" on the Pro card of an Android build that sells nothing (1.0.0 and 1.0.1). The button turns off after the tap. A build that sells Pro has no such button, and an iPhone never had one |
 | `export` | `activities`, `logs` | Export CSV, with how many of each |
 | `backup` | none | Save backup (JSON) |
 | `import` | `mode`, `logs` | Import backup, with "Replace everything" or "Merge" |
@@ -95,7 +95,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 ### Interest in Pro: `pro_interest`
 
 - **Definition**: the share of Android installations that tap "Let me know when it's ready" (once each: the button turns off), and the same share among those that reached the free limit first.
-- **Computed**: unique installations with `pro_interest`; a funnel from `free_limit_reached` to `pro_interest`. iOS has no Pro card (`showsPro('ios')` is `false`), so it never sends it.
+- **Computed**: unique installations with `pro_interest`; a funnel from `free_limit_reached` to `pro_interest`. Only an Android build that sells nothing sends it, as 1.0.0 and 1.0.1 are. From the build that carries the stores' keys (TR-96; in the repository since 2026-12-24) the Pro card leads to the Pro screen on both platforms, and what there is to read is `pro_screen`, `purchase_started` and `purchase_completed`, where analytics may run.
 
 ### Crash-free
 
