@@ -17,7 +17,7 @@ import { Button, Eyebrow, Tag, TextLink, ToastHost } from '@/src/ui/components';
 import { haptic } from '@/src/ui/haptics';
 import { UIIcon } from '@/src/ui/icons';
 import { Logo } from '@/src/ui/Logo';
-import { APPLE_TERMS_URL, buyLabel, manageUrl, ownedLine, planPrice, planTerms, storeName } from '@/src/ui/pro/proText';
+import { APPLE_TERMS_URL, buyLabel, manageUrl, ownedLine, planName, planPrice, planTerms, storeName } from '@/src/ui/pro/proText';
 import { usePressState } from '@/src/ui/states';
 import { useTheme } from '@/src/ui/theme';
 import { showToast } from '@/src/ui/toast';
@@ -27,8 +27,8 @@ import NotFoundScreen from './+not-found';
 
 /**
  * TraceRoutine Pro (TR-96), opened from Settings' Pro card, from "About Pro" at the limit and from a locked Pro entry:
- * what Pro adds, the two ways to get it (a year that renews, with the free days the store offers this account, or one
- * payment), "Restore purchases", and for someone who has it, what they have and where to manage it. Every price is
+ * what Pro adds, the two ways to get it (a year that renews, with the free days the store offers this account, or a
+ * month that renews), "Restore purchases", and for someone who has it, what they have and where to manage it. Every price is
  * the store's own, in the account's currency, and what the button commits to is said above it, never after.
  *
  * Only in a build that sells Pro on this platform (`sellsPro`): in any other the screen does not exist, and a link to
@@ -105,7 +105,7 @@ function ProScreen() {
           <View testID="pro-owned">
             <Text style={[styles.owned, { color: th.text }]}>{t('pro.bought')}</Text>
             {line && <Text style={[styles.lead, { color: th.muted }]}>{line}</Text>}
-            {/* Only a subscription is managed; one payment has nothing to cancel. */}
+            {/* Only a subscription is managed; Pro with no end has nothing to cancel. */}
             {owned?.until && <Button variant="secondary" label={t('pro.manage')} onPress={() => open(manageUrl(os, owned))} style={styles.manage} testID="pro-manage" />}
           </View>
         ) : (
@@ -166,7 +166,7 @@ function PlanCard({ plan, on, onPress }: { plan: Plan; on: boolean; onPress: () 
   const th = useTheme();
   const ui = usePressState();
   const ground = on ? mix(th.bg, th.accent, 0.1) : undefined;
-  const name = t(plan.id === 'annual' ? 'pro.planAnnual' : 'pro.planLifetime');
+  const name = planName(plan);
   const price = planPrice(plan);
   return (
     <Pressable

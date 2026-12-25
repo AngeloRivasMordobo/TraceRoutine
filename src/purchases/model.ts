@@ -9,8 +9,11 @@
 import type { CustomerInfo, PurchasesOffering, PurchasesPackage } from 'react-native-purchases';
 import { makeKey, type DateKey } from '../engine';
 
-/** The two ways to get Pro (owner decision 2026-12-20): a year that renews, or one payment. There is no monthly plan. */
-export const PLAN_IDS = ['annual', 'lifetime'] as const;
+/**
+ * The two ways to get Pro, both subscriptions (owner decision 2026-12-25, which replaced the year or one payment of
+ * 2026-12-20): a year that renews, or a month that renews. Nothing is sold as one payment.
+ */
+export const PLAN_IDS = ['annual', 'monthly'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
 /** How long a free start lasts. A week is told in days, as both stores' own sheets do for one week ("7 days"). */
@@ -31,9 +34,9 @@ export interface Plan {
 
 /** What this install owns. */
 export interface Owned {
-  /** The day the paid period ends, or null for the one payment, which never ends. */
+  /** The day the paid period ends, or null for Pro that never ends: no plan the app sells, only what the store may still hold for an account. */
   until: DateKey | null;
-  /** Whether it renews on that day. False for a year that was cancelled and for the one payment. */
+  /** Whether it renews on that day. False for a subscription that was cancelled and for Pro that never ends. */
   renews: boolean;
   /** Still in its free days. */
   trial: boolean;
@@ -89,8 +92,9 @@ export function trialOf(pkg: PurchasesPackage): Trial | null {
 }
 
 /**
- * The plans to offer from RevenueCat's current offering, the year first: its annual package and its lifetime one. A
- * package the store did not return is left out, so with the products missing in a store there is nothing to sell.
+ * The plans to offer from RevenueCat's current offering, the year first: its annual package and its monthly one. A
+ * package the store did not return is left out, so with the products missing in a store there is nothing to sell, and
+ * any other package of the offering (a one-payment one) is never offered.
  * `canStartFree` says, per product, whether the account can still take the free start (the App Store, which has to
  * be asked: src/purchases/billing.ts); a product it does not name keeps what `trialOf` read.
  */
@@ -99,11 +103,11 @@ export function plansOf(offering: PurchasesOffering | null | undefined, canStart
   const plan = (id: PlanId, pkg: PurchasesPackage | null): Plan | null => {
     if (!pkg?.product?.priceString) return null;
     const product = pkg.product.identifier;
-    // One payment has no free start, whatever the store's record says.
+    // The free start is the year's alone (owner decision 2026-12-25): the month has none, whatever the store's record says.
     const trial = id === 'annual' && canStartFree[product] !== false ? trialOf(pkg) : null;
     return { id, product, price: pkg.product.priceString, trial };
   };
-  return [plan('annual', offering.annual), plan('lifetime', offering.lifetime)].filter((p): p is Plan => p !== null);
+  return [plan('annual', offering.annual), plan('monthly', offering.monthly)].filter((p): p is Plan => p !== null);
 }
 
 /** RevenueCat's error codes for a purchase the person backed out of and for a payment the store has not confirmed. */

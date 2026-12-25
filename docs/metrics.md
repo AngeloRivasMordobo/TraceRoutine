@@ -44,7 +44,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `open_grid` | none | Month comes into view, once each time it does (its focus): its tab chosen, the app opening on it, or a screen over it closing |
 | `share_month` | `format`, `names_hidden` | A month shared as an image from Month (TR-92), once the system share sheet has taken the image: `format` is `square` or `story`, `names_hidden` whether the activities' names were left out. The system does not say whether the image was then sent |
 | `pro_screen` | none | The TraceRoutine Pro screen opened (TR-96), in a build that sells Pro: from Settings' Pro card, from "About Pro" at the limit or from a locked Pro entry |
-| `purchase_started` | `plan` | The button of the Pro screen pressed, before the store's own sheet: `plan` is `annual` or `lifetime`. It carries no price and no currency |
+| `purchase_started` | `plan` | The button of the Pro screen pressed, before the store's own sheet: `plan` is `annual` or `monthly`. It carries no price and no currency |
 | `purchase_completed` | `plan`, `trial` | The store confirmed the purchase and Pro is on: `plan` as above, `trial` whether the year started with its free days. A purchase the store confirms later (a pending payment) sends nothing |
 | `purchase_restored` | none | "Restore purchases" found Pro on the store account |
 

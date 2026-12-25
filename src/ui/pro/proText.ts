@@ -11,22 +11,25 @@ export const storeName = (os: string): string => t(os === 'ios' ? 'pro.storeIos'
 
 const TRIAL_KEYS: Record<Trial['unit'], string> = { day: 'pro.trialDays', month: 'pro.trialMonths', year: 'pro.trialYears' };
 
-/** The line under a plan's name: "7 days free, then US$19.99 a year", "US$19.99 a year", "US$34.99 once, with nothing to renew". */
+/** A plan's name: "Yearly", "Monthly". */
+export const planName = (plan: Plan): string => t(plan.id === 'monthly' ? 'pro.planMonthly' : 'pro.planAnnual');
+
+/** The line under a plan's name: "7 days free, then US$19.99 a year", "US$19.99 a year", "US$2.99 a month". */
 export function planPrice(plan: Plan): string {
-  if (plan.id === 'lifetime') return t('pro.priceLifetime', { price: plan.price });
+  if (plan.id === 'monthly') return t('pro.priceMonthly', { price: plan.price });
   return plan.trial ? tCount(TRIAL_KEYS[plan.trial.unit], plan.trial.n, { price: plan.price }) : t('pro.priceAnnual', { price: plan.price });
 }
 
 /** What the button does for the chosen plan. */
 export function buyLabel(plan: Plan): string {
-  if (plan.id === 'lifetime') return t('pro.buyLifetime', { price: plan.price });
+  if (plan.id === 'monthly') return t('pro.buyMonthly', { price: plan.price });
   return plan.trial ? t('pro.buyTrial') : t('pro.buyAnnual', { price: plan.price });
 }
 
 /** What is agreed to with the button, said before it is pressed: the renewal and how to cancel, and what the free days mean. */
 export function planTerms(plan: Plan, os: string): string {
   const store = storeName(os);
-  if (plan.id === 'lifetime') return t('pro.termsLifetime', { store });
+  if (plan.id === 'monthly') return t('pro.termsMonthly', { price: plan.price, store });
   const renewal = t('pro.termsAnnual', { price: plan.price, store });
   return plan.trial ? `${t('pro.termsTrial')} ${renewal}` : renewal;
 }

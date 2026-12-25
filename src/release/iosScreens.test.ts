@@ -7228,9 +7228,10 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
   const KEYS = { ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' };
   const PLANS: Plan[] = [
     { id: 'annual', product: 'app.traceroutine.pro.annual', price: 'US$19.99', trial: { n: 7, unit: 'day' } },
-    { id: 'lifetime', product: 'app.traceroutine.pro.lifetime', price: 'US$34.99', trial: null },
+    { id: 'monthly', product: 'app.traceroutine.pro.monthly', price: 'US$2.99', trial: null },
   ];
   const YEAR: Owned = { until: '2027-12-20', renews: true, trial: false, manageUrl: null };
+  // Pro with no end: no plan the app sells (owner decision 2026-12-25), only what a store may still hold for an account.
   const FOREVER: Owned = { until: null, renews: false, trial: false, manageUrl: null };
   const shop = { plans: PLANS as Plan[], owned: null as Owned | null, nextBuy: { status: 'cancelled' } as Outcome, nextRestore: { status: 'none' } as Outcome, buys: [] as string[], asked: 0 };
   const billing: Billing = {
@@ -7353,20 +7354,21 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
     const buyTrial = (lang: Lang) => t('pro.buyTrial', undefined, lang);
     for (const os of OSES) {
       for (const lang of LANGS) {
-        it(`offers the year and the one payment at the store's prices, the year chosen, with what the button commits to said above it (${os}, ${lang})`, async () => {
+        it(`offers the year and the month at the store's prices, the year chosen, with what the button commits to said above it, and nothing as one payment (${os}, ${lang})`, async () => {
           await sell(os);
           const { text, html } = render(Pro, os, lang);
           const yearly = `${t('pro.planAnnual', undefined, lang)} ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}`;
-          const once = `${t('pro.planLifetime', undefined, lang)} ${t('pro.priceLifetime', { price: 'US$34.99' }, lang)}`;
+          const monthly = `${t('pro.planMonthly', undefined, lang)} ${t('pro.priceMonthly', { price: 'US$2.99' }, lang)}`;
           const terms = `${t('pro.termsTrial', undefined, lang)} ${t('pro.termsAnnual', { price: 'US$19.99', store: storeOf(os) }, lang)}`;
           expect(text).toContain(`${t('settings.pro', undefined, lang)} ${t('pro.lead', undefined, lang)} ${t('pro.benefitsTitle', undefined, lang).toUpperCase()} ${t('pro.benefitActivities', { limit: FREE_ACTIVE_LIMIT }, lang)}`);
-          expect(text).toContain(`${yearly} ${once} ${terms} ${buyTrial(lang)} ${t('pro.restore', undefined, lang)}`);
+          expect(text).toContain(`${yearly} ${monthly} ${terms} ${buyTrial(lang)} ${t('pro.restore', undefined, lang)}`);
+          expect(text).not.toMatch(/one payment|pago único|un solo pago|forever|para siempre|lifetime/i);
           // The two plans are radios in a named group, the first one checked.
           expect(html).toContain(`<div aria-label="${t('pro.plansLabel', undefined, lang)}"`);
           expect(html).toContain(`<button aria-label="${t('pro.planAnnual', undefined, lang)}, ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}" role="radio" aria-checked="true" aria-selected="true"`);
-          expect(html).toContain(`<button aria-label="${t('pro.planLifetime', undefined, lang)}, ${t('pro.priceLifetime', { price: 'US$34.99' }, lang)}" role="radio" aria-checked="false" aria-selected="false"`);
+          expect(html).toContain(`<button aria-label="${t('pro.planMonthly', undefined, lang)}, ${t('pro.priceMonthly', { price: 'US$2.99' }, lang)}" role="radio" aria-checked="false" aria-selected="false"`);
           // Every amount on screen is the store's: take its two prices out and no figure with decimals or a currency is left.
-          expect(text.replaceAll('US$19.99', '').replaceAll('US$34.99', '')).not.toMatch(/[$€£]|\d[.,]\d\d/);
+          expect(text.replaceAll('US$19.99', '').replaceAll('US$2.99', '')).not.toMatch(/[$€£]|\d[.,]\d\d/);
           // No pressure: no countdown, no "only today", no word that the free version is going away.
           expect(text).not.toMatch(/only today|last chance|hurry|solo hoy|última oportunidad|apúrate/i);
           expect(pressables.find((p) => p.testID === 'pro-buy')).toMatchObject({ label: buyTrial(lang), disabled: false });
@@ -7432,18 +7434,21 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
       shop.plans = [{ ...PLANS[0]!, trial: null }, PLANS[1]!];
       await sell('ios');
       const { text } = render(Pro, 'ios', 'en');
-      expect(text).toContain('Yearly US$19.99 a year One payment US$34.99 once, with nothing to renew It renews each year at US$19.99 until you cancel, which you can do at any time in your App Store account. Subscribe for US$19.99 a year Restore purchases');
+      expect(text).toContain('Yearly US$19.99 a year Monthly US$2.99 a month It renews each year at US$19.99 until you cancel, which you can do at any time in your App Store account. Subscribe for US$19.99 a year Restore purchases');
       expect(text).not.toMatch(/days free|Try it free|Nothing is charged/);
     });
-    it('with only the one payment on offer, sells that, with nothing said about renewing', async () => {
+    it('with only the month on offer, sells that: what it renews at each month, and no free days', async () => {
       shop.plans = [PLANS[1]!];
       await sell('android');
       const { text } = render(Pro, 'android', 'en');
-      expect(text).toContain('One payment US$34.99 once, with nothing to renew One payment and nothing to renew. It stays with your Google Play account. Buy for US$34.99 Restore purchases');
+      expect(text).toContain('Monthly US$2.99 a month It renews each month at US$2.99 until you cancel, which you can do at any time in your Google Play account. Subscribe for US$2.99 a month Restore purchases');
       expect(text).not.toContain('Yearly');
-      press('Buy for US$34.99');
+      expect(text).not.toMatch(/days free|Try it free|Nothing is charged/);
+      press('Subscribe for US$2.99 a month');
       await settle();
-      expect(shop.buys).toEqual(['lifetime']);
+      expect(shop.buys).toEqual(['monthly']);
+      const es = render(Pro, 'android', 'es').text;
+      expect(es).toContain('Mensual US$2.99 al mes Se renueva cada mes por US$2.99 hasta que canceles, y puedes cancelar cuando quieras en tu cuenta de Google Play. Suscribirme por US$2.99 al mes Restaurar compras');
     });
     it('while the store is asked says so, and when it does not answer offers to ask again; a restore is there either way', async () => {
       await sell('ios');
@@ -7462,12 +7467,12 @@ describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
       await settle();
       expect(shop.asked).toBe(asked + 1);
     });
-    it('the one payment never expires and has nothing to manage; a year that was cancelled says when it ends', async () => {
+    it('Pro with no end says it does not expire and has nothing to manage; a subscription that was cancelled says when it ends', async () => {
       shop.owned = FOREVER;
       await sell('ios');
       pro.on = true;
       const forever = render(Pro, 'ios', 'en').text;
-      expect(forever).toContain("You have TraceRoutine Pro One payment. It doesn't expire. WHAT PRO ADDS");
+      expect(forever).toContain("You have TraceRoutine Pro It doesn't expire. WHAT PRO ADDS");
       expect(pressables.some((p) => p.testID === 'pro-manage')).toBe(false);
       shop.owned = { ...YEAR, renews: false };
       await refreshPurchases();
