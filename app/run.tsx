@@ -8,6 +8,7 @@ import { currentStep, goBack, goOn, runSteps, startRun, timedValue, toggleTimer,
 import { appStore, useAppStore, useLogLookup, useRoutine } from '@/src/store/appStore';
 import { Button } from '@/src/ui/components';
 import { haptic } from '@/src/ui/haptics';
+import { useAwakeWhile } from '@/src/ui/keepAwake';
 import { RunView, timerAt } from '@/src/ui/routines/RunView';
 import { useTheme } from '@/src/ui/theme';
 import { tellScreenReader } from '@/src/ui/toast';
@@ -57,6 +58,7 @@ export default function RunScreen() {
     const tick = setInterval(() => setNow(clockNow()), TICK_MS);
     return () => clearInterval(tick);
   }, [counting]);
+  useAwakeWhile(counting);
   // A timer that reaches its end says so once: a haptic, and its words for a screen reader.
   const toldEnd = useRef(new Set<string>());
   useEffect(() => {

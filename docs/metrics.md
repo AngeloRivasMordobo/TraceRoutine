@@ -29,12 +29,12 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `onboarding_completed` | none | Onboarding finished with "Start": the first event of an installation |
 | `onboarding_skipped` | none | Onboarding left with "Skip" |
 | `create_activity` | `type`, `anchor`, `first_activity`, `editor_variant`, `template` | A new activity is created in the editor (an edit sends nothing). `type` is the frequency type, `anchor` the "If you miss a day" choice, `first_activity` whether it came from the guided first activity, `editor_variant` the editor it was created in: `form`, or `conversation`, the sentence editor of an experiment no store build shows yet (TR-98). A template (TR-93) sends one for each activity it creates, with `template` the template's id (`pushPullLegs`, `skincare`, `treatment`, `morning`, `study`), never a name, and no `editor_variant`: its activities are created from the review, in neither editor; an activity created in the form or the sentence carries no `template` |
-| `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends). Or with "Done" on a step of a routine's run (TR-94), with `type` and `source` = `routine`; "Skip this step" there logs nothing and sends nothing |
+| `complete` | `type`, `source` | A day marked done on Today, with `type`: with the check, or, for an activity logged in minutes or an amount, with Done in the sheet that asks how much, with a number or without one. Or with "Done" on a reminder, with `source` = `notification`: with the app open, in the background or closed (Android's background task starts PostHog itself, and sends the event before its run ends). Or with "Done" on a step of a routine's run (TR-94), with `type` and `source` = `routine`; "Skip this step" there logs nothing and sends nothing. Or when the timer of an activity logged in minutes reaches its end, or is logged before it (TR-168), with `type` and `source` = `timer`. Or from one of the app icon's shortcuts on Android (TR-172), with `source` = `shortcut`. Or with a check tapped on the home-screen widget (TR-91), with `source` = `widget`: sent when the app logs the mark, which is at once only while the app runs |
 | `minimum` | `type`, `source` | The same for the minimum version, which Today logs with no sheet |
 | `skip` | `reason` | A day skipped on Today or in Month's day sheet: `noTime`, `sick`, `travel`, `other` or `none` |
 | `edit_past` | `state` | A past day changed in Month: each tap on a cell (`done`, `min`, `skip` or `empty`), and Month's day sheet |
 | `free_limit_reached` | `active`, `source` | Create, Unarchive or a later end date refused at the active limit (5 on the free plan); `active` is how many were active. Also an import of a backup that brought activities in archived because the limit had no place for them (TR-161), with `source` = `import` and `active` how many are active after it |
-| `pro_interest` | none | "Let me know when it's ready" on the Pro card, on Android only (iOS shows no Pro card). The button turns off after the tap |
+| `pro_interest` | none | "Let me know when it's ready" on the Pro card of an Android build that sells nothing (1.0.0 and 1.0.1). The button turns off after the tap. A build that sells Pro has no such button, and an iPhone never had one |
 | `export` | `activities`, `logs` | Export CSV, with how many of each |
 | `backup` | none | Save backup (JSON) |
 | `import` | `mode`, `logs` | Import backup, with "Replace everything" or "Merge" |
@@ -43,6 +43,10 @@ Every event the app defines, the properties a metric may read, and when it is se
 | `reminders_scheduled` | `count` | The reminder plan scheduled again (at launch, on return to the app, after any change), when notifications are allowed |
 | `open_grid` | none | Month comes into view, once each time it does (its focus): its tab chosen, the app opening on it, or a screen over it closing |
 | `share_month` | `format`, `names_hidden` | A month shared as an image from Month (TR-92), once the system share sheet has taken the image: `format` is `square` or `story`, `names_hidden` whether the activities' names were left out. The system does not say whether the image was then sent |
+| `pro_screen` | none | The TraceRoutine Pro screen opened (TR-96), in a build that sells Pro: from Settings' Pro card, from "About Pro" at the limit or from a locked Pro entry |
+| `purchase_started` | `plan` | The button of the Pro screen pressed, before the store's own sheet: `plan` is `annual` or `monthly`. It carries no price and no currency |
+| `purchase_completed` | `plan`, `trial` | The store confirmed the purchase and Pro is on: `plan` as above, `trial` whether the year started with its free days. A purchase the store confirms later (a pending payment) sends nothing |
+| `purchase_restored` | none | "Restore purchases" found Pro on the store account |
 
 ## The metrics
 
@@ -91,7 +95,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 ### Interest in Pro: `pro_interest`
 
 - **Definition**: the share of Android installations that tap "Let me know when it's ready" (once each: the button turns off), and the same share among those that reached the free limit first.
-- **Computed**: unique installations with `pro_interest`; a funnel from `free_limit_reached` to `pro_interest`. iOS has no Pro card (`showsPro('ios')` is `false`), so it never sends it.
+- **Computed**: unique installations with `pro_interest`; a funnel from `free_limit_reached` to `pro_interest`. Only an Android build that sells nothing sends it, as 1.0.0 and 1.0.1 are. From the build that carries the stores' keys (TR-96; in the repository since 2026-12-24) the Pro card leads to the Pro screen on both platforms, and what there is to read is `pro_screen`, `purchase_started` and `purchase_completed`, where analytics may run.
 
 ### Crash-free
 
@@ -103,7 +107,7 @@ Every event the app defines, the properties a metric may read, and when it is se
 ### From v1.1: `share_month` and conversion
 
 - **Shared months**: of the installations active in a month, the share that send `share_month` at least once (TR-92); and how many months are shared per active installation, the plan's viral indicator (§12). Broken down by `format` and by `names_hidden`. The image goes through the system share sheet and never reaches PostHog: the event carries the format and whether the names were hidden, never a name. Without Pro an installation shares once each calendar month (`src/store/shareLimit.ts`), so until the purchase exists (TR-96) the count per installation is 0 or 1 a month. The event is sent when the share sheet has taken the image, which the app can tell; whether it was then posted, it cannot. Android only, as every event: iOS v1 sends nothing.
-- **Conversion**: comes with the Pro purchase (TR-96, RevenueCat). Definition: the share of installations that buy Pro within 30 days of their first event. Reference: 3 to 5 % (plan §12). The numbers come from RevenueCat and the stores' sales reports, not from PostHog. iOS v1 sells nothing.
+- **Conversion**: the share of installations that buy Pro within 30 days of their first event (TR-96). Reference: 3 to 5 % (plan §12). The numbers that count come from RevenueCat and the stores' sales reports, which see every purchase, renewals and refunds included, whatever the usage-stats switch says. PostHog gives the funnel on Android, among the people who share usage stats: `free_limit_reached` or a locked entry, then `pro_screen`, `purchase_started` and `purchase_completed`, split by `plan` and by `trial`; `purchase_restored` counts a Pro brought back on a new phone, not a sale. A build that sells nothing (no key in `src/purchases/revenuecat.json`) has no Pro screen and sends none of them, and iOS sends no event at all.
 
 ## Alerts
 

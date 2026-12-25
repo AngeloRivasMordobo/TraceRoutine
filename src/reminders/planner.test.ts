@@ -246,6 +246,18 @@ describe('which of its due days a reminder is, for an activity with an end that 
     }
     expect(checked).toBeGreaterThan(1000);
   });
+  it('leaves the days of a pause out of the count and of the total, as a walk over its days does (TR-167)', () => {
+    const pauses = [{ from: '2026-11-03', to: '2026-11-06' }, { from: '2026-11-15', to: '2026-11-22' }, { from: '2026-12-01', to: null }];
+    for (const freq of [{ type: 'daily' }, { type: 'everyN', n: 3 }, { type: 'weekdays', days: [1, 3, 5] }, PULL_LEGS] as Activity['freq'][]) {
+      for (const some of [pauses.slice(0, 1), pauses.slice(0, 2), pauses]) {
+        const a = course(freq, '2026-12-20', { pauses: some });
+        const due = eachDay(START, a.end!).filter((d) => isDue(a, d, NONE));
+        due.forEach((d, i) => expect(courseDay(a, d), `${JSON.stringify(freq)} ${some.length} ${d}`).toEqual({ n: i + 1, total: due.length }));
+        expect(courseDay(a, '2026-11-04'), JSON.stringify(freq)).toBeNull(); // a paused day
+      }
+    }
+    expect(courseDay(course({ type: 'daily' }, '9999-12-31', { pauses: pauses.slice(0, 1) }), '2026-11-07')).toEqual({ n: 2, total: daysBetween(START, '9999-12-31') + 1 - 4 });
+  });
   it('counts a course that ends years away exactly, without walking every day to its end', () => {
     // The editor takes any end date. Walking the 2.9 million days to this one takes seconds, on every plan.
     const far = '9999-12-31';
@@ -286,6 +298,21 @@ describe('which of its due days a reminder is, for an activity with an end that 
   });
 });
 
+describe('a pause in the reminder plan (TR-167)', () => {
+  it('sends nothing on its days, not even in the summary, and starts again the day after it', () => {
+    const away = (a: Activity): Activity => ({ ...a, pauses: [{ from: '2026-11-04', to: '2026-11-06' }] });
+    const start = '2026-11-01';
+    const list = [away(mk('gym', { type: 'daily' }, '09:00', { start })), away(mk('plants', { type: 'everyN', n: 2, anchor: 'relative' }, '08:00', { start })), mk('read', { type: 'daily' }, '21:00', { start })];
+    for (const morningSummary of [true, false]) {
+      const plan = planReminders(list, '2026-11-02', NONE, { days: 14, morningSummary, morningTime: '08:00', texts: words('en') });
+      const inside = plan.filter((n) => n.date >= '2026-11-04' && n.date <= '2026-11-06');
+      expect(inside.length).toBe(3); // Read, on its own, each day
+      for (const n of inside) expect(n.body, n.date).not.toMatch(/Gym|gym|Plants|plants/);
+      expect(plan.filter((n) => n.date === '2026-11-07').map((n) => n.body).join(' ').toLowerCase()).toContain('gym');
+    }
+  });
+});
+
 describe('reminder times not written "HH:MM", as a hand-edited backup may carry them (TR-107)', () => {
   it('reads each as the time it says, and text that says no time as none', () => {
     const cases: [string | null | undefined, string | null][] = [
@@ -309,5 +336,31 @@ describe('reminder times not written "HH:MM", as a hand-edited backup may carry 
     const walk = mk('walk', { type: 'daily' }, '7:30');
     const plan = planReminders([walk], TODAY, NONE, { days: 2, morningSummary: false, morningTime: '08:00', now: { date: TODAY, time: '08:15' }, texts });
     expect(plan.map((p) => `${p.date} ${p.time}`)).toEqual([`${T(1)} 07:30`]);
+  });
+});
+
+describe("a routine's one reminder (TR-170)", () => {
+  const water = mk('water', { type: 'daily' }, '07:00');
+  const stretch = mk('stretch', { type: 'everyN', n: 2, anchor: 'calendar' }, ''); // due today, then in 2 days
+  const read = mk('read', { type: 'daily' }, '21:00');
+  const morning = { id: 'am', name: 'Morning', activityIds: ['stretch', 'water'], stepMinutes: {}, reminder: '07:30' };
+  const opts: PlanOptions = { days: 2, morningSummary: true, morningTime: '08:00', routines: [morning], texts: { ...words('en'), routineTitle: (name) => t('reminders.routineTitle', { name }, 'en') } };
+  const brief = (plan: ReturnType<typeof planReminders>) => plan.map((p) => `${p.date === TODAY ? 'today' : 'next'} ${p.time} ${p.id.split(':')[0]}: ${p.body}`);
+
+  it('comes once a day at its time naming the steps due, in their order, in place of their own reminders', () => {
+    const plan = planReminders([water, stretch, read], TODAY, NONE, opts);
+    expect(brief(plan)).toEqual(['today 07:30 rou: stretch, water', 'today 21:00 act: read', 'next 07:30 rou: water', 'next 21:00 act: read']);
+    expect(plan[0]).toMatchObject({ kind: 'routine', routineId: 'am', title: 'Time for Morning' });
+  });
+  it('leaves out a step already logged, and is not sent once none is left or its time has passed', () => {
+    const has = (...ids: string[]): LogLookup => (id, date) => (date === TODAY && ids.includes(id) ? 'done' : null);
+    expect(brief(planReminders([water, stretch], TODAY, has('stretch'), opts))[0]).toBe('today 07:30 rou: water');
+    expect(brief(planReminders([water, stretch], TODAY, has('stretch', 'water'), opts))).toEqual(['next 07:30 rou: water']);
+    expect(brief(planReminders([water, stretch], TODAY, NONE, { ...opts, now: { date: TODAY, time: '07:30' } }))).toEqual(['next 07:30 rou: water']);
+  });
+  it('has no step that is archived or paused, and leaves the steps their own with no reminder of its own', () => {
+    expect(planReminders([{ ...water, archived: true }, { ...stretch, pauses: [{ from: TODAY, to: null }] }], TODAY, NONE, opts)).toEqual([]);
+    const plan = planReminders([water, stretch], TODAY, NONE, { ...opts, routines: [{ ...morning, reminder: null }] });
+    expect(plan.map((p) => p.kind)).toEqual(['activity', 'activity']);
   });
 });

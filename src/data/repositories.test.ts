@@ -5,9 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Activity } from '../engine/types';
+import { saveActivityAsBefore, saveLogAsBefore } from '../test/oldDatabase';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { ActivityRepository, DailyNoteRepository, LogRepository, SettingsRepository, writeImport } from './repositories';
-import { MIGRATIONS, SCHEMA_VERSION } from './schema';
+import { FAMILY_SCHEMA_VERSION, HEALTH_SCHEMA_VERSION, MIGRATIONS, SCHEMA_VERSION } from './schema';
 import { templateActivities, TEMPLATES } from '../templates';
 
 const sqlite = await import('node:sqlite').catch(() => null);
@@ -40,15 +41,17 @@ async function databaseOf100(): Promise<SqlDriver> {
 const run: Activity = { id: 'run', name: 'Run', icon: 'run', color: 'sky', record: 'check', unit: null, minimal: null, start: '2026-10-01', end: null, reminder: null, archived: false, archivedOn: null, freq: { type: 'daily' } };
 
 describe.skipIf(!sqlite)('SQLite schema and activities', () => {
-  it('creates a new database at the current version, with the archive day (TR-115)', async () => {
+  it('creates a new database at the current version, with the archive day (TR-115) and the family links', async () => {
     const db = open();
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
     // The archive day came with version 2. Later versions add to it (the days' mood and sleep, TR-95, as version 3,
-    // and routines, TR-94, in src/data/routines.test.ts), each numbered one more than the last.
+    // routines, TR-94, in src/data/routines.test.ts, and the family links, TR-166, as the latest), each numbered one
+    // more than the last.
     expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
     expect(SCHEMA_VERSION).toBe(MIGRATIONS.length);
     expect(await version(db)).toBe(SCHEMA_VERSION);
     expect(await columns(db, 'activities')).toContain('archived_on');
+    expect(await columns(db, 'family_links')).toEqual(['activity_id', 'app', 'ref', 'scheme']);
   });
   it("brings build 1.0.0's database to the current version, keeping what it had, and does it once", async () => {
     const db = await databaseOf100();
@@ -159,8 +162,8 @@ describe.skipIf(!sqlite)("a day's mood and hours of sleep in SQLite (TR-95)", ()
   async function databaseBefore(): Promise<SqlDriver> {
     const db = open();
     await migrate(db, MIGRATIONS.filter((m) => m.version < adds.version));
-    await new ActivityRepository(db).save(run);
-    await new LogRepository(db).set('run', '2026-10-02', 'done', { value: 5, note: 'easy' });
+    await saveActivityAsBefore(db, run);
+    await saveLogAsBefore(db, { activityId: 'run', date: '2026-10-02', state: 'done', value: 5, note: 'easy' });
     return db;
   }
   const tables = async (db: SqlDriver) => (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((t) => t.name);
@@ -274,5 +277,102 @@ describe.skipIf(!sqlite)("a day's mood and hours of sleep in SQLite (TR-95)", ()
       expect(await new DailyNoteRepository(db).list()).toEqual([day('2026-10-01', 2, 6)]);
       expect((await new ActivityRepository(db).list()).map((a) => a.id)).toEqual(['run']);
     });
+  });
+});
+
+describe.skipIf(!sqlite)('the Trace app an activity was created for (docs/trace-family-v1.md §2)', () => {
+  const fromObjective = { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective-qa' };
+  /** A database as build 1.0.1 leaves it: schema version 2, with an activity archived on a day. */
+  async function databaseOf101(): Promise<SqlDriver> {
+    const db = open();
+    await migrate(db, MIGRATIONS.slice(0, 2));
+    await db.run(`INSERT INTO activities (id, name, icon, color, record_type, start, archived, archived_on) VALUES ('run', 'Run', 'run', 'sky', 'check', '2026-10-01', 1, '2026-11-02')`);
+    await db.run(`INSERT INTO schedules (activity_id, type) VALUES ('run', 'daily')`);
+    return db;
+  }
+
+  it("brings build 1.0.1's database to the current version, keeping its activities, with no origin on any, once", async () => {
+    const db = await databaseOf101();
+    expect(await version(db)).toBe(2);
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    const [kept] = await new ActivityRepository(db).list({ includeArchived: true });
+    expect(kept).toEqual({ ...run, archived: true, archivedOn: '2026-11-02', freq: { type: 'daily', n: undefined, times: undefined, anchor: 'calendar', days: undefined, steps: [] } });
+    expect(kept).not.toHaveProperty('family');
+    expect(await migrate(db)).toBe(SCHEMA_VERSION); // the next launch changes nothing
+  });
+  it('is numbered after every migration of 1.1 and 1.2, so a database of theirs gains the table and keeps what it has', async () => {
+    // The table was written as migration 3 on a branch cut from 1.0.1, where 1.1 already had a 3 of its own (the days'
+    // mood and sleep). A database remembers only its number: had the two kept the same one, a phone that ran either
+    // would never run the other. It joined 1.2 as the one after the health link, before any build with it shipped.
+    expect(FAMILY_SCHEMA_VERSION).toBe(HEALTH_SCHEMA_VERSION + 1);
+    const adds = MIGRATIONS.filter((m) => m.statements.some((sql) => sql.includes('family_links')));
+    expect(adds.map((m) => m.version)).toEqual([FAMILY_SCHEMA_VERSION]);
+    const db = open();
+    expect(await migrate(db, MIGRATIONS.filter((m) => m.version < FAMILY_SCHEMA_VERSION))).toBe(HEALTH_SCHEMA_VERSION);
+    const paused = { ...run, pauses: [{ from: '2026-12-01', to: '2026-12-05' }], area: 'health' as const };
+    await db.run(`INSERT INTO activities (id, name, icon, color, record_type, start, pauses, area) VALUES ('run', 'Run', 'run', 'sky', 'check', '2026-10-01', ?, 'health')`, [JSON.stringify(paused.pauses)]);
+    await db.run(`INSERT INTO schedules (activity_id, type) VALUES ('run', 'daily')`);
+    await db.run(`INSERT INTO daily_notes (date, mood, sleep_hours) VALUES ('2026-12-02', 4, 7.5)`);
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    expect(await columns(db, 'family_links')).toEqual(['activity_id', 'app', 'ref', 'scheme']);
+    const [kept] = await new ActivityRepository(db).list();
+    expect(kept).toMatchObject({ id: 'run', pauses: paused.pauses, area: 'health' });
+    expect(kept).not.toHaveProperty('family');
+    expect(await db.all('SELECT date, mood, sleep_hours FROM daily_notes')).toEqual([{ date: '2026-12-02', mood: 4, sleep_hours: 7.5 }]);
+    await new ActivityRepository(db).save({ ...kept, family: fromObjective });
+    expect((await new ActivityRepository(db).get('run'))?.family).toEqual(fromObjective);
+  });
+  it('saves the origin with its activity and reads it back, by list and by id; an edit keeps it', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save({ ...run, family: fromObjective });
+    await activities.save({ ...run, id: 'walk', name: 'Walk' });
+    expect((await activities.get('run'))?.family).toEqual(fromObjective);
+    expect((await activities.list()).map((a) => a.family ?? null)).toEqual([fromObjective, null]);
+    await activities.save({ ...run, name: 'Run 5 km', family: fromObjective });
+    expect(await activities.get('run')).toMatchObject({ name: 'Run 5 km', family: fromObjective });
+    // TraceMastery's skill ref, from its production build.
+    await activities.save({ ...run, family: { app: 'mastery', ref: 'tm:sk_42', scheme: 'tracemastery' } });
+    expect((await activities.get('run'))?.family).toEqual({ app: 'mastery', ref: 'tm:sk_42', scheme: 'tracemastery' });
+  });
+  it('never writes an origin the catalogue does not hold, and a save without one leaves none', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    for (const bad of [
+      { app: 'objective', ref: 'to:g1:a1', scheme: 'evil' },
+      { app: 'objective', ref: 'to:g1:a1', scheme: 'tracemastery' }, // a scheme of another app
+      { app: 'routine', ref: 'x', scheme: 'traceroutine' }, // TraceRoutine itself
+      { app: 'objective', ref: 'to g1', scheme: 'traceobjective' },
+    ]) {
+      await activities.save({ ...run, family: bad });
+      expect(await db.all('SELECT * FROM family_links'), bad.scheme).toEqual([]);
+    }
+    await activities.save({ ...run, family: fromObjective });
+    await activities.save({ ...run, family: null });
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    expect(await activities.get('run')).not.toHaveProperty('family');
+  });
+  it('reads back no origin from a row the catalogue does not hold', async () => {
+    const db = open();
+    await migrate(db);
+    await new ActivityRepository(db).save(run);
+    await db.run("INSERT INTO family_links (activity_id, app, ref, scheme) VALUES ('run', 'objective', 'to:g1:a1', 'https')");
+    expect(await new ActivityRepository(db).get('run')).not.toHaveProperty('family');
+  });
+  it('goes with its activity: deleted with it, and wiped with everything by Delete all data and a Replace', async () => {
+    const db = open();
+    await migrate(db);
+    const activities = new ActivityRepository(db);
+    await activities.save({ ...run, family: fromObjective });
+    await activities.delete('run');
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    await activities.save({ ...run, family: fromObjective });
+    await new SettingsRepository(db).clearAll();
+    expect(await db.all('SELECT * FROM family_links')).toEqual([]);
+    await activities.save({ ...run, family: fromObjective });
+    await writeImport(db, { wipe: true, settings: {}, activities: [{ ...run, id: 'walk', family: { app: 'mastery', ref: 'tm:s1', scheme: 'tracemastery-dev' } }], logs: [] });
+    expect(await db.all('SELECT activity_id, app, ref, scheme FROM family_links')).toEqual([{ activity_id: 'walk', app: 'mastery', ref: 'tm:s1', scheme: 'tracemastery-dev' }]);
   });
 });

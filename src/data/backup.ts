@@ -2,14 +2,20 @@
  * Export/import formats (TR-65, TR-66): CSV for spreadsheets, JSON for backups. Pure functions.
  */
 import { isValidKey } from '../engine/dates';
+import { isArea } from '../areas/areas';
+import { tidyPauses } from '../engine/pauses';
 import type { Activity, Log } from '../engine/types';
+import { readOrigin } from '../family/links';
+import { tidyHealthLink } from '../health/link';
 import { tidyRoutines, type Routine } from '../routines/routineModel';
 import { isDailyNote, type DailyNote } from '../wellness/dailyNotes';
 
 /**
  * Still 1 with the days' moods and hours of sleep (TR-95) and with the routines (TR-94): each is one more list in the
  * file, which a backup made before them lacks and a build that knows none leaves unread, so a backup of 1.1 still
- * goes into 1.0, with everything but those two, and 1.0's into 1.1.
+ * goes into 1.0, with everything but those two, and 1.0's into 1.1. An activity's pauses (TR-167), its area (TR-169)
+ * and its health goal (TR-101) travel the same way, each as one more field of it, and so does a log's origin (TR-101),
+ * and the Trace app an activity was created for (`family`, TR-166).
  */
 export const BACKUP_VERSION = 1;
 
@@ -31,9 +37,9 @@ const cell = (v: unknown): string => {
 };
 const BOM = '\uFEFF';
 
-export function activitiesCsv(activities: Activity[], freqLabel: (a: Activity) => string): string {
-  const head = ['id', 'name', 'frequency', 'record', 'unit', 'minimal', 'start', 'end', 'reminder', 'archived'];
-  const rows = activities.map((a) => [a.id, a.name, freqLabel(a), a.record, a.unit ?? '', a.minimal ?? '', a.start, a.end ?? '', a.reminder ?? '', a.archived ? 1 : 0]);
+export function activitiesCsv(activities: Activity[], freqLabel: (a: Activity) => string, areaLabel: (a: Activity) => string = (a) => a.area ?? ''): string {
+  const head = ['id', 'name', 'frequency', 'record', 'unit', 'minimal', 'start', 'end', 'reminder', 'archived', 'area'];
+  const rows = activities.map((a) => [a.id, a.name, freqLabel(a), a.record, a.unit ?? '', a.minimal ?? '', a.start, a.end ?? '', a.reminder ?? '', a.archived ? 1 : 0, areaLabel(a)]);
   return BOM + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
@@ -80,6 +86,20 @@ function isActivity(v: unknown): v is Activity {
     && maybe(f.steps, (s) => Array.isArray(s) && s.every((step) => isObject(step) && isText(step.label) && maybe(step.rest, isFlag)));
 }
 
+/**
+ * The activity with its family origin checked (docs/trace-family-v1.md §2): kept when it is a catalogue one, dropped
+ * when it is not, and the activity taken either way. The origin is what lets the editor offer «Abrir en <app>», not
+ * part of the activity's history, so a file edited by hand loses only that. An activity with none is left as it is.
+ * A build from before the family links takes the field without reading it and keeps the activity without it.
+ */
+function withCheckedFamily(a: Activity): Activity {
+  if (a.family === undefined || a.family === null) return a;
+  const family = readOrigin(a.family);
+  if (family) return { ...a, family };
+  const { family: _dropped, ...rest } = a;
+  return rest;
+}
+
 /** A log the app can keep: of an activity in the same file, on a real day, with its value, note and reason of their types. */
 function isLog(v: unknown, ids: ReadonlySet<string>): v is Log {
   return isObject(v) && isText(v.activityId) && ids.has(v.activityId) && isDate(v.date) && STATES.includes(v.state)
@@ -97,9 +117,16 @@ export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: 
   // history without a word, and a Replace deletes what is on the phone first (TR-66). A log that does not fit is
   // only left out, as before, since what it would show cannot be drawn anyway.
   if (!b.activities.every(isActivity)) return { ok: false, error: 'not_a_backup' };
-  const activities = b.activities;
+  // An activity's pauses (TR-167), its area (TR-169) and its health goal (TR-101) as it can keep them: a pause that says
+  // no real dates, or an area or a goal the app does not have, is left out, never the activity. So is a log's origin
+  // that is not one the app knows, and an activity's family origin that is not a catalogue one (TR-166).
+  const activities = b.activities.map(({ pauses, area, health, ...a }): Activity => {
+    const kept = tidyPauses(pauses);
+    const link = tidyHealthLink(health);
+    return withCheckedFamily({ ...a, ...(kept.length ? { pauses: kept } : {}), ...(isArea(area) ? { area } : {}), ...(link ? { health: link } : {}) });
+  });
   const ids = new Set(activities.map((a) => a.id));
-  const logs = b.logs.filter((l) => isLog(l, ids));
+  const logs = b.logs.filter((l) => isLog(l, ids)).map(({ origin, ...l }): Log => (origin === 'health' && l.state !== 'skip' ? { ...l, origin } : l));
   // A routine is only a way to run activities, so one that does not fit is left out like a log, and the rest of the
   // file is taken: a step naming an activity the file does not have goes, and a routine left with no step with it
   // (TR-94). A backup made before routines has none.

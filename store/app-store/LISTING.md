@@ -3,8 +3,8 @@
 Everything App Store Connect asks for the first iOS release, ready to paste. Each text box below goes into the App Store Connect field with the same name, exactly as written (App Store Connect does not render Markdown). Angelo entered the en-US listing on 2026-10-21 with build 1.0.0 (1).
 
 - **Seller**: MORDOBO TECHNOLOGIES LLC (Organization, Team ID `CTC5PRH3D3`). Bundle ID `app.traceroutine`. The app record was created by `eas submit` (`appName` in `eas.json`), so its SKU is the one EAS chose, not `traceroutine-ios` (read it in App Information).
-- **iOS 1.0 shipped** with no ads. **From 1.0.1** (TR-165, owner decision 2026-12-13): iPhone only, no account, no in-app purchases, no subscriptions, a small non-personalised Google AdMob banner at the end of Today and of Stats (no other ad format, no tracking), and no analytics or crash reporting of its own. See [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) for the build and submission runbook.
-- **Rule for every public text** (name, subtitle, promotional text, description, keywords, What's New, screenshot captions): never mention the other platform or its store, prices, paid plans, ads, or features the iOS build does not show (widget, month sharing, templates, sync), and **no emoji** in anything pasted into App Store Connect: it refuses them with "This field contains one or more invalid characters" (TraceCosts, 2026-10-21); "•" and "·" are accepted. `src/release/storeListing.test.ts` enforces this and Apple's limits: `npm test`.
+- **iOS 1.0 shipped** with no ads. **From 1.0.1** (TR-165, owner decision 2026-12-13): iPhone only, no account, no in-app purchases, no subscriptions, a small non-personalised Google AdMob banner at the end of Today and of Stats (no other ad format, no tracking), and no analytics or crash reporting of its own. **From 1.2.0** (TR-96, owner decision 2026-12-20; the stores' public keys are in the code since 2026-12-24): TraceRoutine Pro is sold on iPhone as in-app purchases, a yearly and a monthly subscription (owner decision 2026-12-25; until then, a yearly subscription and a one-time purchase), still with no account, and RevenueCat receives the purchase history ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §6.1 and §8.5). See [`docs/RELEASE-IOS.md`](../../docs/RELEASE-IOS.md) for the build and submission runbook.
+- **Rule for every public text** (name, subtitle, promotional text, description, keywords, What's New, screenshot captions): never mention the other platform or its store, prices, paid plans, ads, or features the iOS build does not show (widget, month sharing, templates, sync), and **no emoji** in anything pasted into App Store Connect: it refuses them with "This field contains one or more invalid characters" (TraceCosts, 2026-10-21); "•" and "·" are accepted. `src/release/storeListing.test.ts` enforces this and Apple's limits: `npm test`. From 1.2.0 the iPhone build sells Pro and shows templates and month sharing, but a public text still names no Pro, price or plan: that rule changes only with listing texts the owner has approved (the record's §8.5).
 - **Every claim is checked against the code**: each feature line and each number of the Promotional text, the Description and the review Notes is derived from the build in `src/release/appStoreDeclarations.test.ts` (`STATEMENTS`, with the declarations of `app-store-declarations.json`), and a number in an entered text that no declaration explains fails the test. [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) → "Qué dice la ficha" maps each line to its code and to the fields to change.
 - **What is actually entered**: [`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) records what was entered in App Store Connect, field by field, with dates, builds and where it differs from the blocks below. Each `## <locale>` heading says "entered AAAA-MM-DD" or "draft, not entered"; a draft never counts as entered (`localizations` in `app-store-declarations.json`).
 - **Languages**: **English (U.S.) is the primary language and the only localization entered** (2026-10-21). `eas submit` created the record in English (U.S.), and Angelo keeps the three apps English-only on the App Store. The es-MX and es-ES sections below are **drafts, not entered**, kept ready and still checked by the tests. The app binary is bilingual (English and Spanish, `CFBundleLocalizations`), so the App Store page lists both languages whatever the listing localizations are. The app has one Spanish (`src/i18n/es.json`), so in-app labels quoted in the drafts are the same in both Spanish listings; the es-ES copy only changes the prose around them.
@@ -79,6 +79,8 @@ ALSO
 TraceRoutine is not a medical device and does not diagnose, treat, cure or prevent any condition. Medication or treatment reminders are organizational only; always consult a healthcare professional.
 
 Questions or ideas? Write to support@mordobo.com.
+
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -190,6 +192,8 @@ ADEMÁS
 TraceRoutine no es un dispositivo médico y no diagnostica, trata, cura ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional de la salud.
 
 ¿Dudas o ideas? Escríbenos a support@mordobo.com.
+
+Términos de uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -301,6 +305,8 @@ ADEMÁS
 TraceRoutine no es un dispositivo médico y no diagnostica, trata, cura ni previene ninguna condición. Los recordatorios de medicación o tratamiento son solo organizativos; consulta siempre a un profesional sanitario.
 
 ¿Dudas o ideas? Escríbenos a support@mordobo.com.
+
+Términos de uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
 
 ### Keywords (max 100 bytes)
@@ -355,19 +361,19 @@ Characters are Unicode code points; keywords are UTF-8 bytes, which is how App S
 | en-US | Name | 12 | 30 |
 | en-US | Subtitle | 29 | 30 |
 | en-US | Promotional text | 165 | 170 |
-| en-US | Description | 2591 | 4000 |
+| en-US | Description | 2672 | 4000 |
 | en-US | Keywords | 97 | 100 bytes |
 | en-US | What's New | 1445 | 4000 |
 | es-MX | Name | 12 | 30 |
 | es-MX | Subtitle | 30 | 30 |
 | es-MX | Promotional text | 167 | 170 |
-| es-MX | Description | 2704 | 4000 |
+| es-MX | Description | 2788 | 4000 |
 | es-MX | Keywords | 96 | 100 bytes |
 | es-MX | What's New | 1602 | 4000 |
 | es-ES | Name | 12 | 30 |
 | es-ES | Subtitle | 30 | 30 |
 | es-ES | Promotional text | 167 | 170 |
-| es-ES | Description | 2712 | 4000 |
+| es-ES | Description | 2796 | 4000 |
 | es-ES | Keywords | 97 | 100 bytes |
 | es-ES | What's New | 1607 | 4000 |
 
@@ -421,7 +427,7 @@ curl -sI https://angelorivasmordobo.github.io/TraceRoutine/ | head -1
 
 | Field | Value |
 |---|---|
-| Price | Free (no in-app purchases in this version) |
+| Price | Free to download. 1.0.0 and 1.0.1 have no in-app purchases; from 1.2.0, the two of TraceRoutine Pro, a yearly and a monthly subscription ([`APP-STORE-CONNECT.md`](APP-STORE-CONNECT.md) §6.1), each added to the version with its review screenshot |
 | Availability | All countries or regions **except China mainland** |
 | Apple silicon Mac / Apple Vision Pro | **Both unchecked** (owner decision, 2026-10-21, the same for the three apps): the app has not been tested on a Mac or on Vision Pro. (The review on a real iPhone and on an iPad in compatibility mode is a separate pending item, RELEASE-IOS.md §4.) |
 
@@ -442,6 +448,7 @@ Before the app can be distributed in the EU (Spain is a target market), the EU D
 | Diagnostics › Crash Data | Analytics | No | No |
 | Diagnostics › Performance Data | Analytics | No | No |
 | Diagnostics › Other Diagnostic Data | Analytics | No | No |
+| Purchases › Purchase History (**from 1.2.0**, the first version that sells Pro: RevenueCat, TR-96) | App Functionality, Analytics | No | No |
 
 | Question | Answer |
 |---|---|
@@ -451,6 +458,7 @@ Before the app can be distributed in the EU (Spain is a target market), the EU D
 Re-derived from the code on 2026-12-13 (`feat/ads`), not copied from older notes:
 
 - **No network code.** `app/` and `src/` contain no `fetch`, `XMLHttpRequest` or `WebSocket`. The outbound paths are the Google Mobile Ads SDK (`react-native-google-mobile-ads`, which brings Google's UMP consent SDK) and the two SDKs below, both off on iOS.
+- **RevenueCat, from 1.2.0** (TR-96): a build that carries the App Store key configures RevenueCat's SDK at launch with the public key alone, no user id and no attributes (`src/purchases/billing.ts`), to ask what the App Store account owns and for the plans. RevenueCat receives the purchase history and keeps an anonymous id of its own for the installation, so the data is not linked to the user and is not used for tracking. Its own guide for App Privacy (revenuecat.com/docs, "Apple App Privacy", read on 2026-12-24) asks every app that uses it for Purchases › Purchase History with both App Functionality and Analytics, and lists Coarse Location for the country it infers from the IP address, which the label already has for the ads SDK. Nothing of the routines goes to RevenueCat.
 - **The ads SDK gets nothing of the routines**: every request is `{ requestNonPersonalizedAdsOnly: true }` and nothing else (`adRequestOptions`, `src/ads/policy.ts`): no keywords, no content URL. It is asked for a banner only after onboarding, on Today and Stats (`src/ui/AdSlot.tsx`). The production build asks for TraceRoutine's own banner units (`src/ads/admob.json`, created in AdMob on 2026-12-13); the SDK is in the binary from 1.0.1 on, so the answer above holds for every 1.0.1 build.
 - **PostHog is never created on iOS**: `initPostHog()` returns before building the client when `analyticsAllowed(Platform.OS)` is false (`src/analytics/posthog.ts`, `src/analytics/policy.ts`), whatever keys the build carries. Settings hides the usage-stats switch on iOS (`app/(tabs)/settings.tsx`). Guarded by `src/analytics/platform.test.ts`.
 - **Sentry starts with no DSN on iOS**: `initSentry()` passes `dsn: undefined` and `enabled: false` when `analyticsAllowed` is false (`src/analytics/sentry.ts`), so nothing is sent. The native Sentry SDK is still linked into the binary, and its own privacy manifest (sentry-cocoa `PrivacyInfo.xcprivacy`) lists Crash Data, Performance Data and Other Diagnostic Data, not linked and not tracking. That describes what the SDK collects when it is configured; this build never configures it. The same three types are declared above for the ads SDK.
@@ -512,13 +520,13 @@ Apple's current questionnaire (the 2025 update with the 4+ / 9+ / 13+ / 16+ / 18
 |---|---|
 | Sign-in required | **No**, unchecked, and no demo account (there is no account: `signIn.mode` is `none`, `demoAccountProvided` is false). If sign-in ever becomes required, the box is checked and a demo account goes in App Store Connect only, never here (TraceCosts lesson, 2026-10-21). |
 | Contact | Angelo Rivas · Angelo's phone (not written here: the repo is public) · `support@mordobo.com` |
-| Notes | The block below, as is: the notes for 1.0.1. Those entered on 2026-10-21 for 1.0.0 differ in step 3, which ended "Stats shows consistency over scheduled days only; patterns appear after 14 scheduled days and the 12-week trend after two weeks of logs." (fallo 6, in the record's history) |
+| Notes | The block below, as is: the notes for 1.2.0, the first version that sells TraceRoutine Pro, written on 2026-12-24 as the stores' keys went into `src/purchases/revenuecat.json` and not entered. The notes for 1.0.1 are the ones on the branch `fix/qa-1.0.1`: these without the Pro lines and step 7, saying that the version has no purchases, and with "See my activities" opening Month in step 6. Those entered on 2026-10-21 for 1.0.0 differ in step 3, which ended "Stats shows consistency over scheduled days only; patterns appear after 14 scheduled days and the 12-week trend after two weeks of logs." (fallo 6, in the record's history) |
 | Attachment | None |
 
 **Notes** (paste as is):
 
 ```text
-TraceRoutine is a local-first routine tracker for iPhone. There is no account or sign-in, so no demo account is needed: all data is stored on the device (SQLite). This version has no in-app purchases and no subscriptions. It shows one small Google AdMob banner at the end of Today and at the end of Stats, never during onboarding, on Month, in the editor or in a sheet; under it, "Report this ad" opens Mail with a report to support@mordobo.com. The ads are non-personalised, so there is no App Tracking Transparency prompt and no IDFA; where the law requires it (EEA, UK, Switzerland), Google's consent message appears before the first ad and Settings shows "Ad privacy". Apart from what Google's ads SDK collects (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere. The app allows up to 5 active activities at a time.
+TraceRoutine is a local-first routine tracker for iPhone. There is no account or sign-in, so no demo account is needed: all data is stored on the device (SQLite). TraceRoutine Pro is sold as in-app purchases: two auto-renewable subscriptions, yearly and monthly, with no account. It shows one small Google AdMob banner at the end of Today and at the end of Stats, never during onboarding, on Month, in the editor or in a sheet, and never for someone who has TraceRoutine Pro; under it, "Report this ad" opens Mail with a report to support@mordobo.com. The ads are non-personalised, so there is no App Tracking Transparency prompt and no IDFA; where the law requires it (EEA, UK, Switzerland), Google's consent message appears before the first ad and Settings shows "Ad privacy". Apart from what Google's ads SDK collects and the purchase history that RevenueCat receives to know who has Pro (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere. The app allows up to 5 active activities at a time; TraceRoutine Pro takes that limit off.
 
 How to review:
 1. On first launch, the onboarding can be skipped ("Skip"). Then pick a suggestion such as "Train every other day": the activity editor opens prefilled; tap "Create activity". "Something else" opens an empty editor, and the "+" button in the middle of the tab bar creates more activities.
@@ -526,9 +534,10 @@ How to review:
 3. Month shows the month grid; tap a past cell to change it. Stats shows consistency over scheduled days only, and the 12-week trend after two weeks of logs. Your best weekday needs 14 scheduled days and a weekday due 3 times, and the day you miss most needs a second one, done less often than the best.
 4. Settings: language (ES/EN), theme, reminders (local notifications only), "Export CSV" and "Save backup (JSON)" through the share sheet, "Import backup" from Files, "Privacy" (privacy policy in Safari), "Send feedback" (opens Mail to support@mordobo.com) and "Delete all data" (asks to type DELETE, or BORRAR in Spanish).
 5. Reminders: the notification permission is requested after a short explanation, either from Settings ("Turn on reminders") or the first time an activity with a reminder is saved (new activities have one at 08:00 by default). Notifications arrive only on the days an activity is due.
-6. With 5 active activities, opening the editor for a new one shows a message; "See my activities" opens Month, and an activity's editor has "Archive".
+6. With 5 active activities, opening the editor for a new one shows a message: "See archived" opens Settings, where an archived activity can be brought back, and "About Pro" opens the TraceRoutine Pro screen. An activity's editor has "Archive".
+7. TraceRoutine Pro: Settings → "See TraceRoutine Pro" opens the screen with both plans, "Restore purchases", "Terms of use" and "Privacy policy". Pro takes the limit off active activities, removes the ads and opens templates, advanced stats and sharing the month as an image as often as you like. Every frequency stays free. An entry that needs Pro is marked "Pro" and opens that screen. The purchase needs no account: it stays with the App Store account, and "Restore purchases" brings it back on another iPhone.
 
-Non-medical notice: TraceRoutine is a general-purpose routine tracker. Some example activities mention training, physiotherapy or a treatment, but the app gives no medical advice, does not diagnose or treat anything and reads no health data (no HealthKit). Reminders are organizational only; the privacy policy carries the same notice. The app handles no money and gives no financial advice.
+Non-medical notice: TraceRoutine is a general-purpose routine tracker. Some example activities mention training, physiotherapy or a treatment, but the app gives no medical advice, does not diagnose or treat anything and reads no health data (no HealthKit). Reminders are organizational only; the privacy policy carries the same notice. The app gives no financial advice, and the only payments are the in-app purchases above, which the App Store handles.
 
 The app is for iPhone; on iPad it runs in iPhone compatibility mode.
 

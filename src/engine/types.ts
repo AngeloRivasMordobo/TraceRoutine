@@ -66,6 +66,27 @@ export interface FrequencyRule {
 }
 
 /**
+ * Dates an activity is frozen over (TR-167), both included; `to` null is "until I resume". A paused day is never due and
+ * counts neither for nor against (src/engine/pauses.ts).
+ */
+export interface Pause {
+  from: DateKey;
+  to: DateKey | null;
+}
+
+/** What the phone's health store can confirm (TR-101): the day's steps, a workout, or the night's sleep. */
+export type HealthMetric = 'steps' | 'workout' | 'sleep';
+
+/**
+ * A goal the health store confirms for an activity (TR-101): that many steps, minutes of one workout, or hours of sleep.
+ * A day that reaches it is logged on its own (src/health). The engine does not read it.
+ */
+export interface HealthLink {
+  metric: HealthMetric;
+  goal: number;
+}
+
+/**
  * Something the user keeps up, with its own frequency. It can only be due inside its window, from `start` to
  * `end`, both included (no `end`: open-ended). An archived activity keeps its logs, and `dueToday` leaves it out.
  * Never changed in place: an edit makes a new object (see `LogLookup`).
@@ -90,7 +111,30 @@ export interface Activity {
    * history at its last log.
    */
   archivedOn?: DateKey | null;
+  /** The dates it is paused over, the earliest first, none overlapping (`tidyPauses`). None for most. */
+  pauses?: readonly Pause[];
+  /** Its area of life (TR-169, src/areas/areas.ts), which the engine never reads. None for most. */
+  area?: string | null;
+  /** The health goal that logs it on its own (TR-101). None for most. */
+  health?: HealthLink | null;
   freq: FrequencyRule;
+  /**
+   * The Trace app that asked for this activity, when it was created from one of its links (docs/trace-family-v1.md
+   * §2): kept so the editor can offer «Abrir en <app>». None for every activity made in TraceRoutine. The engine
+   * never reads it.
+   */
+  family?: FamilyOrigin | null;
+}
+
+/**
+ * Who asked for an activity through a `trace-family/v1` link: the app's catalogue key ('objective', 'mastery'), its
+ * `ref` (opaque, handed back unchanged) and the scheme of the build it came from ('traceobjective-qa'), where
+ * «Abrir en <app>» goes. src/family/links.ts checks all three against the catalogue.
+ */
+export interface FamilyOrigin {
+  app: string;
+  ref: string;
+  scheme: string;
 }
 
 /**
@@ -105,6 +149,8 @@ export interface Log {
   value?: number | null;
   note?: string | null;
   reason?: string | null;
+  /** 'health': the app logged it from the health store (TR-101). Left out once the user logs the day. */
+  origin?: 'health' | null;
 }
 
 /**
@@ -130,6 +176,7 @@ export type CellState =
   | 'future' // due on a future day
   | 'flex' // flexible (perWeek), available in the past/today
   | 'flex-future' // flexible, available in the future
+  | 'paused' // inside a pause, with no log (TR-167)
   | 'none'; // not due
 
 export interface Consistency {

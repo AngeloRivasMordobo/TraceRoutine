@@ -6,6 +6,7 @@
  * today, as Today's check does. Consistency is still measured per activity, over its own scheduled days.
  */
 import { cycleStep, isDue, type Activity, type DateKey, type LogLookup, type LogState } from '../engine';
+import { readTime } from '../reminders/planner';
 
 /** Activities run in order. Never changed in place: an edit makes a new object, as with an activity. */
 export interface Routine {
@@ -15,6 +16,8 @@ export interface Routine {
   activityIds: string[];
   /** The minutes of a step's timer, by its activity's id. A step with none has no timer. */
   stepMinutes?: Record<string, number>;
+  /** The local "HH:MM" of its one reminder (TR-170), in place of its steps' own. None for most. */
+  reminder?: string | null;
 }
 
 /** A routine's name is as long as an activity's. */
@@ -48,7 +51,8 @@ export function tidyRoutine(raw: unknown, known: ReadonlySet<string>): Routine |
     const minutes = stepMinutesOf(given[id]);
     if (minutes !== null) stepMinutes[id] = minutes;
   }
-  return { id: raw.id, name, activityIds, stepMinutes };
+  const reminder = typeof raw.reminder === 'string' ? readTime(raw.reminder) : null;
+  return { id: raw.id, name, activityIds, stepMinutes, ...(reminder ? { reminder } : {}) };
 }
 
 /** Each of `raw` that is a routine (`tidyRoutine`), once: the last copy of an id listed twice, where the first one was. */
@@ -255,7 +259,7 @@ export function clock(ms: number): string {
  * least 1, when a timer ran; with no timer, or one never started, it logs no value. One logged as an amount, or as a
  * check alone, logs no value: a timer says nothing about pages.
  */
-export function timedValue(activity: Activity, timer: Timer | undefined, now: number, minutes: number | null): number | null {
+export function timedValue(activity: Pick<Activity, 'record'>, timer: Timer | undefined, now: number, minutes: number | null): number | null {
   if (activity.record !== 'minutes' || !timer || minutes === null) return null;
   const ran = ranMs(timer, now, minutes);
   return ran > 0 ? Math.max(1, Math.round(ran / MINUTE_MS)) : null;

@@ -4,6 +4,11 @@
  * Node, once as iOS and once as Android, with the native modules replaced by plain stand-ins
  * (src/test/nativeStubs.ts). Dropping a platform guard in a screen fails here even when the pure rules
  * in src/store/limits.ts still pass. Layout, keyboard and touch still need the real-iPhone QA (RELEASE-IOS.md §4).
+ *
+ * The repository holds both stores' RevenueCat keys since 2026-12-24 (TR-96), so its own build sells Pro on both
+ * platforms. Every screen here is still drawn in a build with no store key unless a test says otherwise (`NO_KEYS`,
+ * below): what builds 1.0.0 and 1.0.1 are, and what the app goes back to if a key leaves the file. What a build with
+ * keys shows, the repository's own included, is in "TraceRoutine Pro, where the build sells it".
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,18 +17,26 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAnalyticsSink } from '../analytics';
 import { parseBackup, toBackup } from '../data/backup';
-import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule } from '../engine';
-import { formatDayMonth, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
+import { addDays, applyPreset, parseKey, PRESET_IDS, streak, weekday, type Activity, type CellState, type FrequencyRule, type HealthLink, type Log } from '../engine';
+import { setHealthStatus } from '../health/status';
+import type { HealthStatus } from '../health/store';
+import { formatDayMonth, formatFullDate, formatMonthYear, formatNumber, formatRelativeDay, formatShortDate, freqLabel, LANGS, localizedCycleSteps, monthNames, t, tCount, weekdayNames, type Lang } from '../i18n';
 import { holdDraft } from '../navigation/links';
+import type { Billing } from '../purchases/billing';
+import { setKeysForTests } from '../purchases/config';
+import type { Outcome, Owned, Plan } from '../purchases/model';
+import { isBought } from '../purchases/owned';
+import { loadPlans, refreshPurchases, startPurchases } from '../purchases/service';
 import { goOn, pauseTimer, runSteps, startRun, startTimer, STEP_SETTLE_MS, toggleTimer, withoutStep, withStep, withStepMinutes, withStepMoved, NO_TIMER, type Routine, type Run, type RunStep } from '../routines/routineModel';
 import { compareActivities, monthExtremes, weeklyValues, yearHeatmap } from '../stats/advancedModel';
+import { privacyPolicyUrl } from '../about/links';
 import { appStore, bootstrapStore, logLookup } from '../store/appStore';
 import { FREE_ACTIVE_LIMIT } from '../store/limits';
 import { shareAccess } from '../store/shareLimit';
 import { MIDNIGHT_MARGIN_MS, watchMidnight } from '../store/midnight';
 import { fitNotice, templateActivities, templateById, TEMPLATES } from '../templates';
-import { PURCHASE_WORDS, visibleText } from '../test/copy';
-import { accessibilityAction, alerts, announced, longPress, platform, press, pressables, reactNativeStub, resetStubs, shapes, tapAlert } from '../test/nativeStubs';
+import { PURCHASE_WORDS, stringKeys, visibleText } from '../test/copy';
+import { accessibilityAction, alerts, announced, linking, longPress, platform, press, pressables, reactNativeStub, resetStubs, shapes, tapAlert } from '../test/nativeStubs';
 import { Cell } from '../ui/Cell';
 import { Button, Seg } from '../ui/components';
 import { Chip, Sheet, Stepper, Toggle } from '../ui/controls';
@@ -31,11 +44,13 @@ import { CycleStepChips } from '../ui/editor/CycleStepChips';
 import { newDraft, toggleWeekday } from '../ui/editor/editorModel';
 import { BlankFields } from '../ui/editor/SentenceEditor';
 import { BLANK_LABEL, BLANKS, sentenceText, type Blank } from '../ui/editor/sentenceModel';
+import { HealthSection } from '../ui/health/HealthSection';
 import { LogSheet } from '../ui/LogSheet';
 import { MonthRowMenu } from '../ui/month/MonthRowMenu';
 import { CELL_STYLES, type AccentMode, type CellStyle } from '../ui/appearance';
 import { ShareMonthSheet } from '../ui/share/ShareMonthSheet';
 import { ShareYearSheet } from '../ui/share/ShareYearSheet';
+import { SiriSheet } from '../ui/shortcuts/SiriSheet';
 import { templatesFlow } from '../ui/templates/flow';
 import { ReorderRows } from '../ui/ReorderRows';
 import { RoutineForm } from '../ui/routines/RoutineForm';
@@ -142,6 +157,7 @@ vi.mock('expo-haptics', () => ({
   selectionAsync: async () => { haptics.played.push('selection'); },
   performAndroidHapticsAsync: async (type: string) => { haptics.played.push(`android:${type}`); },
 }));
+vi.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));
 /** The haptic of each moment on each platform (src/ui/haptics.ts): done, a save and a Month tap. */
 const FEEL = {
   done: { ios: 'impact:light', android: 'android:confirm' },
@@ -200,13 +216,33 @@ vi.mock('../ui/share/exportImage', async (importOriginal) => {
   const svg = { toDataURL: (callback: (base64: string) => void, options?: object) => { shared.asked.push(options); callback(shared.png); } };
   return { ...real, shareSvg: (run: Parameters<typeof real.shareSvg>[0]) => real.shareSvg({ ...run, svg }) };
 });
-// Who has Pro (src/store/entitlements.ts): nobody in a store build, so nobody here unless a test sets `pro.on`, as a
-// QA build's seed link does and the purchase will (TR-96). How a Pro feature then shows on each platform is the real
-// `proAccess`. One mock for every Pro feature's cases (TR-92, TR-93, TR-97): Vitest keeps only one per module.
-vi.mock('../store/entitlements', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../store/entitlements')>();
-  return { ...real, hasPro: () => pro.on, proAccess: (os: string, has: boolean = pro.on) => real.proAccess(os, has) };
+// Who has Pro (src/purchases/owned.ts): nobody unless a test sets `pro.on`, as the purchase does (TR-96) and a QA
+// build's seed link. Everything that asks takes it from there: how a Pro feature shows on each platform (the real
+// `proAccess`), the limit of active activities, which Pro lifts, the share limit and the ads. One mock for every Pro
+// feature's cases (TR-92, TR-93, TR-97): Vitest keeps only one per module.
+vi.mock('../purchases/owned', async (importOriginal) => ({ ...(await importOriginal<typeof import('../purchases/owned')>()), hasPro: () => pro.on }));
+// The home-screen widget's module (TR-91): none in a static render unless a case sets `widget.linked`; then Android's
+// can be asked for a widget while `widget.canPin`.
+const widget = vi.hoisted(() => ({ linked: false, canPin: true, pinned: [] as string[] }));
+// Settings loads the widget's service, which tells the app icon's shortcuts of a day it logged: no module for them here.
+vi.mock('../shortcuts/native', () => ({ shortcutsNative: null }));
+vi.mock('../widget/native', () => ({
+  get widgetNative() {
+    if (!widget.linked) return null;
+    return { addListener: () => ({ remove: () => {} }), write: () => {}, marks: () => '[]', drop: () => {}, clear: () => {}, canPin: () => widget.canPin, pin: (size: string) => (widget.canPin ? (widget.pinned.push(size), true) : false) };
+  },
+}));
+// Whether the build carries the health link (TR-101): no store build does, so none here unless a case sets
+// `health.build`. How it then shows is the real `proAccess`. The phone's health store is a stand-in, with each metric the
+// app asked the user for.
+const health = vi.hoisted(() => ({ build: false, asked: [] as string[] }));
+vi.mock('../health/flag', async () => {
+  const { proAccess } = await import('../store/entitlements');
+  return { get HEALTH_BUILD() { return health.build; }, healthAccess: (os: string) => (health.build ? proAccess(os) : 'hidden') };
 });
+vi.mock('../health/native', () => ({
+  loadHealthStore: async () => ({ status: async () => 'ask', request: async (metric: string) => { health.asked.push(metric); }, read: async () => 0 }),
+}));
 // The real reminder service runs; only the native notifications module is replaced. The system has not
 // been asked yet, and saying yes to its alert grants the permission. On iOS the service listens from the
 // moment it loads; no reminder has been tapped.
@@ -249,6 +285,7 @@ let Onboarding: ComponentType;
 let FirstActivity: ComponentType;
 let NotFound: ComponentType;
 let Advanced: ComponentType;
+let Pro: ComponentType;
 
 /** ThemeProvider with its children optional, so they can go as createElement's third argument. */
 const Themed = ThemeProvider as ComponentType<{ mode: ThemeMode; cellStyle?: CellStyle; accentMode?: AccentMode; children?: ReactNode }>;
@@ -278,7 +315,11 @@ beforeAll(async () => {
   FirstActivity = (await import('../../app/first-activity')).default;
   NotFound = (await import('../../app/+not-found')).default;
   Advanced = (await import('../../app/advanced-stats')).default;
+  Pro = (await import('../../app/pro')).default;
 });
+/** A build with no store key: it sells nothing on either platform. */
+const NO_KEYS = { ios: '', android: '' };
+beforeEach(() => setKeysForTests(NO_KEYS));
 afterEach(() => {
   platform.OS = 'ios';
   route.params = {};
@@ -328,6 +369,68 @@ describe('Settings on Android, as live on Google Play', () => {
     expect(text).toContain(t('settings.privacy', undefined, 'en'));
     expect(text).toContain(t('settings.analytics', undefined, 'en'));
   });
+});
+
+describe('the home-screen widget in Settings (TR-91)', () => {
+  const row = () => pressables.find((p) => p.testID === 'settings-widget');
+  afterEach(() => Object.assign(widget, { linked: false, canPin: true, pinned: [] }, (pro.on = false, {})));
+  for (const lang of LANGS) {
+    it(`asks Android's home screen for the week or the month, for someone with Pro (${lang})`, () => {
+      Object.assign(widget, { linked: true });
+      pro.on = true;
+      expect(render(Settings, 'android', lang).text).toContain(t('widget.add', undefined, lang));
+      expect(row()?.label).toBe(t('widget.add', undefined, lang));
+      press(t('widget.add', undefined, lang));
+      expect(alerts.at(-1)).toMatchObject({ title: t('widget.add', undefined, lang), body: t('widget.addHelp', undefined, lang) });
+      tapAlert(t('widget.addMonth', undefined, lang));
+      press(t('widget.add', undefined, lang));
+      tapAlert(t('widget.addWeek', undefined, lang));
+      expect(widget.pinned).toEqual(['month', 'week']);
+    });
+  }
+  it('has no row without Pro, on a home screen that cannot be asked, in a build without the module, or on an iPhone', () => {
+    Object.assign(widget, { linked: true });
+    expect(render(Settings, 'android', 'en').text).not.toContain(t('widget.add', undefined, 'en'));
+    pro.on = true;
+    widget.canPin = false;
+    render(Settings, 'android', 'en');
+    expect(row()).toBeUndefined();
+    widget.canPin = true;
+    render(Settings, 'ios', 'en');
+    expect(row()).toBeUndefined();
+    widget.linked = false;
+    render(Settings, 'android', 'en');
+    expect(row()).toBeUndefined();
+  });
+});
+
+describe('Siri and Shortcuts in Settings (TR-172)', () => {
+  const row = () => pressables.find((p) => p.testID === 'settings-siri');
+  for (const lang of LANGS) {
+    it(`has a row on iOS, and none on Android, which has neither (${lang})`, () => {
+      const title = t('shortcuts.title', undefined, lang);
+      expect(render(Settings, 'ios', lang).text).toContain(title);
+      expect(row()?.label).toBe(title);
+      expect(render(Settings, 'android', lang).text).not.toMatch(/Siri|Atajos|Shortcuts/);
+      expect(row()).toBeUndefined();
+    });
+    it(`opens two phrases to say, with an activity of the user's, and how an automation marks one (${lang})`, () => {
+      const sheet = () => render(() => createElement(SiriSheet, { visible: true, onClose: () => {} }), 'ios', lang).text;
+      expect(sheet()).toContain(t('shortcuts.quoted', { phrase: t('shortcuts.markPhrase', { activity: t('shortcuts.example', undefined, lang), app: 'TraceRoutine' }, lang) }, lang));
+      const yoga = { ...newDraft('yoga', appStore.getState().today), name: 'Yoga' };
+      appStore.upsertActivity(yoga);
+      try {
+        const text = sheet();
+        expect(text).toContain(lang === 'es' ? '«Marca Yoga en TraceRoutine»' : '“Mark Yoga in TraceRoutine”');
+        expect(text).toContain(lang === 'es' ? '«Qué me queda hoy en TraceRoutine»' : "“What's left today in TraceRoutine”");
+        expect(text).toContain('NFC');
+        expect(text).toContain(t('shortcuts.markTitle', undefined, lang)); // the action's name, as the Shortcuts app lists it
+        expect(text).not.toMatch(PURCHASE_WORDS);
+      } finally {
+        appStore.deleteActivity('yoga');
+      }
+    });
+  }
 });
 
 describe('Importing a backup in Settings (TR-66)', () => {
@@ -1430,73 +1533,59 @@ describe('The new-activity screen and its templates (TR-93)', () => {
     });
   });
 
-  describe('the limit of 5 active activities', () => {
+  // Templates are a Pro feature, and Pro has no limit of active activities (TR-96): whoever reaches a template's
+  // review can create all of it. What the review would say against the limit (`fitNotice`, src/templates/index.ts,
+  // "Only 2 of these 3 fit") is for someone with a limit, and nobody with one gets this far.
+  describe('no limit of active activities, as Pro has none (TR-96)', () => {
     for (const os of OSES) {
       for (const lang of LANGS) {
         it(`creates a template that fits in the places left (${os}, ${lang})`, async () => {
           notifications.granted = true;
           here(2);
           const { text } = review(os, lang, 'morning');
-          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT)); // nothing about the limit while they fit
+          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT)); // nothing about the limit
           press(createLabel(3, lang));
           await settle();
           expect(appStore.activeCount()).toBe(5);
           expect(events.map((e) => e.event)).toEqual(['create_activity', 'create_activity', 'create_activity']);
         });
-        it(`says how many fit and creates nothing until the choice fits, with no word about plans or paying (${os}, ${lang})`, async () => {
+        it(`creates a whole template past ${FREE_ACTIVE_LIMIT} active ones, with no word about a limit, plans or paying (${os}, ${lang})`, async () => {
           notifications.granted = true;
-          here(3);
+          here(4);
           const { text } = review(os, lang, 'morning');
-          const notice = fitNotice(2, 3, lang)!;
-          expect(text).toContain(`${notice} ${createLabel(3, lang)}`); // just above the button
+          for (const fit of [0, 1, 2]) expect(text).not.toContain(fitNotice(fit, 3, lang)!);
+          expect(text).not.toContain(String(FREE_ACTIVE_LIMIT));
           expect(text.slice(text.indexOf(t('templates.items.morning.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
           press(createLabel(3, lang));
           await settle();
-          expect(appStore.activeCount()).toBe(3);
-          expect(currentToast()).toBeNull();
-          expect(haptics.played).toEqual([]);
-          expect(alerts).toEqual([]); // the review already says it, and leaving one out is the way on
-          expect(announced).toEqual([{ message: notice, ...(os === 'ios' ? { queue: true } : {}) }]);
-          expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 3 } }]);
-          expect(route.dismissedTo).toEqual([]);
-          // One left out: the two that are chosen fit.
-          press(t('templates.items.morning.stretch', undefined, lang));
-          const fits = render(Editor, os, lang);
-          expect(fits.text).not.toContain(notice);
+          expect(appStore.activeCount()).toBe(7);
+          expect(alerts).toEqual([]);
+          for (const fit of [0, 1, 2]) expect(announced.map((a) => a.message)).not.toContain(fitNotice(fit, 3, lang)!);
+          expect(events.map((e) => e.event)).toEqual(['create_activity', 'create_activity', 'create_activity']); // no free_limit_reached
+          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+        });
+        it(`with ${FREE_ACTIVE_LIMIT} already active, still creates it: no alert about the limit (${os}, ${lang})`, async () => {
+          notifications.granted = true;
+          here(5);
+          const { text } = review(os, lang, 'skincare');
+          expect(text).not.toContain(fitNotice(0, 2, lang)!);
           press(createLabel(2, lang));
           await settle();
-          expect(appStore.activeCount()).toBe(5);
-          expect(made().map((a) => a.name)).not.toContain(t('templates.items.morning.stretch', undefined, lang));
-          expect(route.dismissedTo).toEqual(['/(tabs)/month']);
+          expect(appStore.activeCount()).toBe(7);
+          expect(alerts).toEqual([]);
+          expect(events.some((e) => e.event === 'free_limit_reached')).toBe(false);
         });
       }
     }
-    for (const lang of LANGS) {
-      it(`with no place left, says none fits; on iOS Create states the limit with no upsell and leads to the activities (${lang})`, async () => {
-        here(5);
-        const { text } = review('ios', lang, 'skincare');
-        expect(text).toContain(fitNotice(0, 2, lang)!);
-        press(createLabel(2, lang));
-        await settle();
-        expect(appStore.activeCount()).toBe(5);
-        const alert = alerts.at(-1)!;
-        expect(alert.title).toBe(t('settings.activeLimitTitle', { limit: 5 }, lang));
-        expect(alert.buttons).toEqual([t('editor.cancel', undefined, lang), t('settings.activeLimitSee', undefined, lang)]);
-        expect([alert.title, alert.body, ...alert.buttons].join(' ')).not.toMatch(PURCHASE_WORDS);
-        expect(text.slice(text.indexOf(t('templates.items.skincare.name', undefined, lang)))).not.toMatch(PURCHASE_WORDS);
-        tapAlert(t('settings.activeLimitSee', undefined, lang));
-        expect({ backs: route.backs, pushed: route.pushed }).toEqual({ backs: 1, pushed: ['/(tabs)/month'] });
-      });
-    }
-    it('with no place left, Android keeps the alert that is live on Google Play, with See archived and About Pro', async () => {
-      here(5);
-      review('android', 'en', 'pushPullLegs');
-      expect(render(Editor, 'android', 'en').text).toContain(fitNotice(0, 1, 'en')!);
-      press(t('editor.create', undefined, 'en'));
-      await settle();
-      expect(appStore.activeCount()).toBe(5);
-      expect(alerts.at(-1)).toMatchObject({ title: t('settings.freeLimitTitle', { limit: 5 }, 'en'), buttons: ['Cancel', t('settings.freeLimitArchive', undefined, 'en'), t('settings.freeLimitPro', undefined, 'en')] });
-      expect(events).toEqual([{ event: 'free_limit_reached', props: { active: 5 } }]);
+    it('the line the review keeps for a limit says how many fit, in words that sell nothing', () => {
+      for (const lang of LANGS) {
+        expect(fitNotice(3, 3, lang)).toBeNull();
+        for (const [fit, chosen] of [[2, 3], [0, 2], [0, 1]] as const) {
+          const notice = fitNotice(fit, chosen, lang)!;
+          expect(notice).toContain(String(FREE_ACTIVE_LIMIT));
+          expect(notice).not.toMatch(PURCHASE_WORDS);
+        }
+      }
     });
   });
 
@@ -3171,8 +3260,8 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
     expect(headerOf('Walk')?.onLongPress).toBeTypeOf('function');
   });
   for (const lang of LANGS) {
-    it(`offers Edit, Archive and View stats under the activity's name (${lang})`, () => {
-      expect(render(menuOf('walk'), 'ios', lang).text).toBe({ en: 'Walk Edit Archive View stats', es: 'Walk Editar Archivar Ver estadísticas' }[lang]);
+    it(`offers Edit, Pause, Archive and View stats under the activity's name (${lang})`, () => {
+      expect(render(menuOf('walk'), 'ios', lang).text).toBe({ en: 'Walk Edit Pause Archive View stats', es: 'Walk Editar Pausar Archivar Ver estadísticas' }[lang]);
     });
   }
   it('closes, then opens the editor', () => {
@@ -3208,10 +3297,10 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       // Walk was done on 13 of the 26 days due before today.
       expect(headerOf('Walk')?.label).toBe(`Walk, ${freqLabel({ type: 'daily' }, lang)}, 50%`);
     });
-    it(`gives a screen reader Archive and View stats on the header (${lang})`, () => {
+    it(`gives a screen reader Pause, Archive and View stats on the header (${lang})`, () => {
       render(Month, 'ios', lang);
-      const [archive, stats] = { en: ['Archive', 'View stats'], es: ['Archivar', 'Ver estadísticas'] }[lang];
-      expect(headerOf('Walk')?.actions).toEqual([{ name: 'archive', label: archive }, { name: 'stats', label: stats }]);
+      const [pause, archive, stats] = { en: ['Pause', 'Archive', 'View stats'], es: ['Pausar', 'Archivar', 'Ver estadísticas'] }[lang];
+      expect(headerOf('Walk')?.actions).toEqual([{ name: 'pause', label: pause }, { name: 'archive', label: archive }, { name: 'stats', label: stats }]);
       accessibilityAction(headerOf('Read')?.label ?? '', 'stats');
       expect(route.navigated).toEqual([toStats('read')]);
       accessibilityAction(headerOf('Walk')?.label ?? '', 'archive');
@@ -3219,6 +3308,509 @@ describe("A Month row's quick menu (TR-116, TR-54)", () => {
       expect(isArchived('read')).toBe(false);
     });
   }
+});
+
+describe("The timer of an activity logged in minutes (TR-168)", () => {
+  let TimerScreen: ComponentType;
+  const NOW = new Date('2026-08-27T12:00:00').getTime();
+  beforeAll(async () => {
+    TimerScreen = (await import('../../app/timer')).default;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+    appStore.upsertActivity({ ...newDraft('read', '2026-08-01'), name: 'Read', reminder: null, record: 'minutes', freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('tidy', '2026-08-01'), name: 'Tidy', reminder: null, record: 'minutes', freq: { type: 'daily' } });
+    appStore.upsertActivity({ ...newDraft('walk', '2026-08-01'), name: 'Walk', reminder: null, freq: { type: 'daily' } });
+    route.params = { activity: 'read' };
+  });
+  afterEach(() => {
+    route.params = {};
+    appStore.discardTimer();
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const later = (minutes: number) => vi.setSystemTime(NOW + minutes * 60_000);
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+  const logOf = (id: string) => appStore.getState().logs[`${id}|2026-08-27`];
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`is offered by Today where minutes are logged, and nowhere else (${os})`, () => {
+      const opened: string[] = [];
+      const sheet = (onTimer?: () => void) =>
+        function ValueSheet() {
+          return createElement(LogSheet, { activity: appStore.getState().activities.find((a) => a.id === 'read')!, date: '2026-08-27', mode: 'value', visible: true, onClose: () => { opened.push('closed'); }, onTimer });
+        };
+      expect(render(sheet(() => { opened.push('timer'); }), os, 'es').text).toContain('Temporizador');
+      pressId('log-timer');
+      expect(opened).toEqual(['closed', 'timer']);
+      expect(render(sheet(), os, 'es').text).not.toContain('Temporizador');
+    });
+    it(`counts down, pauses and logs the minutes it ran (${os})`, () => {
+      const { text } = render(TimerScreen, os, 'en');
+      expect(text).toContain('Read 20:00');
+      expect(text).toContain('Start timer');
+      pressId('timer-start');
+      expect(appStore.timer()).toEqual({ activityId: 'read', date: '2026-08-27', minutes: 20, timer: { ranMs: 0, since: NOW } });
+      later(7);
+      const counting = render(TimerScreen, os, 'en').text;
+      expect(counting).toContain('Read 13:00 Pause');
+      expect(counting).toContain('Log 7 min Discard');
+      expect(render(Today, os, 'en').text).toContain('Read · 13:00 left');
+      press('Read, 13:00 left');
+      expect(route.navigated).toEqual([{ pathname: '/timer', params: { activity: 'read' } }]);
+      render(TimerScreen, os, 'en');
+      pressId('timer-toggle');
+      later(30);
+      expect(render(Today, os, 'es').text).toContain('Read · detenido, quedan 13:00');
+      expect(render(TimerScreen, os, 'es').text).toContain('Read 13:00 Continuar');
+      pressId('timer-log');
+      expect(logOf('read')).toMatchObject({ state: 'done', value: 7 });
+      expect(appStore.timer()).toBeNull();
+      expect(currentToast()).toBe('Read: 7 min anotados');
+      expect(haptics.played.at(-1)).toBe(FEEL.done[os]);
+    });
+  }
+  it('starts at the last minutes logged, says what the day already has, and adds to it', () => {
+    appStore.setLog('read', '2026-08-26', 'done', { value: 35 });
+    appStore.setLog('read', '2026-08-27', 'min', { value: 10 });
+    const { text } = render(TimerScreen, 'ios', 'es');
+    expect(text).toContain('Read 35:00');
+    expect(text).toContain('Hoy ya tienes 10 min. Estos se suman.');
+    pressId('timer-minutes-5');
+    pressId('timer-start'); // the choice is drawn on the next render, so this one starts at 35
+    later(4);
+    render(TimerScreen, 'ios', 'es');
+    pressId('timer-log');
+    expect(logOf('read')).toMatchObject({ state: 'done', value: 14 });
+  });
+  it('drops the timer with nothing logged', () => {
+    appStore.startTimer('read', 20, NOW);
+    later(5);
+    render(TimerScreen, 'ios', 'en');
+    pressId('timer-discard');
+    expect(appStore.timer()).toBeNull();
+    expect(logOf('read')).toBeUndefined();
+  });
+  it('asks before taking the place of another that has run, and logs it', () => {
+    appStore.startTimer('tidy', 20, NOW);
+    later(3);
+    render(TimerScreen, 'ios', 'en');
+    pressId('timer-start');
+    expect(alerts[0]).toMatchObject({ title: 'There is already a timer', body: 'Tidy has run 3 min. They are logged, and this one starts.' });
+    expect(appStore.timer()?.activityId).toBe('tidy');
+    tapAlert('Log and start');
+    expect(logOf('tidy')).toMatchObject({ state: 'done', value: 3 });
+    expect(appStore.timer()?.activityId).toBe('read');
+  });
+  it('has nothing to time for an activity that is only checked, or that is not there', () => {
+    for (const activity of ['walk', 'gone']) {
+      route.params = { activity };
+      render(TimerScreen, 'ios', 'en');
+      expect(pressables.some((p) => p.testID === 'timer-start'), activity).toBe(false);
+      expect(pressables.some((p) => p.label === t('notFound.goToday', undefined, 'en')), activity).toBe(true);
+    }
+  });
+});
+
+describe('Areas of life (TR-169)', () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  const add = (id: string, name: string, area?: string, done = 26) => {
+    appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' }, ...(area ? { area } : {}) });
+    for (let day = 1; day <= done; day++) appStore.setLog(id, `2026-08-${String(day).padStart(2, '0')}`, 'done');
+  };
+  beforeEach(() => {
+    add('gym', 'Gym', 'health');
+    add('mail', 'Mail', 'work', 13);
+    add('read', 'Read', undefined, 0);
+  });
+  afterEach(() => {
+    appStore.setArea(null);
+    pro.on = false;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  it('shows everything again when a new activity would be hidden, and only then', () => {
+    appStore.setArea('work');
+    add('calls', 'Calls', 'work', 0);
+    appStore.upsertActivity({ ...appStore.getState().activities[0], name: 'Weights' });
+    expect(appStore.getState().area).toBe('work');
+    add('walk', 'Walk', undefined, 0);
+    expect(appStore.getState().area).toBeNull();
+    appStore.setArea('work');
+    for (const id of ['calls', 'walk', 'read']) appStore.deleteActivity(id);
+    expect(appStore.createActivities([{ ...newDraft('stretch', '2026-08-01'), name: 'Stretch', area: 'health' }])).toBe(true);
+    expect(appStore.getState().area).toBeNull();
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`shows one area on Today, Month and Stats, with its own count and number (${os})`, () => {
+      expect(render(Today, os, 'en').text).toContain('0 of 3 done All Health Work');
+      press('Work');
+      const today = render(Today, os, 'en').text;
+      expect(today).toContain('0 of 1 done');
+      expect(today).not.toContain('Gym');
+      const month = render(Month, os, 'en').text;
+      expect(month).toContain('50%');
+      expect(month).not.toContain('Gym');
+      const stats = render(Stats, os, 'en').text;
+      expect(stats).toContain('Mail');
+      expect(stats).not.toContain('Gym');
+      press('All areas');
+      expect(render(Month, os, 'en').text).toContain('Gym');
+    });
+  }
+  it('says nothing is due in that area, and keeps the free day for a day with nothing at all', () => {
+    appStore.upsertActivity({ ...newDraft('clean', '2026-08-28'), name: 'Clean', reminder: null, area: 'home', freq: { type: 'daily' } });
+    appStore.setArea('home');
+    const { text } = render(Today, 'ios', 'es');
+    expect(text).toContain('Nada de Hogar para hoy.');
+    expect(text).not.toContain('0 de');
+  });
+  it('is not there until two areas are in use', () => {
+    appStore.upsertActivity({ ...newDraft('mail', '2026-08-01'), name: 'Mail', reminder: null, freq: { type: 'daily' } });
+    for (const screen of [Today, Month, Stats]) {
+      render(screen, 'ios', 'en');
+      expect(pressables.some((p) => p.testID?.startsWith('area-'))).toBe(false);
+    }
+  });
+  it('is set in the editor with a tap and taken away with another', () => {
+    route.params = { id: 'read' };
+    const { text } = render(Editor, 'ios', 'es');
+    expect(text).toContain('ÁREA Salud Mente Hogar Trabajo Gente Ocio Opcional. Cuando uses dos, Hoy, Mes y Estadísticas pueden mostrar una a la vez.');
+    expect(pressables.filter((p) => p.testID?.startsWith('editor-area-'))).toHaveLength(6);
+    route.params = {};
+  });
+  it('compares the areas in the advanced stats, once there are two', () => {
+    pro.on = true;
+    const { text, html } = render(Advanced, 'ios', 'es');
+    expect(text).toContain('Por área Salud 1 actividad');
+    expect(html).toMatch(/aria-label="Trabajo, 1 actividad · \d+ de \d+[^"]*, 50%"/);
+    expect(text.indexOf('Salud')).toBeLessThan(text.indexOf('Trabajo'));
+    expect(text.indexOf('Trabajo')).toBeLessThan(text.indexOf('Sin área'));
+    for (const id of ['gym', 'mail']) appStore.deleteActivity(id);
+    expect(render(Advanced, 'ios', 'es').text).not.toContain('Por área');
+  });
+});
+
+describe('A reminder that learns the hour (TR-171)', () => {
+  const at = (date: string, time: string) => {
+    vi.setSystemTime(new Date(`${date}T${time}:00`));
+    appStore.refreshToday();
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    appStore.upsertActivity({ ...newDraft('gym', '2026-08-01'), name: 'Gym', reminder: '08:00', freq: { type: 'daily' } });
+    for (let day = 20; day <= 26; day++) {
+      at(`2026-08-${day}`, '19:10');
+      appStore.setLog('gym', `2026-08-${day}`, 'done');
+    }
+  });
+  afterEach(() => {
+    appStore.deleteActivity('gym');
+    hideToast();
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`offers on Today to move it near when the activity is logged, and moves it (${os})`, () => {
+      expect(render(Today, os, 'en').text).toContain('You usually log Gym around 19:10, and its reminder comes at 08:00. Move it to 19:00 Not now');
+      expect(render(Today, os, 'es').text).toContain('Sueles marcar Gym hacia las 19:10, y su recordatorio llega a las 08:00. Moverlo a las 19:00 Ahora no');
+      press('Moverlo a las 19:00');
+      expect(appStore.getState().activities.find((a) => a.id === 'gym')?.reminder).toBe('19:00');
+      expect(currentToast()).toBe('Recordatorio movido a las 19:00');
+      expect(appStore.getState().hours.gym).toBeUndefined(); // learned again against the new time
+      expect(render(Today, os, 'es').text).not.toContain('Sueles marcar');
+    });
+  }
+  it('puts the offer away with "Not now", the reminder as it was', () => {
+    render(Today, 'ios', 'en');
+    press('Not now');
+    expect(render(Today, 'ios', 'en').text).not.toContain('You usually log');
+    expect(appStore.getState().activities.find((a) => a.id === 'gym')?.reminder).toBe('08:00');
+  });
+  it('learns from a day marked on the day itself alone, never from one edited later, skipped or emptied', () => {
+    const known = () => Object.keys(appStore.getState().hours.gym?.at ?? {}).length;
+    expect(known()).toBe(7);
+    appStore.setLog('gym', '2026-08-10', 'done');
+    expect(known()).toBe(7);
+    appStore.setLog('gym', '2026-08-26', 'skip');
+    expect(known()).toBe(6);
+  });
+  it('is on the phone alone: in no backup', () => {
+    expect(JSON.stringify(appStore.snapshot())).not.toContain('19:10');
+  });
+});
+
+describe('Pauses (TR-167)', () => {
+  // Days with nothing to do, to be reminded of or to count: their screen, Today's card, Month's days and its row menu.
+  let Pauses: ComponentType;
+  beforeAll(async () => {
+    Pauses = (await import('../../app/pauses')).default;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-27T12:00:00'));
+    appStore.refreshToday();
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+    appStore.refreshToday();
+  });
+  beforeEach(() => {
+    for (const [id, name] of [['walk', 'Walk'], ['read', 'Read']] as const) appStore.upsertActivity({ ...newDraft(id, '2026-08-01'), name, reminder: null, freq: { type: 'daily' } });
+  });
+  afterEach(() => {
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+  const pausesOf = (id: string) => appStore.getState().activities.find((a) => a.id === id)?.pauses ?? [];
+  /** The chips chosen on the screen as it was drawn. */
+  const chosen = (html: string) => [...html.matchAll(/<button aria-label="([^"]+)"[^>]*aria-selected="true"|<button role="button" aria-selected="true" aria-label="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+
+  for (const os of ['ios', 'android'] as const) {
+    it(`opens from Settings and offers every activity for a week, from today (${os})`, () => {
+      render(Settings, os, 'en');
+      press('Pauses');
+      expect(route.navigated).toEqual(['/pauses']);
+      const { text, html } = render(Pauses, os, 'en');
+      expect(text).toContain('Paused days are not due, send no reminder and do not count, for or against you.');
+      expect(text).toContain('Paused Aug 27 to Sep 2');
+      expect(chosen(html)).toEqual(['All', 'Walk', 'Read', '1 week']);
+      pressId('pause-create');
+      expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-27', to: '2026-09-02' }], [{ from: '2026-08-27', to: '2026-09-02' }]]);
+      expect(currentToast()).toBe('Pause saved');
+    });
+  }
+  it('lists the ones on now, to come and over, the past ones asking before they are taken away', () => {
+    appStore.pauseActivities(['walk'], { from: '2026-08-25', to: null });
+    appStore.pauseActivities(['walk', 'read'], { from: '2026-08-10', to: '2026-08-12' });
+    appStore.pauseActivities(['read'], { from: '2026-09-10', to: '2026-09-10' });
+    const { text } = render(Pauses, 'ios', 'es');
+    expect(text).toContain('EN PAUSA Walk desde el 25 ago Reanudar PRÓXIMAS Read el 10 sep Quitar');
+    expect(text).toContain('ANTERIORES Todas del 10 ago al 12 ago Quitar');
+    pressId('pause-remove-2026-08-10');
+    expect(alerts[0]).toMatchObject({ title: '¿Quitar esta pausa?', body: 'Sus días vuelven a tocar, también los que ya pasaron.' });
+    expect(pausesOf('read')).toHaveLength(2); // nothing yet
+    tapAlert('Quitar');
+    expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-25', to: null }], [{ from: '2026-09-10', to: '2026-09-10' }]]);
+    render(Pauses, 'ios', 'es');
+    pressId('pause-remove-2026-09-10'); // to come: nothing of it has happened
+    pressId('pause-resume-2026-08-25');
+    expect([pausesOf('walk'), pausesOf('read')]).toEqual([[{ from: '2026-08-25', to: '2026-08-26' }], []]);
+  });
+  it('says what is paused on Today, with a way to resume, and speaks of no free day when everything is', () => {
+    appStore.pauseActivities(['walk'], { from: '2026-08-26', to: '2026-08-30' });
+    const some = render(Today, 'android', 'en').text;
+    expect(some).toContain('0 of 1 done');
+    expect(some).toContain('PAUSED NOW Walk · until Aug 30 Resume');
+    expect(some).not.toContain('Everything is paused');
+    appStore.pauseActivities(['read'], { from: '2026-08-27', to: null });
+    const all = render(Today, 'android', 'en').text;
+    expect(all).toContain('PAUSED NOW Everything is paused. Nothing to do until you are back. Read · until you resume Resume Walk · until Aug 30 Resume');
+    expect(all).not.toContain(t('today.freeDay', undefined, 'en').toUpperCase());
+    press('Resume Walk');
+    expect(pausesOf('walk')).toEqual([{ from: '2026-08-26', to: '2026-08-26' }]);
+    expect(currentToast()).toBe('Resumed');
+    expect(render(Today, 'android', 'en').text).toContain('0 of 1 done');
+  });
+  it('names a paused day in Month, on its cell, in the legend and to a tap, and changes nothing', () => {
+    expect(render(Month, 'ios', 'es').text).not.toContain('en pausa'); // the legend names it only in a month that has one
+    appStore.pauseActivities(['walk'], { from: '2026-08-10', to: '2026-08-12' });
+    const { text, html } = render(Month, 'ios', 'es');
+    expect(text).toContain('no toca en pausa');
+    expect(html).toContain('Walk, 11 ago: en pausa');
+    press('Walk, 11 ago: en pausa');
+    expect(currentToast()).toBe('En pausa el martes 11');
+    expect(appStore.getState().logs['walk|2026-08-11']).toBeUndefined();
+  });
+  it("pauses from a Month row's menu, with that activity chosen, and resumes it at once", () => {
+    const menu = () => createElement(MonthRowMenu, { activity: appStore.getState().activities.find((a) => a.id === 'walk')!, y: 2026, m: 8, onClose: () => {} });
+    render(menu, 'ios', 'en');
+    press('Pause');
+    expect(route.navigated).toEqual([{ pathname: '/pauses', params: { activity: 'walk' } }]);
+    route.params = { activity: 'walk' };
+    expect(chosen(render(Pauses, 'ios', 'en').html)).toEqual(['Walk', '1 week']);
+    pressId('pause-create');
+    expect([pausesOf('walk').length, pausesOf('read').length]).toEqual([1, 0]);
+    route.params = {};
+    expect(render(menu, 'ios', 'en').text).toBe('Walk Edit Resume Archive View stats');
+    press('Resume');
+    expect(pausesOf('walk')).toEqual([]); // it began today
+  });
+  it('has nothing to offer before there is an activity', () => {
+    for (const id of ['walk', 'read']) appStore.setArchived(id, true);
+    const { text } = render(Pauses, 'ios', 'en');
+    expect(text).toContain('Create an activity to be able to pause it.');
+    expect(pressables.some((p) => p.testID === 'pause-create')).toBe(false);
+  });
+});
+
+describe('The health link (TR-101)', () => {
+  // "Complete it from Health" in the editor, and a day it logged on Today and Month. A Pro feature of a build made with
+  // EXPO_PUBLIC_HEALTH=1: no store build is, so the store's screens say nothing of it.
+  const OSES = ['ios', 'android'] as const;
+  const STORE = { ios: { en: 'Health', es: 'Salud' }, android: { en: 'Health Connect', es: 'Health Connect' } } as const;
+  const title = (os: 'ios' | 'android', lang: Lang) => t('health.title', { store: STORE[os][lang] }, lang);
+  /** What a screen says, less the name of one area of life (TR-169), which is also "Health" / "Salud": its chip in the editor. */
+  const butTheArea = (text: string) => text.replace(new RegExp(LANGS.map((lang) => `\\b${t('areas.health', undefined, lang)}\\b`).join('|')), '');
+  const ANY_HEALTH = /Health|Salud\b/;
+  const today = () => appStore.getState().today;
+  const save = (over: Partial<Activity> = {}) => appStore.upsertActivity({ ...newDraft('walk', addDays(today(), -5)), name: 'Walk', freq: { type: 'daily' }, ...over });
+  const logged = (over: Partial<Log> = {}) => appStore.logFromHealth([{ activityId: 'walk', date: today(), state: 'done', origin: 'health', ...over }]);
+  /** The editor of "Walk", linked to a goal, with what the phone's health store says of it. */
+  const editing = (os: 'ios' | 'android', lang: Lang, link: HealthLink | null, status?: HealthStatus, over: Partial<Activity> = {}) => {
+    save({ health: link, ...over });
+    if (link && status) setHealthStatus(link.metric, status);
+    route.params = { id: 'walk' };
+    return render(Editor, os, lang);
+  };
+  const pressId = (testID: string) => pressables.find((p) => p.testID === testID)!.onPress!();
+  beforeEach(() => { health.build = true; pro.on = true; });
+  afterEach(() => {
+    health.build = false;
+    health.asked = [];
+    pro.on = false;
+    hideToast();
+    appStore.setLog('walk', today(), null);
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of OSES) {
+    for (const lang of LANGS) {
+      it(`is nowhere in a store build, Pro or not, linked in a backup or not (${os}, ${lang})`, () => {
+        health.build = false;
+        for (const on of [true, false]) {
+          pro.on = on;
+          expect(butTheArea(editing(os, lang, { metric: 'steps', goal: 8000 }, 'ready').text)).not.toMatch(ANY_HEALTH);
+          expect(pressables.filter((p) => p.testID?.startsWith('health'))).toEqual([]);
+        }
+      });
+      it(`offers the three goals, none chosen, once the build carries it (${os}, ${lang})`, () => {
+        const { text } = editing(os, lang, null);
+        expect(text).toContain(title(os, lang));
+        expect(text).toContain(t('health.help', { store: STORE[os][lang], n: 3 }, lang));
+        const chips = pressables.filter((p) => p.testID?.startsWith('health-'));
+        expect(chips.map((p) => [p.testID, p.label])).toEqual((['none', 'steps', 'workout', 'sleep'] as const).map((m) => [`health-${m}`, t(`health.${m}`, undefined, lang)]));
+        // Nothing is asked of the system, or said about it, until one is picked.
+        expect(text).not.toContain(t('health.private', undefined, lang));
+        expect(health.asked).toEqual([]);
+        expect(text.slice(text.indexOf(title(os, lang)))).not.toMatch(PURCHASE_WORDS);
+      });
+      it(`says the goal, and what to do when nothing arrives, in the platform's own words (${os}, ${lang})`, () => {
+        const { text } = editing(os, lang, { metric: 'sleep', goal: 7.5 }, 'ready');
+        expect(text).toContain(`${lang === 'es' ? '7,5' : '7.5'} + ${t('health.sleepGoal', undefined, lang)}`);
+        expect(text).toContain(t('health.private', undefined, lang));
+        // iOS never says whether reading was refused, so the app says where to look, and claims nothing.
+        expect(text).toContain(t(os === 'ios' ? 'health.nothingIos' : 'health.nothingAndroid', undefined, lang));
+        expect(text.includes('Health Connect')).toBe(os === 'android');
+      });
+    }
+    it(`asks the system for a metric as it is picked, for that one alone (${os})`, async () => {
+      editing(os, 'en', null);
+      pressId('health-workout');
+      await settle();
+      expect(health.asked).toEqual(['workout']);
+      pressId('health-none'); // already so
+      await settle();
+      expect(health.asked).toHaveLength(1);
+    });
+  }
+
+  it('is not drawn at all on iOS without Pro, and locked on Android, where a tap leads to Settings', () => {
+    pro.on = false;
+    for (const lang of LANGS) {
+      expect(butTheArea(editing('ios', lang, { metric: 'steps', goal: 8000 }, 'ready').text)).not.toMatch(ANY_HEALTH);
+      const { text } = editing('android', lang, null);
+      expect(text).toContain(`${title('android', lang)} ${t('health.lockedHelp', undefined, lang)} Pro`);
+      expect(pressables.filter((p) => p.testID?.startsWith('health')).map((p) => p.testID)).toEqual(['health-locked']);
+    }
+    pressId('health-locked');
+    expect({ alerts, backs: route.backs, pushed: route.pushed }).toEqual({ alerts: [], backs: 1, pushed: ['/(tabs)/settings'] });
+  });
+  it('is left out of the first activity, a guided step', () => {
+    route.params = { first: '1', name: 'Walk' };
+    expect(butTheArea(render(Editor, 'ios', 'en').text)).not.toMatch(ANY_HEALTH);
+  });
+  it('changes the goal by the steps of its metric, and says what a shorter workout and the number do', () => {
+    const changes: unknown[] = [];
+    const section = (over: Partial<Activity>) => function Harness() {
+      return createElement(HealthSection, { activity: { ...newDraft('walk', today()), ...over }, onChange: (link) => changes.push(link), onLocked: () => {} });
+    };
+    render(section({ health: { metric: 'steps', goal: 8000 } }), 'ios', 'en');
+    press('steps in the day +');
+    const workout = render(section({ health: { metric: 'workout', goal: 20 }, record: 'minutes', minimal: 'Stretch' }), 'ios', 'en').text;
+    press('min in one workout −');
+    expect(changes).toEqual([{ metric: 'steps', goal: 8500 }, { metric: 'workout', goal: 15 }]);
+    expect(workout).toContain('A shorter one counts as the minimum. The day also keeps the number Health gives.');
+    const pages = render(section({ health: { metric: 'steps', goal: 8000 }, record: 'amount', unit: 'pages', minimal: '1 page' }), 'ios', 'en').text;
+    expect(pages).not.toContain('keeps the number');
+    expect(pages).not.toContain('counts as the minimum');
+    pressId('health-none');
+    expect(changes.at(-1)).toBeNull();
+  });
+  it('offers the step that is left: the question again, Health Connect itself, or Google Play', () => {
+    const link = { metric: 'steps', goal: 8000 } as const;
+    const buttons = () => pressables.filter((p) => ['health-allow', 'health-open', 'health-install'].includes(p.testID ?? '')).map((p) => p.label);
+    expect(editing('android', 'en', link, 'install').text).toContain("Health Connect isn't on this phone or needs an update.");
+    expect(buttons()).toEqual(['Open Google Play']);
+    expect(editing('android', 'es', link, 'ask').text).toContain('Health Connect aún no le deja leer este dato a TraceRoutine.');
+    expect(buttons()).toEqual(['Permitir', 'Abrir Health Connect']);
+    editing('ios', 'en', link, 'ask');
+    expect(buttons()).toEqual(['Allow']);
+    expect(editing('ios', 'en', link, 'unavailable').text).toContain("Health isn't available on this device.");
+    expect(buttons()).toEqual([]);
+  });
+
+  for (const os of OSES) {
+    for (const lang of LANGS) {
+      it(`says quietly that a day came from it, on Today, on Month and in its sheet, until the user taps it (${os}, ${lang})`, async () => {
+        const from = `${lang === 'es' ? 'por' : 'from'} ${STORE[os][lang]}`;
+        save({ health: { metric: 'steps', goal: 8000 } });
+        await logged();
+        const row = () => pressables.find((p) => p.testID === 'row-walk')!.label!;
+        const cell = () => pressables.find((p) => p.testID === `cell-walk-${today()}`)!.label!;
+        const sheet = () => render(() => createElement(LogSheet, { activity: appStore.getState().activities[0], date: today(), mode: 'full', visible: true, onClose: () => {} }), os, lang).text;
+        const { text } = render(Today, os, lang);
+        expect(text).toContain(from);
+        expect(row()).toContain(from);
+        render(Month, os, lang);
+        expect(cell()).toMatch(new RegExp(`${t('states.done', undefined, lang)}.* · ${from}$`));
+        expect(sheet()).toContain(t('health.logged', { from }, lang));
+        // A tap on Today undoes it, as any done day; done again, it is the user's.
+        render(Today, os, lang);
+        pressId('check-walk');
+        expect(appStore.getState().logs[`walk|${today()}`]).toBeUndefined();
+        render(Today, os, lang);
+        pressId('check-walk');
+        expect(appStore.getState().logs[`walk|${today()}`]).toMatchObject({ state: 'done' });
+        for (const screen of [Today, Month]) expect(render(screen, os, lang).text).not.toContain(from);
+        expect(cell()).not.toContain(from);
+        expect(sheet()).not.toContain(from);
+      });
+    }
+  }
+  it('draws the day as any other: the same cell, done or minimum', async () => {
+    save({ minimal: 'Round the block', health: { metric: 'workout', goal: 20 } });
+    for (const state of ['done', 'min'] as const) {
+      await logged({ state });
+      const theirs = render(Month, 'ios', 'en').html.replaceAll(' · from Health', '');
+      appStore.setLog('walk', today(), state);
+      expect(render(Month, 'ios', 'en').html).toBe(theirs);
+    }
+  });
 });
 
 describe('Month with no activity (TR-73)', () => {
@@ -4977,6 +5569,20 @@ describe('The advanced stats (TR-97)', () => {
       });
     }
     for (const os of ['ios', 'android'] as const) {
+      it(`in a build that sells Pro is locked on both platforms, and a tap leads to the Pro screen (${os}, TR-96)`, () => {
+        setKeysForTests({ ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' });
+        try {
+          const { text } = render(Stats, os, 'en');
+          expect(text).toContain(`${t('advanced.title', undefined, 'en')} ${t('advanced.entryHelp', undefined, 'en')} ${t('advanced.proTag', undefined, 'en')}`);
+          press(entry('en', true));
+          expect(route.navigated).toEqual(['/pro']);
+          expect(route.pushed).toEqual([]);
+        } finally {
+          setKeysForTests(null);
+        }
+      });
+    }
+    for (const os of ['ios', 'android'] as const) {
       it(`opens the advanced stats with Pro, with no tag (${os})`, () => {
         pro.on = true;
         const { text } = render(Stats, os, 'en');
@@ -5863,6 +6469,12 @@ describe('Routines (TR-94)', () => {
       expect(route.navigated).toEqual([]);
       expect(routines().map((r) => r.name)).toEqual(['Morning', 'Lift']);
     });
+    it("says when a routine's reminder comes, in its row (TR-170)", () => {
+      appStore.upsertRoutine({ ...morning, reminder: '07:30' });
+      expect(render(Routines, 'ios', 'en').text).toContain('Morning 3 steps · 25 min · reminder at 07:30');
+      expect(labels()).toContain('Morning, 3 steps, 25 min, reminder at 07:30');
+      expect(render(Routines, 'android', 'es').text).toContain('recordatorio a las 07:30');
+    });
     it('says how to change the order only when there is more than one, and counts no archived activity among the steps', () => {
       appStore.upsertRoutine(morning);
       appStore.setArchived('read', true);
@@ -5911,6 +6523,16 @@ describe('Routines (TR-94)', () => {
   });
 
   describe('a routine being made', () => {
+    it('offers one reminder for the whole routine, off at first, and says its steps then send none of their own (TR-170)', () => {
+      for (const os of ['ios', 'android'] as const) {
+        for (const lang of LANGS) {
+          const { text, html } = render(RoutineScreen, os, lang);
+          expect(text).toContain(t('routines.reminderHelp', undefined, lang));
+          expect(html).toContain(`aria-label="${t('editor.reminder', undefined, lang)}"`);
+          expect(html).not.toMatch(/aria-checked="true"/);
+        }
+      }
+    });
     for (const os of ['ios', 'android'] as const) {
       for (const lang of LANGS) {
         it(`opens empty, with the activities it can take, archived ones left out (${os}, ${lang})`, () => {
@@ -6593,5 +7215,505 @@ describe('A routine beside the rest of 1.1 (TR-94 with TR-98, TR-95 and TR-97)',
         expect(parsed.ok && [parsed.backup.activities.length, parsed.backup.logs.length, parsed.backup.dailyNotes.length, parsed.backup.routines], os).toEqual([3, 1, 1, [morning]]);
       }
     });
+  });
+});
+
+describe('TraceRoutine Pro, where the build sells it (TR-96)', () => {
+  // A build sells Pro on a platform when src/purchases/revenuecat.json holds that store's key. With none the app is
+  // what it was: nothing about Pro on iOS, the "Let me know when it's ready" card on Android, and no Pro screen. With a
+  // key, as the repository has both since 2026-12-24: the card leads to the Pro screen, which offers the store's two
+  // plans at the store's prices, a restore, and for someone who has Pro what they have. Only the store is a stand-in
+  // here, and the keys are made-up ones but in the last block, which draws the repository's own build.
+  const OSES = ['ios', 'android'] as const;
+  const KEYS = { ios: 'appl_TestKeyForTheAppStore', android: 'goog_TestKeyForGooglePlay' };
+  const PLANS: Plan[] = [
+    { id: 'annual', product: 'app.traceroutine.pro.annual', price: 'US$19.99', trial: { n: 7, unit: 'day' } },
+    { id: 'monthly', product: 'app.traceroutine.pro.monthly', price: 'US$2.99', trial: null },
+  ];
+  const YEAR: Owned = { until: '2027-12-20', renews: true, trial: false, manageUrl: null };
+  // Pro with no end: no plan the app sells (owner decision 2026-12-25), only what a store may still hold for an account.
+  const FOREVER: Owned = { until: null, renews: false, trial: false, manageUrl: null };
+  const shop = { plans: PLANS as Plan[], owned: null as Owned | null, nextBuy: { status: 'cancelled' } as Outcome, nextRestore: { status: 'none' } as Outcome, buys: [] as string[], asked: 0 };
+  const billing: Billing = {
+    owned: async () => shop.owned,
+    plans: async () => { shop.asked += 1; return shop.plans; },
+    buy: async (id) => { shop.buys.push(id); return shop.nextBuy; },
+    restore: async () => shop.nextRestore,
+    listen: () => () => {},
+  };
+  const opened: string[] = [];
+  const realOpen = reactNativeStub.Linking.openURL;
+  let stop: () => void = () => {};
+  /**
+   * The app started on `os` in a build with both stores' keys, the store asked for its plans as the Pro screen asks.
+   * `keys` null is the repository's own file.
+   */
+  const sell = async (os: 'ios' | 'android', keys: typeof KEYS | null = KEYS) => {
+    stop();
+    platform.OS = os;
+    setKeysForTests(keys);
+    stop = startPurchases(os, { addEventListener: () => ({ remove: () => {} }) }, () => billing);
+    await settle();
+    await loadPlans();
+  };
+  const storeOf = (os: string) => (os === 'ios' ? 'App Store' : 'Google Play');
+  const today = () => appStore.getState().today;
+  /** Every string of the dictionary's `section`, the stores' own names apart. */
+  const stringKeysUnder = (section: string) => stringKeys().filter((key) => key.startsWith(`${section}.`) && !/\.store(?:Ios|Android)$/.test(key));
+  const events: [string, unknown][] = [];
+  beforeAll(() => {
+    setAnalyticsSink({ track: (event, props) => { events.push([event, props]); } });
+    (reactNativeStub.Linking as { openURL: (url: string) => Promise<void> }).openURL = async (url: string) => { opened.push(url); };
+  });
+  afterAll(() => {
+    setAnalyticsSink({ track: () => {} });
+    reactNativeStub.Linking.openURL = realOpen;
+  });
+  afterEach(() => {
+    stop();
+    stop = () => {};
+    setKeysForTests(null);
+    appStore.setBoughtPro(false);
+    pro.on = false;
+    widget.linked = false;
+    Object.assign(shop, { plans: PLANS, owned: null, nextBuy: { status: 'cancelled' }, nextRestore: { status: 'none' }, buys: [], asked: 0 });
+    opened.length = 0;
+    events.length = 0;
+    hideToast();
+  });
+
+  describe("the repository's own build, with both stores' keys", () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`has the Pro screen, and Settings' card leads to it with no "Let me know when it's ready" (${os}, ${lang})`, async () => {
+          await sell(os, null);
+          const screen = render(Pro, os, lang).text;
+          expect(screen).not.toContain(t('notFound.body', undefined, lang));
+          expect(screen).toContain(t('pro.restore', undefined, lang));
+          const { text } = render(Settings, os, lang);
+          expect(text).toContain(`TraceRoutine Pro ${t('settings.proBodySold', undefined, lang)}`);
+          for (const key of ['settings.notifyMe', 'settings.proNotified', 'settings.proBody']) expect(text, key).not.toContain(t(key, undefined, lang));
+          press(t('settings.proSee', undefined, lang));
+          expect(route.navigated).toEqual(['/pro']);
+        });
+      }
+    }
+  });
+
+  describe('a build with no key', () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`has no Pro screen: a link to it shows what any link the app has no screen for shows (${os}, ${lang})`, () => {
+          const { text } = render(Pro, os, lang);
+          expect(text).toBe(`${t('notFound.body', undefined, lang)} ${t('notFound.goToday', undefined, lang)}`);
+          expect(text).not.toMatch(/\bPro\b/);
+        });
+      }
+    }
+    it('Settings is what it was: no Pro card on iOS, and on Android the card that takes a "Let me know when it\'s ready"', () => {
+      expect(render(Settings, 'ios', 'en').text).not.toMatch(/\bPro\b/);
+      const android = render(Settings, 'android', 'en').text;
+      expect(android).toContain(`${t('settings.proBody', undefined, 'en')} ${t('settings.freeLimit', { limit: 5, left: 5 }, 'en')} ${t('settings.notifyMe', undefined, 'en')}`);
+      expect(android).not.toContain(t('settings.proSee', undefined, 'en'));
+      expect(pressables.some((p) => p.testID === 'settings-pro')).toBe(false);
+    });
+  });
+
+  describe("Settings' Pro card", () => {
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`says what Pro is in a line, how much of the free limit is left, and leads to the Pro screen (${os}, ${lang})`, async () => {
+          await sell(os);
+          appStore.upsertActivity({ ...newDraft('one', today()), name: 'One' });
+          try {
+            const { text } = render(Settings, os, lang);
+            expect(text).toContain(`TraceRoutine Pro ${t('settings.proBodySold', undefined, lang)} ${t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: 4 }, lang)} ${t('settings.proSee', undefined, lang)}`);
+            // Nothing is promised for later where it can be had now.
+            for (const key of ['settings.notifyMe', 'settings.proNotified', 'settings.proBody']) expect(text, key).not.toContain(t(key, undefined, lang));
+            press(t('settings.proSee', undefined, lang));
+            expect(route.navigated).toEqual(['/pro']);
+            expect(events).toEqual([]); // no "interest" where there is a purchase
+          } finally {
+            appStore.deleteActivity('one');
+          }
+        });
+        it(`with Pro says so, with no counter of a limit that is gone (${os}, ${lang})`, async () => {
+          await sell(os);
+          pro.on = true;
+          const { text } = render(Settings, os, lang);
+          expect(text).toContain(`TraceRoutine Pro ${t('settings.proOwned', undefined, lang)} ${t('settings.proSee', undefined, lang)}`);
+          expect(text).not.toContain(t('settings.freeLimit', { limit: FREE_ACTIVE_LIMIT, left: 5 }, lang).split('—')[0]!.trim());
+          press(t('settings.proSee', undefined, lang));
+          expect(route.navigated).toEqual(['/pro']);
+        });
+      }
+    }
+  });
+
+  describe('the Pro screen', () => {
+    const buyTrial = (lang: Lang) => t('pro.buyTrial', undefined, lang);
+    for (const os of OSES) {
+      for (const lang of LANGS) {
+        it(`offers the year and the month at the store's prices, the year chosen, with what the button commits to said above it, and nothing as one payment (${os}, ${lang})`, async () => {
+          await sell(os);
+          const { text, html } = render(Pro, os, lang);
+          const yearly = `${t('pro.planAnnual', undefined, lang)} ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}`;
+          const monthly = `${t('pro.planMonthly', undefined, lang)} ${t('pro.priceMonthly', { price: 'US$2.99' }, lang)}`;
+          const terms = `${t('pro.termsTrial', undefined, lang)} ${t('pro.termsAnnual', { price: 'US$19.99', store: storeOf(os) }, lang)}`;
+          expect(text).toContain(`${t('settings.pro', undefined, lang)} ${t('pro.lead', undefined, lang)} ${t('pro.benefitsTitle', undefined, lang).toUpperCase()} ${t('pro.benefitActivities', { limit: FREE_ACTIVE_LIMIT }, lang)}`);
+          expect(text).toContain(`${yearly} ${monthly} ${terms} ${buyTrial(lang)} ${t('pro.restore', undefined, lang)}`);
+          expect(text).not.toMatch(/one payment|pago único|un solo pago|forever|para siempre|lifetime/i);
+          // The two plans are radios in a named group, the first one checked.
+          expect(html).toContain(`<div aria-label="${t('pro.plansLabel', undefined, lang)}"`);
+          expect(html).toContain(`<button aria-label="${t('pro.planAnnual', undefined, lang)}, ${tCount('pro.trialDays', 7, { price: 'US$19.99' }, lang)}" role="radio" aria-checked="true" aria-selected="true"`);
+          expect(html).toContain(`<button aria-label="${t('pro.planMonthly', undefined, lang)}, ${t('pro.priceMonthly', { price: 'US$2.99' }, lang)}" role="radio" aria-checked="false" aria-selected="false"`);
+          // Every amount on screen is the store's: take its two prices out and no figure with decimals or a currency is left.
+          expect(text.replaceAll('US$19.99', '').replaceAll('US$2.99', '')).not.toMatch(/[$€£]|\d[.,]\d\d/);
+          // No pressure: no countdown, no "only today", no word that the free version is going away.
+          expect(text).not.toMatch(/only today|last chance|hurry|solo hoy|última oportunidad|apúrate/i);
+          expect(pressables.find((p) => p.testID === 'pro-buy')).toMatchObject({ label: buyTrial(lang), disabled: false });
+        });
+        it(`a purchase turns Pro on and says so, with the haptic of a save (${os}, ${lang})`, async () => {
+          await sell(os);
+          shop.nextBuy = { status: 'owned', owned: { ...YEAR, trial: true } };
+          render(Pro, os, lang);
+          press(buyTrial(lang));
+          await settle();
+          expect(shop.buys).toEqual(['annual']);
+          expect(isBought()).toBe(true);
+          expect(currentToast()).toBe(t('pro.bought', undefined, lang));
+          expect(haptics.played).toEqual([FEEL.saved[os]]);
+        });
+        it(`a restore that finds nothing names the store account it looked in (${os}, ${lang})`, async () => {
+          await sell(os);
+          render(Pro, os, lang);
+          press(t('pro.restore', undefined, lang));
+          await settle();
+          expect(currentToast()).toBe(t('pro.restoreNone', { store: storeOf(os) }, lang));
+          expect(isBought()).toBe(false);
+          expect(haptics.played).toEqual([]);
+        });
+        it(`someone who has the year reads when it renews and can manage it; the plans are gone (${os}, ${lang})`, async () => {
+          shop.owned = YEAR;
+          await sell(os);
+          pro.on = true;
+          const { text } = render(Pro, os, lang);
+          expect(text).toContain(`${t('pro.bought', undefined, lang)} ${t('pro.ownedRenews', { date: formatFullDate('2027-12-20', lang) }, lang)} ${t('pro.manage', undefined, lang)}`);
+          expect(formatFullDate('2027-12-20', lang)).toBe(lang === 'es' ? '20 de diciembre de 2027' : 'December 20, 2027');
+          for (const key of ['pro.lead', 'pro.restore', 'pro.planAnnual', 'pro.buyTrial']) expect(text, key).not.toContain(t(key, undefined, lang));
+          expect(pressables.some((p) => p.testID === 'pro-buy')).toBe(false);
+          press(t('pro.manage', undefined, lang));
+          expect(opened).toEqual([os === 'ios' ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions']);
+        });
+      }
+    }
+
+    it('a purchase backed out of says nothing; one that failed or waits for the store says which', async () => {
+      await sell('ios');
+      for (const [outcome, toast] of [[{ status: 'cancelled' }, null], [{ status: 'failed' }, t('pro.failed', undefined, 'en')], [{ status: 'pending' }, t('pro.pending', undefined, 'en')]] as [Outcome, string | null][]) {
+        hideToast();
+        shop.nextBuy = outcome;
+        render(Pro, 'ios', 'en');
+        press('Try it free');
+        await settle();
+        expect(currentToast(), outcome.status).toBe(toast);
+        expect(isBought()).toBe(false);
+      }
+      expect(haptics.played).toEqual([]);
+    });
+    it('a restore that finds Pro turns it on', async () => {
+      await sell('android');
+      shop.nextRestore = { status: 'owned', owned: FOREVER };
+      render(Pro, 'android', 'es');
+      press(t('pro.restore', undefined, 'es'));
+      await settle();
+      expect(isBought()).toBe(true);
+      expect(currentToast()).toBe('Ya tienes TraceRoutine Pro');
+    });
+    it('names no free days the store does not offer this account: the price, and a button that says what it charges', async () => {
+      shop.plans = [{ ...PLANS[0]!, trial: null }, PLANS[1]!];
+      await sell('ios');
+      const { text } = render(Pro, 'ios', 'en');
+      expect(text).toContain('Yearly US$19.99 a year Monthly US$2.99 a month It renews each year at US$19.99 until you cancel, which you can do at any time in your App Store account. Subscribe for US$19.99 a year Restore purchases');
+      expect(text).not.toMatch(/days free|Try it free|Nothing is charged/);
+    });
+    it('with only the month on offer, sells that: what it renews at each month, and no free days', async () => {
+      shop.plans = [PLANS[1]!];
+      await sell('android');
+      const { text } = render(Pro, 'android', 'en');
+      expect(text).toContain('Monthly US$2.99 a month It renews each month at US$2.99 until you cancel, which you can do at any time in your Google Play account. Subscribe for US$2.99 a month Restore purchases');
+      expect(text).not.toContain('Yearly');
+      expect(text).not.toMatch(/days free|Try it free|Nothing is charged/);
+      press('Subscribe for US$2.99 a month');
+      await settle();
+      expect(shop.buys).toEqual(['monthly']);
+      const es = render(Pro, 'android', 'es').text;
+      expect(es).toContain('Mensual US$2.99 al mes Se renueva cada mes por US$2.99 hasta que canceles, y puedes cancelar cuando quieras en tu cuenta de Google Play. Suscribirme por US$2.99 al mes Restaurar compras');
+    });
+    it('while the store is asked says so, and when it does not answer offers to ask again; a restore is there either way', async () => {
+      await sell('ios');
+      const asking = loadPlans(); // not answered yet
+      const waiting = render(Pro, 'ios', 'en');
+      expect(waiting.text).toContain('Asking the store for its plans… Restore purchases');
+      expect(pressables.some((p) => p.testID === 'pro-buy')).toBe(false);
+      await asking;
+      shop.plans = [];
+      await loadPlans();
+      const { text } = render(Pro, 'ios', 'es');
+      expect(text).toContain(`${t('pro.unavailable', undefined, 'es')} ${t('pro.retry', undefined, 'es')} ${t('pro.restore', undefined, 'es')}`);
+      expect(text).not.toMatch(/US\$/);
+      const asked = shop.asked;
+      press(t('pro.retry', undefined, 'es'));
+      await settle();
+      expect(shop.asked).toBe(asked + 1);
+    });
+    it('Pro with no end says it does not expire and has nothing to manage; a subscription that was cancelled says when it ends', async () => {
+      shop.owned = FOREVER;
+      await sell('ios');
+      pro.on = true;
+      const forever = render(Pro, 'ios', 'en').text;
+      expect(forever).toContain("You have TraceRoutine Pro It doesn't expire. WHAT PRO ADDS");
+      expect(pressables.some((p) => p.testID === 'pro-manage')).toBe(false);
+      shop.owned = { ...YEAR, renews: false };
+      await refreshPurchases();
+      expect(render(Pro, 'ios', 'en').text).toContain("It ends on December 20, 2027 and won't renew. Manage subscription");
+      shop.owned = { ...YEAR, trial: true, manageUrl: 'https://play.google.com/store/account/subscriptions?sku=tr_pro' };
+      await refreshPurchases();
+      expect(render(Pro, 'android', 'es').text).toContain('Tus días gratis terminan el 20 de diciembre de 2027. Ese día se renueva, a menos que canceles. Administrar suscripción');
+      // The address the store gave for this account wins over the store's general page.
+      press('Administrar suscripción');
+      expect(opened).toEqual(['https://play.google.com/store/account/subscriptions?sku=tr_pro']);
+    });
+    it("links Apple's terms on iOS only, and the privacy policy in the app's language on both", async () => {
+      await sell('ios');
+      render(Pro, 'ios', 'en');
+      press('Terms of use');
+      press('Privacy policy');
+      expect(opened).toEqual(['https://www.apple.com/legal/internet-services/itunes/dev/stdeula/', privacyPolicyUrl('en')]);
+      opened.length = 0;
+      await sell('android');
+      const { text } = render(Pro, 'android', 'es');
+      expect(text).not.toContain(t('pro.terms', undefined, 'es'));
+      press(t('pro.privacy', undefined, 'es'));
+      expect(opened).toEqual([privacyPolicyUrl('es')]);
+    });
+    it('lists only what the build in hand has: the widget where its module is, never a frequency', async () => {
+      await sell('ios');
+      const plain = render(Pro, 'ios', 'en').text;
+      expect(plain).toContain('As many active activities as you want (free: up to 5) Templates: a whole routine created in one step Advanced stats: activities compared, the year month by month Your month shared as an image, as often as you like Yearly');
+      for (const key of ['pro.benefitWidget', 'pro.benefitHealth', 'pro.benefitNoAds']) expect(plain, key).not.toContain(t(key, undefined, 'en'));
+      widget.linked = true;
+      expect(render(Pro, 'ios', 'en').text).toContain('as often as you like The home screen widget: your week or your month Yearly');
+      expect(plain.slice(plain.indexOf('WHAT PRO ADDS'), plain.indexOf('Yearly'))).not.toMatch(/frequenc/i);
+    });
+    it('goes back to where it was opened from, or to Settings when it was opened alone', async () => {
+      await sell('android');
+      render(Pro, 'android', 'en');
+      press('Back');
+      expect(route.backs).toBe(1);
+      route.canGoBack = false;
+      render(Pro, 'android', 'en');
+      press('Back');
+      expect(route.replaced).toEqual(['/(tabs)/settings']);
+    });
+    it('writes no amount of its own: the dictionaries hold no price, no currency and no number of free days', () => {
+      for (const lang of LANGS) {
+        for (const key of stringKeysUnder('pro')) {
+          const text = t(key, undefined, lang);
+          expect(text, `${key} (${lang})`).not.toMatch(/[$€£]|\bUS\b|\bUSD\b|\d+[.,]\d\d|\b(?:7|14|30)\b/);
+        }
+      }
+    });
+  });
+});
+
+describe('An activity another Trace app asks for (docs/trace-family-v1.md §2)', () => {
+  // TraceObjective's link for an action of a goal, as expo-router hands its query to the editor.
+  const fromObjective = { name: 'Ensayar en voz alta 10 min', ref: 'to:g1:a1', v: '1', days: '1,3,6', time: '18:00', from: 'traceobjective' };
+  const constants = () => import('expo-constants').then((m) => m.default as unknown as { expoConfig: { extra?: Record<string, unknown> } });
+  const events: { event: string; props?: unknown }[] = [];
+  beforeAll(() => setAnalyticsSink({ track: (event, props) => { events.push({ event, props }); } }));
+  afterAll(() => setAnalyticsSink({ track: () => {} }));
+  beforeEach(async () => {
+    const { resetLinked } = await import('../family/client');
+    resetLinked();
+    linking.installed.clear();
+  });
+  afterEach(async () => {
+    hideToast();
+    events.length = 0;
+    pro.on = false;
+    experiment.editor = 'form';
+    templatesFlow.reset();
+    delete (await constants()).expoConfig.extra;
+    for (const a of appStore.getState().activities) appStore.deleteActivity(a.id);
+  });
+
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`fills the editor in, says Create goes back, and hands the new activity's id back once (${os}, ${lang})`, async () => {
+        notifications.granted = true;
+        linking.installed.add('traceobjective');
+        route.params = fromObjective;
+        const { html, text } = render(Editor, os, lang);
+        expect(html).toContain('value="Ensayar en voz alta 10 min"');
+        expect(text).toContain(t('editor.backTo', { app: 'TraceObjective' }, lang));
+        press(t('editor.create', undefined, lang));
+        await settle();
+        const [created] = appStore.getState().activities;
+        expect(created).toMatchObject({ name: 'Ensayar en voz alta 10 min', reminder: '18:00', freq: { type: 'weekdays', days: [1, 3, 6] }, family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+        expect(linking.opened).toEqual([`traceobjective://family/linked?app=traceroutine&ref=to%3Ag1%3Aa1&id=${created.id}&v=1`]);
+        expect(currentToast()).toBe(t('editor.created', undefined, lang));
+        // Nothing about the family reaches the analytics: create_activity is as for any other activity.
+        expect(JSON.stringify(events)).not.toMatch(/objective|family|to:g1/i);
+      });
+    }
+  }
+  it('sends nothing on Cancel, and nothing from a link without the contract, which still fills in the name', async () => {
+    notifications.granted = true;
+    linking.installed.add('traceobjective');
+    route.params = fromObjective;
+    render(Editor, 'android', 'en');
+    press(t('editor.cancel', undefined, 'en'));
+    await settle();
+    expect(linking.opened).toEqual([]);
+    expect(appStore.getState().activities).toEqual([]);
+
+    route.params = { ...fromObjective, v: '2' };
+    const { html, text } = render(Editor, 'android', 'en');
+    expect(html).toContain('value="Ensayar en voz alta 10 min"');
+    expect(text).not.toContain(t('editor.backTo', { app: 'TraceObjective' }, 'en'));
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(appStore.getState().activities[0]).not.toHaveProperty('family');
+    expect(appStore.getState().activities[0].freq.type).toBe('everyN'); // a new activity's rule, as before the contract
+    expect(linking.opened).toEqual([]);
+  });
+  it('sends nothing when Create stops at the active limit', async () => {
+    notifications.granted = true;
+    linking.installed.add('traceobjective');
+    for (let i = 0; i < 20; i++) appStore.upsertActivity({ ...newDraft(`n${i}`, appStore.getState().today), name: `N${i}`, freq: { type: 'daily' } });
+    route.params = fromObjective;
+    render(Editor, 'android', 'en');
+    press(t('editor.create', undefined, 'en'));
+    await settle();
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(appStore.getState().activities.some((a) => a.family)).toBe(false);
+    expect(linking.opened).toEqual([]);
+  });
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`offers to open the app it came from on its own editor, in that app's build (${os}, ${lang})`, async () => {
+        appStore.upsertActivity({ ...newDraft('a_tm', appStore.getState().today), name: 'Escalas', family: { app: 'mastery', ref: 'tm:sk_7', scheme: 'tracemastery-qa' } });
+        linking.installed.add('tracemastery-qa');
+        route.params = { id: 'a_tm', v: '1' };
+        render(Editor, os, lang);
+        press(t('editor.openIn', { app: 'TraceMastery' }, lang));
+        await settle();
+        expect(linking.opened).toEqual(['tracemastery-qa://family/open?ref=tm%3Ask_7&v=1']);
+      });
+    }
+  }
+  it('falls back to its store page when it does not open, and hides once the build knows it is gone', async () => {
+    const { installs } = await import('../family/native');
+    appStore.upsertActivity({ ...newDraft('a_to', appStore.getState().today), name: 'Ensayar', family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+    route.params = { id: 'a_to' };
+    render(Editor, 'ios', 'en'); // Expo Go or a build without the declarations: nobody can tell, so it shows
+    press(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+    await settle();
+    expect(linking.opened).toEqual(['https://apps.apple.com/app/id6846552944']);
+
+    (await constants()).expoConfig.extra = { familyQueries: true }; // a build with plugins/withFamilyQueries.js
+    await installs.refresh();
+    expect(installs.get().traceobjective).toBe(false);
+    const gone = render(Editor, 'ios', 'en');
+    expect(gone.text).toContain(t('editor.archive', undefined, 'en')); // the activity's own editor
+    expect(gone.text).not.toContain(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+    linking.installed.add('traceobjective');
+    await installs.refresh(); // as when the app comes back to the foreground
+    expect(render(Editor, 'ios', 'en').text).toContain(t('editor.openIn', { app: 'TraceObjective' }, 'en'));
+  });
+  it('shows nothing of the family on an activity made in TraceRoutine', () => {
+    appStore.upsertActivity({ ...newDraft('a_own', appStore.getState().today), name: 'Leer' });
+    route.params = { id: 'a_own' };
+    const { text } = render(Editor, 'android', 'es');
+    expect(text).toContain(t('editor.archive', undefined, 'es'));
+    expect(text).not.toContain('TraceObjective');
+    expect(text).not.toContain('TraceMastery');
+  });
+  it('draws nothing for an item link whose activity the phone does not have: it closes onto the tabs', () => {
+    route.params = { id: 'a_ghost', v: '1' };
+    const { text } = render(Editor, 'ios', 'en');
+    expect(text).toBe('');
+  });
+
+  // Version 1.2 gives a new activity's editor two more shapes: with Pro, the "New" and "Templates" tabs (TR-93), and
+  // in the experiment, the sentence (TR-98). A family link opens each as it opens the form, and what it asked for is
+  // the activity of "New" alone.
+  const linkedBack = (id: string) => `traceobjective://family/linked?app=traceroutine&ref=to%3Ag1%3Aa1&id=${id}&v=1`;
+  const templatesTab = (os: 'ios' | 'android', lang: Lang) => {
+    const name = t('templates.tabTemplates', undefined, lang);
+    return os === 'ios' ? t('tabs.named', { name, n: 2, count: 2 }, lang) : name;
+  };
+  for (const os of ['ios', 'android'] as const) {
+    for (const lang of LANGS) {
+      it(`with Pro, opens "New" under the tabs with what the link asked for, and Create hands its id back once (${os}, ${lang})`, async () => {
+        pro.on = true;
+        notifications.granted = true;
+        linking.installed.add('traceobjective');
+        route.params = fromObjective;
+        const { html, text } = render(Editor, os, lang);
+        expect(pressables.map((p) => p.label)).toContain(templatesTab(os, lang)); // the tabs are there
+        expect(html).toContain('value="Ensayar en voz alta 10 min"');
+        expect(text).toContain(t('editor.backTo', { app: 'TraceObjective' }, lang));
+        press(t('editor.create', undefined, lang));
+        await settle();
+        const [created] = appStore.getState().activities;
+        expect(created).toMatchObject({ name: 'Ensayar en voz alta 10 min', reminder: '18:00', freq: { type: 'weekdays', days: [1, 3, 6] }, family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+        expect(linking.opened).toEqual([linkedBack(created.id)]);
+      });
+      it(`a template chosen in that editor comes from no app: its activities keep no origin and nothing goes back (${os}, ${lang})`, async () => {
+        pro.on = true;
+        notifications.granted = true;
+        linking.installed.add('traceobjective');
+        route.params = fromObjective;
+        render(Editor, os, lang);
+        press(templatesTab(os, lang));
+        const tpl = templateById('morning')!;
+        render(Editor, os, lang);
+        press(`${t(tpl.name, undefined, lang)}. ${t(tpl.about, undefined, lang)} ${tCount('templates.count', tpl.activities.length, {}, lang)}`);
+        const review = render(Editor, os, lang);
+        expect(review.text).not.toContain(t('editor.backTo', { app: 'TraceObjective' }, lang));
+        press(t('templates.create', { n: tpl.activities.length }, lang));
+        await settle();
+        const made = appStore.getState().activities;
+        expect(made).toHaveLength(tpl.activities.length);
+        for (const a of made) expect(a, a.name).not.toHaveProperty('family');
+        expect(linking.opened).toEqual([]);
+      });
+      it(`in the sentence editor, says Create goes back over the same button, and hands the id back once (${os}, ${lang})`, async () => {
+        experiment.editor = 'conversation';
+        notifications.granted = true;
+        linking.installed.add('traceobjective');
+        route.params = fromObjective;
+        const { text } = render(Editor, os, lang);
+        expect(text).toContain(t('conversation.asSentence', undefined, lang)); // the sentence, with its switch to the form
+        const line = t('editor.backTo', { app: 'TraceObjective' }, lang);
+        expect(text).toContain(line);
+        expect(text.indexOf(line)).toBeLessThan(text.lastIndexOf(t('editor.create', undefined, lang))); // over Create
+        press(t('editor.create', undefined, lang));
+        await settle();
+        const [created] = appStore.getState().activities;
+        expect(created).toMatchObject({ name: 'Ensayar en voz alta 10 min', reminder: '18:00', freq: { type: 'weekdays', days: [1, 3, 6] }, family: { app: 'objective', ref: 'to:g1:a1', scheme: 'traceobjective' } });
+        expect(linking.opened).toEqual([linkedBack(created.id)]);
+      });
+    }
+  }
+  it('says nothing about another app while one of a template\'s activities is open in the form', () => {
+    const screen = readFileSync(fileURLToPath(new URL('../../app/editor.tsx', import.meta.url)), 'utf8');
+    expect(screen).toMatch(/\{!existing && !part && <BackToOrigin origin=\{draft\.family\} id=\{draft\.id\} \/>\}/);
+    // And one button, the form's and the sentence's: both draw `createButton`, which carries the line.
+    expect(screen.match(/\{createButton\}/g)).toHaveLength(2);
+    expect(screen.match(/testID="editor-save"/g)).toHaveLength(1);
   });
 });

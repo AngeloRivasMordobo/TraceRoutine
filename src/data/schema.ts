@@ -17,6 +17,18 @@ export interface Migration {
  */
 export const ROUTINES_SCHEMA_VERSION = 4;
 
+/**
+ * The version of the migration that adds the health link and where a log came from (TR-101). Renumbered as
+ * ROUTINES_SCHEMA_VERSION is, here and nowhere else, and with the same warning.
+ */
+export const HEALTH_SCHEMA_VERSION = 8;
+
+/**
+ * The version of the migration that adds where an activity came from in the Trace family (TR-166). Renumbered as
+ * ROUTINES_SCHEMA_VERSION is, here and nowhere else, and with the same warning.
+ */
+export const FAMILY_SCHEMA_VERSION = 9;
+
 const migrations: Migration[] = [
   {
     version: 1,
@@ -100,6 +112,44 @@ const migrations: Migration[] = [
         position INTEGER NOT NULL,
         minutes INTEGER CHECK (minutes IS NULL OR minutes > 0),
         PRIMARY KEY (routine_id, activity_id)
+      )`,
+    ],
+  },
+  {
+    // Pauses (TR-167): the dates an activity is frozen over, as JSON with the activity they belong to, like a rule's
+    // weekdays. NULL for one with none.
+    version: 5,
+    statements: ['ALTER TABLE activities ADD COLUMN pauses TEXT'],
+  },
+  {
+    // An activity's area of life (TR-169), as the id of src/areas/areas.ts. NULL for none.
+    version: 6,
+    statements: ['ALTER TABLE activities ADD COLUMN area TEXT'],
+  },
+  {
+    // A routine's one reminder (TR-170), as "HH:MM". NULL for none.
+    version: 7,
+    statements: ['ALTER TABLE routines ADD COLUMN reminder TEXT'],
+  },
+  {
+    // The health goal an activity is linked to, as JSON (TR-101), and 'health' on a log the app made from it. NULL for
+    // the rest. The readings are not kept: only the log, with its value where it has one.
+    version: HEALTH_SCHEMA_VERSION,
+    statements: ['ALTER TABLE activities ADD COLUMN health TEXT', 'ALTER TABLE logs ADD COLUMN origin TEXT'],
+  },
+  {
+    // The Trace app an activity was created for (docs/trace-family-v1.md §2, TR-166): its catalogue key, its `ref` and the
+    // scheme of the build that asked. One row per activity made from a family link, none for the rest; it goes with
+    // its activity. A table of its own, so the migration adds no column a second run would fail on, and stands on its
+    // own. It was written as 3 on a branch cut from 1.0.1 and renumbered when it joined 1.2 (2026-12-21), before any
+    // build with it reached a phone whose data is kept.
+    version: FAMILY_SCHEMA_VERSION,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS family_links (
+        activity_id TEXT PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        app TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        scheme TEXT NOT NULL
       )`,
     ],
   },

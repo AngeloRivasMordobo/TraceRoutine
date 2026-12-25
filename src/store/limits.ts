@@ -1,6 +1,8 @@
 import type { Activity, DateKey } from '../engine';
+import { sellsPro } from '../purchases/config';
+import { hasPro } from '../purchases/owned';
 
-/** Free plan (Plan §10, TR-68). Frequencies are never paid; only the number of active activities is limited. */
+/** Free plan (Plan §10, TR-68). Frequencies are never paid; only the number of active activities is limited, and Pro lifts that (TR-96). */
 export const FREE_ACTIVE_LIMIT = 5;
 
 /** What counts against the limit: an activity that is not archived and has not passed its end date. */
@@ -13,9 +15,12 @@ export function isActive(a: Activity, today: DateKey): boolean {
  * archived one brought back, or an ended one given a later end date. Every path that makes an activity
  * active asks this, not only "Create" (Unarchive in Settings used to skip it and left 6 active).
  * One that was already active never trips it, so someone already over the limit (a backup merged in by
- * build 1.0.0, before imports applied the limit too) can still edit and archive.
+ * build 1.0.0, before imports applied the limit too) can still edit and archive. Neither does it stop someone
+ * with Pro (`pro`), who has no limit; someone whose Pro ended keeps every activity they have active and is asked
+ * again only when one more would become active.
  */
-export function passesActiveLimit(activities: readonly Activity[], next: Activity, today: DateKey): boolean {
+export function passesActiveLimit(activities: readonly Activity[], next: Activity, today: DateKey, pro: boolean = hasPro()): boolean {
+  if (pro) return false;
   if (!isActive(next, today)) return false;
   const before = activities.find((a) => a.id === next.id);
   if (before && isActive(before, today)) return false;
@@ -38,11 +43,13 @@ export interface LimitedImport {
  * Archived, where Unarchive applies the limit. One of them the phone has archived already stays archived from the day
  * it was, as archiving it again keeps that day (`setArchived`): the stats end its history there (TR-115), not on the
  * import day. One the backup has archived or ended comes in as it is. A phone already over the limit (a backup imported
- * by build 1.0.0) keeps what it has active, and nothing more comes in active.
+ * by build 1.0.0) keeps what it has active, and nothing more comes in active. With Pro (`pro`) there is no limit,
+ * and everything comes in as the file has it.
  */
-export function importWithinLimit(here: readonly Activity[], backup: readonly Activity[], today: DateKey): LimitedImport {
+export function importWithinLimit(here: readonly Activity[], backup: readonly Activity[], today: DateKey, pro: boolean = hasPro()): LimitedImport {
   const kept = new Map(backup.map((a) => [a.id, a] as const));
   const incoming = [...kept.values()];
+  if (pro) return { activities: incoming, archived: 0 };
   const activeHere = new Set(here.filter((a) => isActive(a, today)).map((a) => a.id));
   const archivedHere = new Map(here.filter((a) => a.archived).map((a) => [a.id, a.archivedOn ?? null] as const));
   const staying = [...activeHere].filter((id) => {
@@ -64,14 +71,14 @@ export function importWithinLimit(here: readonly Activity[], backup: readonly Ac
 }
 
 /**
- * Whether the app may talk about TraceRoutine Pro on this platform (TR-69). The first iOS release sells
- * nothing (owner decision, 2026-10-19): no Pro card, no "Let me know when it's ready" capture, no Pro
- * way out of the limit and no line that implies a paid tier, until the purchase exists (TR-96).
- * Android keeps what is live on Google Play.
+ * Whether the app may talk about TraceRoutine Pro on this platform (TR-69). Android always may: its Pro card is live
+ * on Google Play. An iPhone build may only when it sells Pro (TR-96, `sellsPro`: owner decision 2026-12-20); one that
+ * sells nothing shows no Pro card, no "Let me know when it's ready", no Pro way out of the limit and no line that
+ * implies a paid tier (owner decision 2026-10-19), since the App Store takes no promise of a purchase to come.
  * Callers pass `Platform.OS`; this module stays free of React Native so it is covered by tests.
  */
 export function showsPro(os: string): boolean {
-  return os !== 'ios';
+  return os !== 'ios' || sellsPro(os);
 }
 
 /**
@@ -97,6 +104,42 @@ export const PRO_ONLY_KEYS = [
   'advanced.proTag',
   // The "Pro" tag on the new-activity screen's "Templates" tab where it is locked (TR-93, on Android).
   'templates.pro',
+  // Under the home-screen widget's preview, for someone without Pro (TR-91, on Android).
+  'widget.locked',
+  // Where Pro is sold (TR-96): the card's body and button in Settings, the limit alert's and the share limit's line
+  // without "when it's ready", a locked entry's hint, and the Pro screen's own purchase copy (app/pro.tsx).
+  'settings.proBodySold',
+  'settings.proSee',
+  'settings.proOwned',
+  'settings.freeLimitBodySold',
+  'share.limitProBodySold',
+  'templates.proHintSold',
+  'pro.lead',
+  'pro.benefitsTitle',
+  'pro.benefitActivities',
+  'pro.priceAnnual',
+  'pro.priceMonthly',
+  'pro.trialDays',
+  'pro.trialDaysOne',
+  'pro.trialMonths',
+  'pro.trialMonthsOne',
+  'pro.trialYears',
+  'pro.trialYearsOne',
+  'pro.buyTrial',
+  'pro.buyAnnual',
+  'pro.buyMonthly',
+  'pro.termsAnnual',
+  'pro.termsTrial',
+  'pro.termsMonthly',
+  'pro.restore',
+  'pro.loading',
+  'pro.bought',
+  'pro.pending',
+  'pro.failed',
+  'pro.restoreNone',
+  'pro.ownedTrial',
+  'pro.manage',
+  'pro.demo',
 ] as const;
 
 /**
@@ -109,7 +152,15 @@ export function warnsAtLimitOnOpen(os: string): boolean {
 }
 
 /** Where a button of the limit alert leads; `null` closes the alert and leaves the editor as it is. */
-export type LimitRoute = '/(tabs)/settings' | '/(tabs)/month' | null;
+export type LimitRoute = '/(tabs)/settings' | '/(tabs)/month' | '/pro' | null;
+
+/**
+ * Where "About Pro" and a locked Pro entry lead: the Pro screen in a build that sells Pro, and Settings, whose Pro
+ * card takes a "Let me know when it's ready", in one that does not yet (Android before the purchase).
+ */
+export function proRoute(os: string): '/pro' | '/(tabs)/settings' {
+  return sellsPro(os) ? '/pro' : '/(tabs)/settings';
+}
 
 export interface FreeLimitPrompt {
   /** i18n keys; the title takes `{limit}`. */
@@ -120,22 +171,24 @@ export interface FreeLimitPrompt {
 }
 
 /**
- * The alert shown when saving a new activity would pass the limit. Android keeps the alert live on Google
- * Play: "See archived" and "About Pro", both to Settings. On iOS it states the limit with no upsell, and its
- * one way forward goes to Month, which lists every active activity; archiving is in each one's editor.
+ * The alert shown when saving a new activity would pass the limit. Where the app may talk about Pro it offers
+ * "See archived", to Settings, and "About Pro": to the Pro screen in a build that sells Pro, with a body that says
+ * what Pro lifts, and to Settings' card in one that does not yet, with the body live on Google Play ("when it's
+ * ready"). On an iPhone that sells nothing it states the limit with no upsell, and its one way forward goes to Month,
+ * which lists every active activity; archiving is in each one's editor.
  */
 export function freeLimitPrompt(os: string): FreeLimitPrompt {
   const cancel = { label: 'editor.cancel', goTo: null };
   return showsPro(os)
     ? {
         title: 'settings.freeLimitTitle',
-        body: 'settings.freeLimitBody',
-        buttons: [cancel, { label: 'settings.freeLimitArchive', goTo: '/(tabs)/settings' }, { label: 'settings.freeLimitPro', goTo: '/(tabs)/settings' }],
+        body: sellsPro(os) ? 'settings.freeLimitBodySold' : 'settings.freeLimitBody',
+        buttons: [cancel, { label: 'settings.freeLimitArchive', goTo: '/(tabs)/settings' }, { label: 'settings.freeLimitPro', goTo: proRoute(os) }],
       }
     : { title: 'settings.activeLimitTitle', body: 'settings.activeLimitBody', buttons: [cancel, { label: 'settings.activeLimitSee', goTo: '/(tabs)/month' }] };
 }
 
-/** The help line under the editor's "Frequency" heading: "never a paid feature" implies a paid tier, so not on iOS v1. */
+/** The help line under the editor's "Frequency" heading: "never a paid feature" implies a paid tier, so not on an iPhone that sells nothing. */
 export function frequencyHelp(os: string): (typeof PRO_ONLY_KEYS)[number] | null {
   return showsPro(os) ? 'freq.neverPaid' : null;
 }

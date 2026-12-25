@@ -6,6 +6,7 @@
  * A streak counts scheduled days only, each done or minimum day one:
  * - the minimum counts as done;
  * - an off day never breaks it, nor does a day logged on an off day count (an edit can leave one);
+ * - a paused day never breaks it, as an off day (TR-167);
  * - today, still pending, never breaks it;
  * - a skip does not break it either, and does not count: a skip is a decision;
  * - a scheduled day left empty is a miss. `grace` is how many misses in a row a streak survives (0, 1 or 2): with 1,
@@ -16,6 +17,7 @@
  * still running never breaks it, and the sessions a past week fell short by are the misses `grace` is counted in.
  */
 import { addDays, daysBetween, isBefore, isSameOrBefore, startOfWeek } from './dates';
+import { pausedDays } from './pauses';
 import { isDue } from './rules';
 import { isHit, type Activity, type DateKey, type LogLookup } from './types';
 
@@ -67,7 +69,7 @@ function weeks(a: Activity, last: DateKey, today: DateKey, L: LogLookup, grace: 
       if (isHit(state)) done++;
       else if (state === 'skip') skipped++;
     }
-    const goal = Math.max(0, Math.min(times, daysBetween(first, end) + 1) - skipped);
+    const goal = Math.max(0, Math.min(times, daysBetween(first, end) + 1 - pausedDays(a, first, end)) - skipped);
     if (done >= goal) {
       // A week skipped whole asks for nothing and counts for nothing.
       if (done > 0) {

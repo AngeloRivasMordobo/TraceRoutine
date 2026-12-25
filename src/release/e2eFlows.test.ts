@@ -125,6 +125,8 @@ vi.mock('../data/persistence', () => {
 vi.mock('../i18n/device', () => ({ deviceLocaleTags: () => ['en-US'] }));
 // The flows drive a QA build, the one that takes the QA link (src/qa.ts).
 vi.mock('../qa', () => ({ QA_BUILD: true }));
+vi.mock('../widget/native', () => ({ widgetNative: null }));
+vi.mock('../shortcuts/native', () => ({ shortcutsNative: null }));
 
 // ---------------------------------------------------------------------------------------------------------------
 // The flows, as Maestro reads them

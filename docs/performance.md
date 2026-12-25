@@ -45,6 +45,19 @@ What is left in the assets:
 - **Android: Material Symbols 400 (964 KB).** expo-router's native-tabs code requires `expo-symbols`, which loads this font on Android. The app never draws with it. Removing it means changing expo-router or stubbing the module in Metro. That has not been done. Because of this font, Android sits 0.33 MB under the asset budget.
 - **Both platforms: about 23 KB of PNGs** from expo-router and React Navigation.
 
+### With the purchase SDK (TR-96, measured 2026-12-20)
+
+`react-native-purchases` 11.1.1 carries a second implementation for where there is no native module (Expo Go, the web), built on RevenueCat's web SDK (`@revenuecat/purchases-js-hybrid-mappings`, 1.05 MB of JavaScript), and requires it as it loads on every platform. A phone's build never runs it. `metro.config.js` resolves that package to an empty module on iOS and Android; the app asks for the SDK only where its native module is linked (`src/purchases/sdk.native.ts`), and with that module the SDK never takes its browser mode. `src/release/bundleSize.test.ts` keeps both halves.
+
+| Platform | Bundle before the SDK | With the SDK whole | With its web half left out | Budget (CI) |
+| --- | --- | --- | --- | --- |
+| Android | 7.71 MB | 9.65 MB (9,648,486 B) | 7.88 MB (7,876,250 B) | 8 MB |
+| iOS | 7.48 MB | 9.41 MB (9,414,825 B) | 7.64 MB (7,641,349 B) | 8 MB |
+
+With the Trace family links on top (TR-166, measured 2026-12-21): Android 7.90 MB (7,897,741 B) and iOS 7.66 MB (7,663,606 B), 0.02 MB more on each.
+
+Android is 0.10 MB under the bundle budget: the next feature of any size has to find its room, or the budget be raised with a measurement on the devices below.
+
 These are the JavaScript and assets that a build embeds. The store download also carries the native code (Hermes, React Native, the Expo modules), so download size is measured in the stores (see the device table).
 
 ## Measured: the engine, in Node (not on a device)
@@ -149,3 +162,5 @@ npx eas build --profile qa --platform ios
 - 2026-11-28 (TR-161): an import brings in no more active activities than the limit of 5 allows, so the rows that load 7 or 10 use the new `qa` profile.
 - 2026-12-02 (TR-92): the image of a shared month is laid out in 1.2 ms in Node for 5 activities; its device rows are to fill in.
 - 2026-12-02 (TR-97): the advanced stats' 12 months of grids build in 10.6 ms in Node for 7 activities with a year of history, against a target of 200 ms; its device rows are to fill in.
+- 2026-12-20 (TR-96): the purchase SDK, with its web half resolved to an empty module on phones. Android 7.71 → 7.88 MB of bundle, iOS 7.48 → 7.64 MB; with that half in, 9.65 and 9.41 MB.
+- 2026-12-21 (TR-166): the Trace family links joined 1.2. Android 7.88 → 7.90 MB of bundle, iOS 7.64 → 7.66 MB.

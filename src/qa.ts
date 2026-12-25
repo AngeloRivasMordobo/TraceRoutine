@@ -8,14 +8,18 @@
  * profile, or a build profile a submit profile sends, sets the variable, if any other file reads it, or if Metro's
  * cache key stops holding it.
  *
- * What a QA build does differently asks this flag, and nothing else reads the variable. Four things:
+ * What a QA build does differently asks this flag, and nothing else reads the variable. Five things:
  * - a backup's import keeps every activity active, past the limit of 5 (`importSnapshot` in src/store/appStore.ts),
  *   so the device measurements of docs/performance.md can load 7 and 10 activities;
  * - the link traceroutine://qa/seed replaces the data with a fixed start and pins "today" to the link's date until the
  *   app is relaunched (src/navigation/qaSeed.ts, `seedForQa` in src/store/appStore.ts), the end-to-end tests' start
  *   (TR-76);
- * - that link's `pro=1` turns Pro on until the app is relaunched (src/store/entitlements.ts), so the Pro features of
- *   v1.1 can be tested before the purchase exists (TR-96);
+ * - that link's `pro=1` turns Pro on until the app is relaunched (src/purchases/owned.ts), so the Pro features can be
+ *   tested without a purchase;
+ * - that link's `store=demo` puts a made-up store behind the Pro screen until the app is relaunched
+ *   (src/purchases/demo.ts, `setDemoStoreForQa` in src/purchases/config.ts): two plans at prices that read "DEMO",
+ *   which charge nothing and keep nothing, so the purchase can be walked through with no store account and no key
+ *   (TR-96);
  * - that link's `editor=conversation` opens a new activity in the conversational editor until the app is relaunched
  *   (src/store/experiments.ts), an experiment no store build shows yet (TR-98).
  */

@@ -13,6 +13,7 @@ import { bannerUnitFor, isAppId, isUnitId, PUBLISHER_ID, SAMPLE_APP_IDS, TEST_BA
 import { AD_PLACEMENTS, adRequestOptions, BANNER_MAX_HEIGHT, bannerAllowed, bannerArmed, isAdFree, MAX_AD_CONTENT_RATING, NON_PERSONALIZED_ONLY, type BannerGate } from './policy';
 import { adReportMailto } from './report';
 import type { AdsDeps } from './runtime';
+import * as entitlements from '../store/entitlements';
 
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.1', extra: {} } } }));
@@ -172,8 +173,19 @@ describe('the rules of a banner', () => {
     expect(bannerArmed(true, 'today', { ...open, focused: false, fromReminder: true })).toBe(false); // a reminder takes it away
     expect(bannerArmed(true, 'today', { ...open, onboarded: false })).toBe(false); // Delete all data, onboarding again
   });
-  it('has nothing that turns ads off yet: no rewarded video and no Pro (the extension point)', () => {
+  it('turns ads off with Pro, and with nothing else: no store build has Pro until it is sold (TR-96)', () => {
     expect(isAdFree()).toBe(false);
+    const pro = vi.spyOn(entitlements, 'hasPro').mockReturnValue(true);
+    try {
+      expect(isAdFree()).toBe(true);
+      for (const placement of AD_PLACEMENTS) {
+        expect(bannerAllowed(placement, open)).toBe(false);
+        expect(bannerArmed(true, placement, open)).toBe(false); // one already shown goes away
+      }
+    } finally {
+      pro.mockRestore();
+    }
+    for (const placement of AD_PLACEMENTS) expect(bannerAllowed(placement, open)).toBe(true);
   });
 });
 

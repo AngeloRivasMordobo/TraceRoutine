@@ -10,6 +10,7 @@ import { track } from '../analytics';
 import { todayKey } from '../engine';
 import { t } from '../i18n';
 import { appStore, logLookup } from '../store/appStore';
+import { endsAt } from '../timer/timerModel';
 import { requestToday } from './openRequest';
 import { fireDate, planReminders } from './planner';
 import { prePromptButtons } from './prePrompt';
@@ -132,7 +133,11 @@ export async function configureNotifications(): Promise<void> {
   configured = true;
   if (Platform.OS === 'web') return;
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+    // A timer that ends with the app on screen sounds, and the app itself says the rest (TR-168).
+    handleNotification: async ({ request }) => {
+      const timer = !!request.content.data?.timer;
+      return { shouldShowBanner: !timer, shouldShowList: !timer, shouldPlaySound: timer, shouldSetBadge: false };
+    },
   });
   if (Platform.OS === 'ios') respond = (r) => void handleResponse(r);
   else Notifications.addNotificationResponseReceivedListener((response) => void handleResponse(fromListener(response)));
@@ -175,7 +180,7 @@ export async function handleResponse(r: ReminderResponse | null): Promise<void> 
   const key = `${r.identifier}|${r.actionIdentifier}|${r.deliveredAt ?? ''}`;
   if (handledResponses.has(key)) return;
   handledResponses.add(key);
-  if (intent.kind === 'open') requestToday(intent.focus);
+  if (intent.kind === 'open') requestToday(intent.focus, intent.routine);
   else await logFromNotification(r);
 }
 
@@ -230,6 +235,7 @@ async function scheduleReminders(): Promise<number> {
   const plan = planReminders(s.activities, appStore.pinnedToday() ?? todayKey(now), L, {
     morningSummary: s.morningSummary,
     morningTime: s.morningTime,
+    routines: s.routines,
     now: { date: todayKey(now), time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` },
     texts: {
       dueToday: (name, step, day) => {
@@ -240,9 +246,11 @@ async function scheduleReminders(): Promise<number> {
       dayOf: (day) => t('reminders.dayOf', { ...day }),
       summaryTitle: (n) => t('reminders.summaryTitle', { n }), // two or more: a summary of one goes as that reminder (TR-110)
       summaryBody: (names) => t('reminders.summaryBody', { names: names.join(', ') }),
+      routineTitle: (name) => t('reminders.routineTitle', { name }),
     },
   }).slice(0, 60); // iOS keeps at most 64 pending notifications
   await Notifications.cancelAllScheduledNotificationsAsync();
+  await scheduleTimerEnd();
   let scheduled = 0;
   for (const n of plan) {
     const date = fireDate(n);
@@ -256,7 +264,7 @@ async function scheduleReminders(): Promise<number> {
           title: n.title,
           body: n.body,
           categoryIdentifier: n.kind === 'activity' ? CATEGORY : undefined,
-          data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : { summary: true, date: n.date },
+          data: n.kind === 'activity' ? { activityId: n.activityId, date: n.date } : n.kind === 'routine' ? { routineId: n.routineId, date: n.date } : { summary: true, date: n.date },
           ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
         },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },
@@ -268,6 +276,33 @@ async function scheduleReminders(): Promise<number> {
   }
   track('reminders_scheduled', { count: scheduled });
   return scheduled;
+}
+
+/**
+ * The end of the timer that counts (TR-168), as a notification with a sound: the app is often closed or the phone locked
+ * by then. It is planned with the reminders because planning them cancels every notification there is, and first, so it
+ * is in place even if the app is left at once. A tap on it opens Today at its activity, as a reminder's does.
+ */
+async function scheduleTimerEnd(): Promise<void> {
+  const timer = appStore.timer();
+  const end = timer && endsAt(timer, Date.now());
+  const activity = timer && appStore.getState().activities.find((a) => a.id === timer.activityId);
+  if (!timer || !end || !activity) return;
+  try {
+    await Notifications.scheduleNotificationAsync({
+      identifier: `timer:${timer.activityId}:${timer.date}`,
+      content: {
+        title: t('timer.upTitle'),
+        body: t('timer.upBody', { name: activity.name, n: timer.minutes }),
+        sound: 'default',
+        data: { activityId: timer.activityId, date: timer.date, timer: true },
+        ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(end) },
+    });
+  } catch {
+    // Refused, or over in the meantime: the app logs it as it comes back.
+  }
 }
 
 /** Debounced reschedule on any store change (logs, activities, settings). */

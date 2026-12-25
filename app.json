@@ -2,7 +2,7 @@
   "expo": {
     "name": "TraceRoutine",
     "slug": "traceroutine",
-    "version": "1.0.1",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "traceroutine",
@@ -70,7 +70,9 @@
           "en": "./locales/en.json",
           "es": "./locales/es.json"
         }
-      ]
+      ],
+      "./plugins/withAppIntents",
+      "./plugins/withFamilyQueries"
     ],
     "experiments": {
       "typedRoutes": true

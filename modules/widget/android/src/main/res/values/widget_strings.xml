@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the home screen calls the widget's two sizes where it lists them, and what it says of each: the app's own
+     texts widget.weekName, weekAbout, monthName and monthAbout (src/i18n/en.json; storeConfig.test.ts keeps them the
+     same). Everything written on the widget itself comes from the sheet, in the app's language. -->
+<resources>
+  <string name="widget_week_name">This week</string>
+  <string name="widget_week_about">Each activity\'s days this week.</string>
+  <string name="widget_month_name">This month</string>
+  <string name="widget_month_about">Each activity\'s month, with a circle to mark today\'s.</string>
+</resources>

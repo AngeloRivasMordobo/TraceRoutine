@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PRIVACY_POLICY_URL, SUPPORT_EMAIL } from '../about/links';
+import { sellsPro } from '../purchases/config';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const md = readFileSync(join(root, 'store/app-store/LISTING.md'), 'utf8');
@@ -225,12 +226,16 @@ describe('store listing: app information', () => {
       'Diagnostics › Crash Data',
       'Diagnostics › Performance Data',
       'Diagnostics › Other Diagnostic Data',
+      // A build that sells Pro on iPhone (TR-96: the App Store key in src/purchases/revenuecat.json) hands the purchase
+      // history to RevenueCat, with no user id: not linked and not tracking either.
+      ...(sellsPro('ios') ? ['Purchases › Purchase History'] : []),
     ]);
     for (const [, type, , linked, tracking] of types) expect([type, linked, tracking]).toEqual([type, 'No', 'No']);
   });
   it('keeps the review notes in English with no sign-in, and the non-medical notice', () => {
     expect(notes).toContain('There is no account or sign-in');
-    expect(notes).toContain('no in-app purchases');
+    // The notes say whether the version sells anything, as the build does (appStoreDeclarations.test.ts checks each line).
+    expect(notes).toContain(sellsPro('ios') ? 'TraceRoutine Pro is sold as in-app purchases' : 'no in-app purchases');
     expect(notes).toContain('Non-medical notice');
     expect(notes).toContain(SUPPORT_EMAIL);
     expect(notes).not.toMatch(/[áéíóúñ¿¡]/i);

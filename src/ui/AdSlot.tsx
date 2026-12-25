@@ -19,7 +19,7 @@ import { adsSupported, bannerUnit, ensureAdsReady } from '../ads/runtime';
 import { loadAdsSdk } from '../ads/sdk';
 import { getLang, t } from '../i18n';
 import { reminderOpens, subscribeOpenRequest } from '../reminders/openRequest';
-import { useAppStore } from '../store/appStore';
+import { useAppStore, usePro } from '../store/appStore';
 import { TextLink } from './components';
 import { font, space, track } from './tokens';
 import { useTheme } from './theme';
@@ -41,6 +41,7 @@ function Banner({ placement }: { placement: AdPlacement }) {
   const th = useTheme();
   const focused = useIsFocused();
   const onboarded = useAppStore((s) => s.onboarded);
+  usePro(); // bought while the banner is up: it goes at once (`isAdFree`)
   const opens = useSyncExternalStore(subscribeOpenRequest, reminderOpens);
   const [width, setWidth] = useState(0);
   const [ready, setReady] = useState(false);

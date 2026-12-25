@@ -35,16 +35,17 @@ export default function RoutinesScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'));
   const rows = routines.map((r: Routine) => {
     const { steps, minutes } = routineTotals(r, activities);
+    const at = r.reminder ? [t('routines.remindedAt', { time: r.reminder })] : []; // when its one reminder comes (TR-170)
     return {
       key: r.id,
-      label: `${r.name}, ${routineDetail(steps, minutes, ', ')}`,
+      label: [r.name, routineDetail(steps, minutes, ', '), ...at].join(', '),
       hint: t('routines.editHint'),
       testID: `routine-row-${r.id}`,
       content: (
         <>
           <View style={styles.rowText}>
             <Text style={[styles.rowName, { color: th.text }]} numberOfLines={1}>{r.name}</Text>
-            <Text style={[styles.rowDetail, { color: th.subtle }]}>{routineDetail(steps, minutes)}</Text>
+            <Text style={[styles.rowDetail, { color: th.subtle }]}>{[routineDetail(steps, minutes), ...at].join(' · ')}</Text>
           </View>
           <UIIcon name="forward" color={th.faint} size={13} />
         </>

@@ -8,6 +8,7 @@ import { monthOverall } from '@/src/stats/statsModel';
 import { appStore, useAppStore, useLogLookup } from '@/src/store/appStore';
 import { shareAccess, type ShareAccess } from '@/src/store/shareLimit';
 import { Bar, Button, Kicker, Title, ToastHost } from '@/src/ui/components';
+import { AreaFilter, useShownActivities } from '@/src/ui/AreaFilter';
 import { EmptyMonthGrid, MonthGrid } from '@/src/ui/month/MonthGrid';
 import { shiftMonth } from '@/src/ui/month/gridModel';
 import { alertShareLimit, ShareMonthSheet } from '@/src/ui/share/ShareMonthSheet';
@@ -40,7 +41,9 @@ export default function MonthScreen() {
   const L = useLogLookup();
   const [{ y, m }, setYm] = useState(() => ({ y: parseKey(today).y, m: parseKey(today).m }));
   // Stats' big number for the same month, archived activities left out of both (TR-53, TR-115).
-  const overall = useMemo(() => monthOverall(activities, y, m, today, L), [activities, y, m, today, L]);
+  // With one area of life shown (TR-169), that of its activities, as on Stats.
+  const shown = useShownActivities();
+  const overall = useMemo(() => monthOverall(shown, y, m, today, L), [shown, y, m, today, L]);
   const active = activities.filter((a) => !a.archived);
   // Keyboard focus rings the month's number, as every control (TR-150).
   const overallUi = usePressState();
@@ -71,6 +74,7 @@ export default function MonthScreen() {
           {step(-1, t('month.prev'), 'back')}
           {step(1, t('month.next'), 'forward')}
         </View>
+        <AreaFilter />
         {/* The month's number opens Stats on this month (TR-118, TR-53), "–" included. At rest it looks as the canvas
             draws it; pressed or hovered, it takes a secondary control's tint, which the canvas leaves out (TR-150). */}
         <Pressable

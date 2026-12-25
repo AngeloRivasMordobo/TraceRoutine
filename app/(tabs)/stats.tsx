@@ -6,9 +6,11 @@ import Svg, { Polyline } from 'react-native-svg';
 import { parseKey, type Activity, type DateKey } from '@/src/engine';
 import { formatMonthYear, formatNumber, formatShortDate, monthNames, t, tCount, weekdayNames } from '@/src/i18n';
 import { bestMonth, monthStats, statsScope, tooEarly, TREND_BOX, trendPolylines, weekdayPattern, weeklyTrend, withHistoryEnd, type WeekPoint } from '@/src/stats/statsModel';
-import { useAppStore, useLogLookup } from '@/src/store/appStore';
+import { useAppStore, useLogLookup, usePro } from '@/src/store/appStore';
 import { proAccess } from '@/src/store/entitlements';
+import { proRoute } from '@/src/store/limits';
 import { AdSlot } from '@/src/ui/AdSlot';
+import { AreaFilter, useShownActivities } from '@/src/ui/AreaFilter';
 import { Button, Card, Kicker, Ring, Tag, Title, ToastHost } from '@/src/ui/components';
 import { ActivityIcon, UIIcon } from '@/src/ui/icons';
 import { monthParam, shiftMonth } from '@/src/ui/month/gridModel';
@@ -21,7 +23,8 @@ import { WellnessCard } from '@/src/ui/wellness/WellnessCard';
 export default function StatsScreen() {
   const th = useTheme();
   const today = useAppStore((s) => s.today);
-  const activities = useAppStore((s) => s.activities);
+  // One area of life, or all of them (TR-169): every number below is of what Month shows.
+  const activities = useShownActivities();
   const lang = useAppStore((s) => s.lang);
   const logs = useAppStore((s) => s.logs);
   const wellness = useAppStore((s) => s.wellness);
@@ -32,7 +35,8 @@ export default function StatsScreen() {
   const asked = useLocalSearchParams<{ y?: string; m?: string; activity?: string; at?: string }>();
   const request = [asked.at, asked.y, asked.m, asked.activity].join('|');
   const [{ y, m }, setYm] = useState(() => monthParam(asked.y, asked.m) ?? { y: parseKey(today).y, m: parseKey(today).m });
-  const [selected, setSelected] = useState<string | null>(() => asked.activity ?? null);
+  const [picked, setSelected] = useState<string | null>(() => asked.activity ?? null);
+  const selected = activities.some((a) => a.id === picked) ? picked : null; // not once another area is shown
   const [takenUp, setTakenUp] = useState(request);
   if (takenUp !== request) {
     setTakenUp(request);
@@ -61,6 +65,7 @@ export default function StatsScreen() {
   // Archived activities alone are no activity to log, as on Today and Month.
   const hasActive = activities.some((a) => !a.archived);
   // The advanced stats are Pro (TR-97): open with it; without it, locked on Android and not drawn at all on iOS.
+  usePro();
   const advanced = proAccess(Platform.OS);
 
   const step = (delta: number, label: string, icon: 'back' | 'forward') => (
@@ -72,6 +77,7 @@ export default function StatsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Kicker>{t('stats.kicker')}</Kicker>
         <Title>{t('stats.title')}</Title>
+        <AreaFilter />
         <View style={styles.monthNav}>
           {step(-1, t('month.prev'), 'back')}
           <Text style={[styles.monthNavLabel, { color: th.subtle }]}>{formatMonthYear(y, m)}</Text>
@@ -218,7 +224,7 @@ function AdvancedEntry({ locked }: { locked: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[t('advanced.title'), locked ? t('advanced.proTag') : null, t('advanced.entryHelp')].filter(Boolean).join(', ')}
-      onPress={() => (locked ? router.navigate('/(tabs)/settings') : router.push('/advanced-stats'))}
+      onPress={() => (locked ? router.navigate(proRoute(Platform.OS)) : router.push('/advanced-stats'))}
       {...ui.handlers}
       style={[styles.advanced, { borderColor: th.line, backgroundColor: stateFill(th, 'secondary', ui) }, ui.focused && focusRing(th)]}>
       <UIIcon name="stats" color={th.icon} size={16} />

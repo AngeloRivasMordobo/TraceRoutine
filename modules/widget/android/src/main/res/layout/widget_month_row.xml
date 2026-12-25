@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One activity in the month (TR-91): its check, its name and its month, a cell a day. The check's padding, which
+     Widgets.kt sets, is what takes its tap: the widget's own edge to its left, the gap to its right, and the row's
+     whole height. The name takes the room the cells leave, about 68 points. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:gravity="center_vertical"
+  android:orientation="horizontal">
+
+  <ImageView
+    android:id="@+id/widget_check"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />
+
+  <TextView
+    android:id="@+id/widget_name"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:ellipsize="end"
+    android:includeFontPadding="false"
+    android:maxLines="1" />
+
+  <ImageView
+    android:id="@+id/widget_cells"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="5dp"
+    android:importantForAccessibility="no" />
+</LinearLayout>

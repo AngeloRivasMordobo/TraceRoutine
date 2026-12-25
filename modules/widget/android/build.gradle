@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.traceroutine.widget'
+version = '1.0.0'
+
+android {
+  namespace "app.traceroutine.widget"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Sheet.kt has no Android in it, so what it works out is tested on the computer (src/test).
+  testImplementation 'junit:junit:4.13.2'
+}

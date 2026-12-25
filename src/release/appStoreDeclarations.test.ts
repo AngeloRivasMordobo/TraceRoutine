@@ -34,9 +34,13 @@ import { parseBackup, toBackup } from '../data/backup';
 import { addDays, consistency, daysBetween, defaultRule, isBefore, isDue, isHit, NO_LOGS, validateRule, weekday, type Activity, type FrequencyRule, type Log, type LogLookup } from '../engine';
 import { LANGS, localizedCycleSteps, t, type Lang } from '../i18n';
 import { planReminders } from '../reminders/planner';
+import { BUILD_KEYS, revenueCatKey, sellsPro } from '../purchases/config';
+import { PLAN_IDS, proBenefits } from '../purchases/model';
 import { lastValue, monthStats, tooEarly, weekdayPattern, weeklyTrend } from '../stats/statsModel';
-import { FREE_ACTIVE_LIMIT, importWithinLimit, isActive, showsPro } from '../store/limits';
+import { PRO_FEATURES, proAccess } from '../store/entitlements';
+import { FREE_ACTIVE_LIMIT, freeLimitPrompt, frequencyHelp, importWithinLimit, isActive, passesActiveLimit, proRoute, showsPro, warnsAtLimitOnOpen } from '../store/limits';
 import { applyDuration, moveCycleStep, newDraft, previewSummary, stepDrag, withType, type DurationKind } from '../ui/editor/editorModel';
+import { APPLE_TERMS_URL } from '../ui/pro/proText';
 import { buildMonthGrid } from '../ui/month/gridModel';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -193,6 +197,34 @@ const adsHits = [
   ...(ios.config && 'googleMobileAdsAppId' in ios.config ? ['ios.config.googleMobileAdsAppId'] : []),
 ];
 /**
+ * The purchase (TR-96). RevenueCat's SDK ships in every build and does nothing on a platform the build has no key for
+ * (src/purchases/revenuecat.json), as PostHog and Sentry ship and never start on iOS: the app then sells nothing
+ * there, shows nothing about Pro and never loads the SDK. So the declaration follows the key and what the code does
+ * with it, not the dependency: whether the file holds an App Store key (and `sellsPro('ios')` says so), whether the
+ * service still asks `sellsPro` before it makes its store (src/purchases/purchases.test.ts runs it with and without a
+ * key: none made, no SDK asked for), and whether anything but its one loader loads the SDK.
+ */
+const PURCHASE_SDK = 'react-native-purchases';
+const PURCHASE_LOADER = 'src/purchases/sdk.native.ts';
+const iosPurchaseKey = revenueCatKey('ios', BUILD_KEYS) !== null;
+const purchaseService = read('src/purchases/service.ts');
+/** `store()`, the one place a billing is made, returns before making one where nothing is sold. */
+const purchaseGated = /function store\(\): Billing \| null \{\s*if \(!sellsPro\(os\)\) return forget\(\);/.test(purchaseService) && (purchaseService.match(/\bmake\(/g) ?? []).length === 1;
+const purchaseSdkLoadedElsewhere = SOURCES.filter((s) => s.file !== PURCHASE_LOADER && /^\s*import (?!type\b)[^\n]*from '(?:react-native-purchases|@revenuecat\/[^']+)'|require\(\s*'(?:react-native-purchases|@revenuecat\/[^']+)'\s*\)/m.test(s.text)).map((s) => s.file);
+const purchaseHits = [
+  ...(showsPro('ios') ? ['showsPro("ios") is true (src/store/limits.ts): the Pro section shows on iOS'] : []),
+  ...(iosPurchaseKey ? ['src/purchases/revenuecat.json holds an App Store key: the app sells TraceRoutine Pro on iOS'] : []),
+  ...(sellsPro('ios') ? ['sellsPro("ios") is true (src/purchases/config.ts)'] : []),
+  ...(purchaseGated ? [] : ['src/purchases/service.ts no longer asks sellsPro(os) before it makes its store, the one place the purchase SDK is asked for']),
+  ...purchaseSdkLoadedElsewhere.map((f) => `${f} loads the purchase SDK outside ${PURCHASE_LOADER}`),
+  ...depsMatching(SDKS.iap).filter((d) => d !== PURCHASE_SDK).map((d) => `${d} in dependencies`),
+];
+/** The libraries a dependency list names but the iOS build links none of (package.json, expo.autolinking.ios.exclude). */
+const notLinkedOnIos = (JSON.parse(read('package.json')) as { expo: { autolinking: { ios: { exclude: string[] } } } }).expo.autolinking.ios.exclude;
+// The health link (TR-101) ships only in a build made with EXPO_PUBLIC_HEALTH=1: app.config.js then adds its plugin,
+// which shows up here, and react-native.config.js links its libraries. src/release/storeConfig.test.ts checks that the
+// build without the flag links none of them.
+/**
  * The ads (TR-165, owner decision 2026-12-13): what an ad request carries, and the youngest age the ads suit. Google
  * may serve ads up to MAX_AD_CONTENT_RATING; PG ("parental guidance") is above Apple's 4+ and 9+, so the App Store
  * rating is raised to 13+ by "Age categories and override". G would need no override; T and MA need 16+ and 18+.
@@ -207,7 +239,8 @@ const adContentHits = [
 ];
 const adsPlugin = plugins.find((p) => Array.isArray(p) && p[0] === 'react-native-google-mobile-ads') as [string, Record<string, unknown>] | undefined;
 const healthHits = [
-  ...depsMatching(SDKS.health).map((d) => `${d} in dependencies`),
+  ...depsMatching(SDKS.health).filter((d) => !notLinkedOnIos.includes(d)).map((d) => `${d} in dependencies`),
+  ...pluginNames.filter((p) => SDKS.health.test(p.toLowerCase())).map((p) => `plugin ${p}`),
   ...Object.keys(infoPlist).filter((k) => /^NSHealth/.test(k)).map((k) => `${k} in Info.plist`),
   ...(ios.entitlements && 'com.apple.developer.healthkit' in ios.entitlements ? ['HealthKit entitlement'] : []),
 ];
@@ -654,6 +687,100 @@ const monthAverageShown = (() => {
   return wired && average('pages') === 10 && average('check') === null;
 })();
 /**
+ * What the review notes and the support page say of TraceRoutine Pro (TR-96), each line derived from the build the
+ * repository makes for an iPhone: the key in src/purchases/revenuecat.json, the screens that offer the purchase, and
+ * the rules run. `declared` is inAppPurchases; with no key every line has to be gone, as "no in-app purchases" comes back.
+ */
+function purchaseStatements(declared: boolean): { claim: string; holds: boolean; phrases: [Where, string][] }[] {
+  const sells = declared && sellsPro('ios');
+  const settings = read('app/(tabs)/settings.tsx');
+  const proScreen = read('app/pro.tsx');
+  const billing = read('src/purchases/billing.ts');
+  const adsPolicy = read('src/ads/policy.ts');
+  // A store build has neither the iPhone widget nor the health link: no EAS profile that a submit profile sends sets their variables.
+  const production = (JSON.parse(read('eas.json')) as { build: Record<string, { env?: Record<string, string> }> }).build.production?.env ?? {};
+  const benefits = proBenefits({ ads: true, widget: production.IOS_WIDGET === '1', health: production.EXPO_PUBLIC_HEALTH === '1' });
+  const five = Array.from({ length: FREE_ACTIVE_LIMIT }, (_, i) => fixture(`p${i}`, { type: 'daily' }));
+  const oneMore = fixture('p-more', { type: 'daily' });
+  const prompt = freeLimitPrompt('ios');
+  return [
+    {
+      claim: 'inAppPurchases is true: TraceRoutine Pro, a year or a month and never one payment (owner decision 2026-12-25), bought from Settings with no account and restored there',
+      holds:
+        sells &&
+        isDeepStrictEqual([...PLAN_IDS], ['annual', 'monthly']) &&
+        read('src/purchases/model.ts').includes("return [plan('annual', offering.annual), plan('monthly', offering.monthly)]") &&
+        settings.includes("label={t('settings.proSee')}") &&
+        settings.includes("router.navigate('/pro')") &&
+        proScreen.includes("label={t('pro.restore')}") &&
+        proScreen.includes("os === 'ios' && <TextLink label={t('pro.terms')}") &&
+        proScreen.includes("label={t('pro.privacy')}") &&
+        // No account: the SDK is configured with the key alone, and nothing ever names a user to it.
+        billing.includes('sdk.configure({ apiKey: key })') &&
+        !/logIn\(|appUserID/.test(billing) &&
+        billing.includes('sdk.restorePurchases()'),
+      phrases: [
+        ['notes', 'TraceRoutine Pro is sold as in-app purchases: two auto-renewable subscriptions, yearly and monthly, with no account.'],
+        ['notes', `Settings → "${ui('en', 'settings.proSee')}" opens the screen with both plans, "${ui('en', 'pro.restore')}", "${ui('en', 'pro.terms')}" and "${ui('en', 'pro.privacy')}"`],
+        ['notes', `The purchase needs no account: it stays with the App Store account, and "${ui('en', 'pro.restore')}" brings it back on another iPhone.`],
+        ['supportEn', `It is in Settings → "${ui('en', 'settings.proSee')}", as a yearly or a monthly subscription, paid with your store account, with no account to create in the app.`],
+        ['supportEs', `Está en Ajustes → "${ui('es', 'settings.proSee')}", como suscripción anual o mensual, y se paga con tu cuenta de la tienda, sin crear ninguna cuenta en la app.`],
+        ['supportEn', `tap "${ui('en', 'pro.restore')}" on that same screen`],
+        ['supportEs', `toca "${ui('es', 'pro.restore')}" en esa misma pantalla`],
+      ],
+    },
+    {
+      // An app with a subscription links its terms of use in the Description: Apple's standard agreement, the one the
+      // Pro screen opens on an iPhone (owner's approval of the line, 2026-12-24).
+      claim: "the terms of use of a version that sells a subscription: Apple's standard agreement, linked from the Pro screen (APPLE_TERMS_URL)",
+      holds: sells && APPLE_TERMS_URL === 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/' && proScreen.includes("os === 'ios' && <TextLink label={t('pro.terms')} color={th.subtle} onPress={() => open(APPLE_TERMS_URL)}"),
+      phrases: [['enDescription', `Terms of Use: ${APPLE_TERMS_URL}`], ['mxDescription', `Términos de uso: ${APPLE_TERMS_URL}`], ['esDescription', `Términos de uso: ${APPLE_TERMS_URL}`]],
+    },
+    {
+      claim: 'what TraceRoutine Pro adds in a store build (proBenefits, passesActiveLimit, isAdFree): no limit, no ads, templates, advanced stats, the month shared',
+      holds:
+        sells &&
+        isDeepStrictEqual(benefits, ['pro.benefitActivities', 'pro.benefitNoAds', 'pro.benefitTemplates', 'pro.benefitStats', 'pro.benefitShare']) &&
+        passesActiveLimit(five, oneMore, FIXTURE_START, false) &&
+        !passesActiveLimit(five, oneMore, FIXTURE_START, true) &&
+        /export function isAdFree\(\): boolean \{\s*return hasPro\(\);/.test(adsPolicy) &&
+        adsPolicy.includes('if (!gate.supported || !gate.onboarded || isAdFree()) return false;'),
+      phrases: [
+        ['notes', 'and never for someone who has TraceRoutine Pro'],
+        ['notes', 'TraceRoutine Pro takes that limit off.'],
+        ['notes', 'Pro takes the limit off active activities, removes the ads and opens templates, advanced stats and sharing the month as an image as often as you like.'],
+        ['supportEn', 'it takes the limit off active activities, removes the ads, and opens templates, advanced stats and sharing your month as an image as often as you like'],
+        ['supportEs', 'quita el límite de actividades activas y los anuncios, y abre las plantillas, las estadísticas avanzadas y compartir tu mes como imagen las veces que quieras'],
+        ['supportEn', 'With TraceRoutine Pro there is no limit.'],
+        ['supportEs', 'Con TraceRoutine Pro no hay límite.'],
+        ['supportEn', 'with TraceRoutine Pro there are no ads'],
+        ['supportEs', 'con TraceRoutine Pro no hay anuncios'],
+      ],
+    },
+    {
+      // Frequencies are never paywalled: none is a Pro feature, and the editor says so where the app may talk about Pro.
+      claim: 'no frequency is a Pro feature (PRO_FEATURES, frequencyHelp)',
+      holds: sells && isDeepStrictEqual(sorted([...PRO_FEATURES]), ['advancedStats', 'health', 'shareMonth', 'templates', 'widget']) && frequencyHelp('ios') === 'freq.neverPaid',
+      phrases: [['notes', 'Every frequency stays free.'], ['supportEn', 'Every frequency stays free.'], ['supportEs', 'Todas las frecuencias siguen siendo gratis.']],
+    },
+    {
+      claim: 'the limit message of an iPhone build that sells Pro (freeLimitPrompt): "See archived" to Settings, "About Pro" to the Pro screen',
+      holds:
+        sells &&
+        warnsAtLimitOnOpen('ios') &&
+        isDeepStrictEqual(prompt.buttons.map((b) => [b.label, b.goTo]), [['editor.cancel', null], ['settings.freeLimitArchive', '/(tabs)/settings'], ['settings.freeLimitPro', '/pro']]) &&
+        settings.includes("label={t('settings.unarchive')}"),
+      phrases: [['notes', `shows a message: "${ui('en', 'settings.freeLimitArchive')}" opens Settings, where an archived activity can be brought back, and "${ui('en', 'settings.freeLimitPro')}" opens the TraceRoutine Pro screen.`]],
+    },
+    {
+      claim: 'a Pro entry without Pro on an iPhone that sells it (proAccess, proRoute): locked, with the "Pro" tag, leading to the Pro screen',
+      holds: sells && proAccess('ios', false) === 'locked' && proRoute('ios') === '/pro',
+      phrases: [['notes', `An entry that needs Pro is marked "${ui('en', 'advanced.proTag')}" and opens that screen.`]],
+    },
+  ];
+}
+
+/**
  * An import brings in no more active activities than the limit allows (TR-161): the store's import goes through
  * importWithinLimit, which brings in archived, on the import day, the ones the limit has no place for and keeps every
  * activity (so its logs), and Settings says how many in its alert (settings.importArchived). Run as a Replace on a
@@ -901,12 +1028,12 @@ const CHECKS: Record<Key, Check> = {
     also: 'docs/privacy.html ("Anuncios" / "Ads"), docs/support.html, LISTING.md (review Notes; storeListing.test.ts forbids "ads" in the public texts) and Google Play "Contains ads" (store/google-play/GOOGLE-PLAY-CONSOLE.md).',
   },
   inAppPurchases: {
-    verify: same(() => {
-      const hits = [...(showsPro('ios') ? ['showsPro("ios") is true (src/store/limits.ts): the Pro section shows on iOS'] : []), ...depsMatching(SDKS.iap).map((d) => `${d} in dependencies`)];
-      return { now: hits.length > 0, evidence: list(hits, 'showsPro("ios") is false and no purchase SDK ships') };
-    }),
-    asc: 'Business → Paid Apps Agreement, banking and tax; In-App Purchases / Subscriptions → create the products (TR-87) with their review screenshot and attach them to the version; App Review Information → Notes (how to reach the purchase, restore purchases).',
-    also: 'LISTING.md (storeListing.test.ts forbids prices and paid plans), docs/privacy.html (purchases), RELEASE-IOS.md §9 and the Settings screenshot.',
+    verify: same(() => ({
+      now: purchaseHits.length > 0,
+      evidence: list(purchaseHits, `showsPro("ios") is false, src/purchases/revenuecat.json holds no App Store key, and ${PURCHASE_SDK} (in dependencies since TR-96) is loaded only by ${PURCHASE_LOADER}, which a build without that key never reaches`),
+    })),
+    asc: 'Business → Paid Apps Agreement, banking and tax, all active; In-App Purchases / Subscriptions → the two products of §6.1 (TR-87) with their review screenshot, attached to the version; App Privacy → Purchases → Purchase History (RevenueCat, not linked to the user, App Functionality and Analytics, the two purposes the RevenueCat guide asks every app that uses it to select); App Review Information → Notes (where the purchase is, how to restore it, a sandbox account is not needed); Pricing and Availability stays Free.',
+    also: 'LISTING.md (storeListing.test.ts forbids prices and paid plans; the review Notes drop "This version has no in-app purchases and no subscriptions."), docs/privacy.html (RevenueCat and the purchase history, owner approval first), docs/support.html, RELEASE-IOS.md §9, the Settings screenshot (the Pro card), CLAUDE.md ("iOS sells nothing until the purchase ships") and the same day Google Play: Data safety → Purchase history (store/google-play/GOOGLE-PLAY-CONSOLE.md §6).',
   },
   minimumAge: {
     verify: same(() => ({ now: minimumAgeInCode, evidence: list(ageHits.map((f) => `age rule in ${f}`), 'no minimum-age constant or age check in app/ and src/') })),
@@ -1340,7 +1467,7 @@ describe('App Store declarations match the build', () => {
 // What the texts claim: every line that says what a declaration says, word for word
 // ---------------------------------------------------------------------------------------------------------
 
-type Holds = 'signIn' | 'accountCreation' | 'dataCollected' | 'networkCalls' | 'adsGetNoRoutines' | 'onlyAdsCollect' | 'tracking';
+type Holds = 'signIn' | 'accountCreation' | 'dataCollected' | 'networkCalls' | 'adsGetNoRoutines' | 'onlyAdsCollect' | 'tracking' | 'sellsNothingOnIos' | 'sellsProOnIos';
 const HOLDS: Record<Holds, { holds: boolean; stops: string }> = {
   signIn: { holds: (declarations.signIn as SignIn).mode === 'none', stops: 'signIn.mode is no longer "none"' },
   accountCreation: { holds: declarations.accountCreation === false, stops: 'accountCreation is true' },
@@ -1352,6 +1479,11 @@ const HOLDS: Record<Holds, { holds: boolean; stops: string }> = {
     stops: 'something besides the ads SDK collects data on iOS (analyticsAllowed("ios"), a data-collecting SDK or a backend)',
   },
   tracking: { holds: declarations.tracking === false, stops: 'tracking is true' },
+  // The purchase (TR-96): a build with the App Store key configures RevenueCat's SDK at launch, and RevenueCat receives
+  // the purchase history. A line that says only the ads SDK sends anything holds in a build that sells nothing, and
+  // the line that names RevenueCat too in one that sells: each has to go when the key comes or goes.
+  sellsNothingOnIos: { holds: purchaseHits.length === 0, stops: 'the build sells TraceRoutine Pro on iOS, so RevenueCat receives the purchase history (src/purchases/revenuecat.json holds the App Store key)' },
+  sellsProOnIos: { holds: purchaseHits.length > 0, stops: 'the build no longer sells TraceRoutine Pro on iOS (no App Store key in src/purchases/revenuecat.json), so RevenueCat receives nothing' },
 };
 const NO_ACCOUNT: Holds[] = ['signIn', 'accountCreation'];
 /**
@@ -1362,6 +1494,10 @@ const NO_ACCOUNT: Holds[] = ['signIn', 'accountCreation'];
 const ROUTINES_ON_DEVICE: Holds[] = ['signIn', 'accountCreation', 'networkCalls', 'adsGetNoRoutines'];
 /** "Nothing of our own is collected: only what Google's ads SDK collects, non-personalised." */
 const ONLY_ADS_DATA: Holds[] = ['onlyAdsCollect', 'networkCalls', 'tracking'];
+/** "Only the ads SDK sends anything": the words of a build that sells nothing on iOS (1.0.1). */
+const ADS_SDK_ALONE: Holds[] = [...ONLY_ADS_DATA, 'sellsNothingOnIos'];
+/** "Only the ads SDK and, for the purchase, RevenueCat": the words of a build that sells Pro on iOS (from 1.2.0, TR-96). */
+const ADS_AND_PURCHASES: Holds[] = [...ONLY_ADS_DATA, 'sellsProOnIos'];
 
 /**
  * Each quote must be in its file while every declaration it depends on holds, and gone once one stops
@@ -1420,15 +1556,20 @@ const CLAIMS: { file: string; quote: string; while: Holds[]; where?: string }[] 
 
   { file: LISTING, quote: 'no analytics or crash reporting of its own', while: ONLY_ADS_DATA, where: 'header' },
   { file: LISTING, quote: '**No network code.**', while: ['networkCalls'], where: 'App Privacy' },
-  { file: LISTING, quote: "Apart from what Google's ads SDK collects (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere.", while: [...ONLY_ADS_DATA, ...ROUTINES_ON_DEVICE], where: 'review Notes' },
+  { file: LISTING, quote: "Apart from what Google's ads SDK collects (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere.", while: [...ADS_SDK_ALONE, ...ROUTINES_ON_DEVICE], where: 'review Notes of a version that sells nothing (1.0.1)' },
+  { file: LISTING, quote: "Apart from what Google's ads SDK collects and the purchase history that RevenueCat receives to know who has Pro (App Privacy), no analytics or crash-reporting service is active and the app itself sends none of the user's routines anywhere.", while: [...ADS_AND_PURCHASES, ...ROUTINES_ON_DEVICE], where: 'review Notes, from 1.2.0' },
   { file: LISTING, quote: 'The ads are non-personalised, so there is no App Tracking Transparency prompt and no IDFA', while: ['tracking'], where: 'review Notes' },
-  { file: RECORD, quote: '**Sí, recopilamos datos de esta app**', while: ONLY_ADS_DATA, where: '§7, the ads SDK only' },
-  { file: 'docs/privacy.html', quote: 'La versión actual no envía estadísticas ni reportes de fallos: lo único que sale del teléfono es lo que recoge el SDK de anuncios de Google para mostrar el banner.', while: ONLY_ADS_DATA },
-  { file: 'docs/privacy.html', quote: "The current version sends no usage statistics or crash reports: the only data that leaves the phone is what Google's ads SDK collects to show the banner.", while: ONLY_ADS_DATA },
+  { file: RECORD, quote: '**Sí, recopilamos datos de esta app**', while: ONLY_ADS_DATA, where: '§7' },
+  { file: 'docs/privacy.html', quote: 'La versión actual no envía estadísticas ni reportes de fallos: lo único que sale del teléfono es lo que recoge el SDK de anuncios de Google para mostrar el banner.', while: ADS_SDK_ALONE },
+  { file: 'docs/privacy.html', quote: 'lo único que sale del teléfono es lo que recoge el SDK de anuncios de Google para mostrar el banner y, desde la versión 1.2.0, lo que recibe RevenueCat sobre las compras de TraceRoutine Pro.', while: ADS_AND_PURCHASES },
+  { file: 'docs/privacy.html', quote: "The current version sends no usage statistics or crash reports: the only data that leaves the phone is what Google's ads SDK collects to show the banner.", while: ADS_SDK_ALONE },
+  { file: 'docs/privacy.html', quote: "the only data that leaves the phone is what Google's ads SDK collects to show the banner and, from version 1.2.0, what RevenueCat receives about TraceRoutine Pro purchases.", while: ADS_AND_PURCHASES },
   { file: 'docs/privacy.html', quote: 'Los anuncios son <strong>no personalizados</strong>', while: ['tracking'] },
   { file: 'docs/privacy.html', quote: 'The ads are <strong>non-personalised</strong>', while: ['tracking'] },
-  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía nada propio: solo el SDK de anuncios de Google recoge datos', while: ONLY_ADS_DATA, where: '§5' },
-  { file: 'CLAUDE.md', quote: "On iOS the app collects nothing of its own: the only data that leaves the iPhone is what Google's ads SDK collects for the banner", while: ONLY_ADS_DATA },
+  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía nada propio: solo el SDK de anuncios de Google recoge datos', while: ADS_SDK_ALONE, where: '§5' },
+  { file: 'docs/RELEASE-IOS.md', quote: 'el build de producción no envía nada propio: recogen datos el SDK de anuncios de Google, para el banner, y RevenueCat, que recibe el historial de compras', while: ADS_AND_PURCHASES, where: '§5, from 1.2.0' },
+  { file: 'CLAUDE.md', quote: "On iOS the app collects nothing of its own: the only data that leaves the iPhone is what Google's ads SDK collects for the banner", while: ADS_SDK_ALONE },
+  { file: 'CLAUDE.md', quote: "On iOS the app collects nothing of its own. Two SDKs send data from the iPhone: Google's ads SDK, for the banner", while: ADS_AND_PURCHASES },
 ];
 
 /**
@@ -1831,6 +1972,7 @@ function STATEMENTS(d: typeof record.declarations): Statement[] {
     { claim: 'pushNotifications is false', holds: d.pushNotifications === false, phrases: [['notes', 'reminders (local notifications only)']] },
     { claim: 'permissions has "notifications"', holds: d.permissions.includes('notifications'), phrases: [['notes', 'the notification permission is requested after a short explanation']] },
     { claim: 'inAppPurchases is false', holds: !d.inAppPurchases, phrases: [['notes', 'This version has no in-app purchases and no subscriptions.']] },
+    ...purchaseStatements(d.inAppPurchases === true),
     {
       // TR-165: one banner at the end of Today and of Stats, "Report this ad" under it, and Google's form in Settings.
       claim: 'containsAds is true: the banner of Today and Stats, its report link and "Ad privacy"',

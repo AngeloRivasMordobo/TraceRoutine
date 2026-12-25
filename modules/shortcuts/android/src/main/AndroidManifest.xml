@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Takes a tap on one of the app icon's shortcuts (TR-172). Not exported: Android starts it for the launcher in the
+         app's own name, and no other app and no link on a web page can reach it, so neither can log a day. It draws
+         nothing and lives outside the app's task. -->
+    <activity
+      android:name=".MarkActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay" />
+  </application>
+</manifest>

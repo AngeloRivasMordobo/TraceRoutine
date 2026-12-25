@@ -14,11 +14,12 @@ export interface ReminderData {
   activityId?: string;
   date?: DateKey;
   summary?: boolean;
+  routineId?: string;
 }
 
 /** A tap on a reminder: which notification, which button (or its body), and the notification's data. */
 export interface ReminderResponse {
-  /** The planner's id: `act:<activity>:<date>` or `sum:<date>` (src/reminders/planner.ts). */
+  /** The planner's id: `act:<activity>:<date>`, `rou:<routine>:<date>` or `sum:<date>` (src/reminders/planner.ts). */
   identifier: string;
   /** The button's identifier ('done', 'min'), or DEFAULT_ACTION for a tap on the body. */
   actionIdentifier: string;
@@ -33,8 +34,11 @@ export interface ReminderResponse {
 export type ResponseIntent =
   /** Done or Minimum: the day to log, without opening the app. */
   | { kind: 'log'; activityId: string; date: DateKey; state: 'done' | 'min' }
-  /** A tap on the body: Today, pointing out the activity, none for the morning summary (src/reminders/openRequest.ts). */
-  | { kind: 'open'; focus: string | null };
+  /**
+   * A tap on the body: Today, pointing out the activity, none for the morning summary (src/reminders/openRequest.ts),
+   * or that routine's run (TR-170).
+   */
+  | { kind: 'open'; focus: string | null; routine?: string };
 
 /** The parts of expo-notifications' `NotificationResponse` the app reads, typed here so this file needs no expo import. */
 export interface NotificationResponseLike {
@@ -44,6 +48,7 @@ export interface NotificationResponseLike {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ACTIVITY_ID = /^act:(.+):(\d{4}-\d{2}-\d{2})$/;
+const ROUTINE_ID = /^rou:(.+):(\d{4}-\d{2}-\d{2})$/;
 const SUMMARY_ID = /^sum:(\d{4}-\d{2}-\d{2})$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -63,9 +68,12 @@ function readData(data: unknown, identifier: string): ReminderData {
   if (isRecord(data)) {
     if (typeof data.activityId === 'string' && isDate(data.date)) return { activityId: data.activityId, date: data.date };
     if (data.summary === true && isDate(data.date)) return { summary: true, date: data.date };
+    if (typeof data.routineId === 'string' && isDate(data.date)) return { routineId: data.routineId, date: data.date };
   }
   const activity = ACTIVITY_ID.exec(identifier);
   if (activity) return { activityId: activity[1], date: activity[2] };
+  const routine = ROUTINE_ID.exec(identifier);
+  if (routine) return { routineId: routine[1], date: routine[2] };
   const summary = SUMMARY_ID.exec(identifier);
   return summary ? { summary: true, date: summary[1] } : {};
 }
@@ -101,5 +109,6 @@ export function responseIntent({ actionIdentifier: action, data }: ReminderRespo
   if ((action === 'done' || action === 'min') && data.activityId && data.date) return { kind: 'log', activityId: data.activityId, date: data.date, state: action };
   if (action === DEFAULT_ACTION && data.activityId) return { kind: 'open', focus: data.activityId };
   if (action === DEFAULT_ACTION && data.summary) return { kind: 'open', focus: null };
+  if (action === DEFAULT_ACTION && data.routineId) return { kind: 'open', focus: null, routine: data.routineId };
   return null;
 }

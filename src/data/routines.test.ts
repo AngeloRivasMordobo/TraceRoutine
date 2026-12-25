@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Activity } from '../engine/types';
 import type { Routine } from '../routines/routineModel';
+import { saveActivityAsBefore, saveLogAsBefore } from '../test/oldDatabase';
 import { parseBackup, toBackup, BACKUP_VERSION } from './backup';
 import { migrate, type Param, type Row, type SqlDriver } from './driver';
 import { createMemoryPersister, createSqlitePersister, type Persister } from './persistence';
@@ -47,8 +48,8 @@ const ADDS = MIGRATIONS.find((m) => m.version === ROUTINES_SCHEMA_VERSION)!;
 async function databaseBefore(): Promise<SqlDriver> {
   const db = open();
   await migrate(db, BEFORE);
-  await new ActivityRepository(db).save(make('water'));
-  await new LogRepository(db).set('water', '2026-10-02', 'done', { value: null, note: 'cold' });
+  await saveActivityAsBefore(db, make('water'));
+  await saveLogAsBefore(db, { activityId: 'water', date: '2026-10-02', state: 'done', note: 'cold' });
   return db;
 }
 /** A phone's database at the current version, with three activities. */
@@ -94,7 +95,9 @@ describe.skipIf(!sqlite)('the migration that adds routines (TR-94)', () => {
     await expect(migrate(db, broken)).rejects.toThrow();
     expect(await version(db)).toBe(ROUTINES_SCHEMA_VERSION - 1);
     expect(await tables(db)).not.toContain('routines');
-    expect((await new ActivityRepository(db).list()).map((a) => a.id)).toEqual(['water']);
+    // Read from the table itself: the repository reads a database that has run every migration (the family links'
+    // table too, TR-166), which this one has not yet.
+    expect((await db.all<{ id: string }>('SELECT id FROM activities')).map((a) => a.id)).toEqual(['water']);
     expect(await migrate(db)).toBe(SCHEMA_VERSION);
     expect(await tables(db)).toEqual(expect.arrayContaining(['routines', 'routine_steps']));
   });
@@ -234,6 +237,13 @@ describe('routines in the JSON backup (TR-94)', () => {
     const parsed = parseBackup(toBackup(activities, [], {}, [], [morning, evening]));
     expect(parsed.ok && parsed.backup.routines).toEqual([morning, evening]);
   });
+  it('carry their reminder, read as the time it says, and none when it says no time (TR-170)', () => {
+    const at = (reminder: string | null) => {
+      const parsed = parseBackup(toBackup(activities, [], {}, [], [{ ...morning, reminder }]));
+      return parsed.ok ? parsed.backup.routines[0].reminder : 'refused';
+    };
+    expect([at('07:30'), at('7:30'), at('soon'), at(null)]).toEqual(['07:30', '07:30', undefined, undefined]);
+  });
   it('keep the backup at version 1, which a build that knows no routines still takes', () => {
     expect(BACKUP_VERSION).toBe(1);
     expect(JSON.parse(toBackup(activities, [], {}, [], [morning]))).toMatchObject({ version: 1, routines: [morning] });
@@ -256,5 +266,60 @@ describe('routines in the JSON backup (TR-94)', () => {
       const odd = parseBackup(file({ routines }));
       expect(odd.ok && odd.backup.routines, JSON.stringify(routines)).toEqual([]);
     }
+  });
+});
+
+describe.skipIf(!sqlite)('pauses in SQLite (TR-167)', () => {
+  const trip = { from: '2026-10-10', to: '2026-10-16' };
+  const open_ = { from: '2026-11-01', to: null };
+  const adds = MIGRATIONS.find((m) => m.statements.some((sql) => sql.includes('pauses')))!;
+  it('brings the database of the version before up once, its activities with no pause', async () => {
+    const db = open();
+    await migrate(db, MIGRATIONS.filter((m) => m.version < adds.version));
+    await saveActivityAsBefore(db, make('water'));
+    expect(await migrate(db)).toBe(SCHEMA_VERSION);
+    const [water] = await new ActivityRepository(db).list();
+    expect(water.pauses).toBeUndefined();
+    await new ActivityRepository(db).save({ ...water, pauses: [trip, open_] });
+    expect(await migrate(db)).toBe(SCHEMA_VERSION); // the next launch changes nothing
+    expect((await new ActivityRepository(db).get('water'))?.pauses).toEqual([trip, open_]);
+    await new ActivityRepository(db).save({ ...water, pauses: [] });
+    expect((await new ActivityRepository(db).get('water'))?.pauses).toBeUndefined();
+  });
+  it('reads text that is no list of pauses as none', async () => {
+    const db = await phoneDatabase();
+    await db.run("UPDATE activities SET pauses = 'soon' WHERE id = 'read'");
+    expect((await new ActivityRepository(db).list()).map((a) => a.pauses)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('pauses in a backup (TR-167)', () => {
+  it('go and come back with their activity; one with no real dates is left out, and the activity is kept', () => {
+    const away = { ...make('water'), pauses: [{ from: '2026-10-10', to: '2026-10-16' }, { from: '2026-11-01', to: null }] };
+    const back = parseBackup(toBackup([away, make('read')], [], {}));
+    expect(back.ok && back.backup.activities).toEqual([away, make('read')]);
+    const edited = parseBackup(JSON.stringify({ version: BACKUP_VERSION, activities: [{ ...away, pauses: [{ from: 'soon', to: null }, { from: '2026-11-01', to: null }] }, { ...make('read'), pauses: 'all' }], logs: [] }));
+    expect(edited.ok && edited.backup.activities.map((a) => a.pauses)).toEqual([[{ from: '2026-11-01', to: null }], undefined]);
+  });
+});
+
+describe.skipIf(!sqlite)('an area of life in SQLite (TR-169)', () => {
+  it('is kept with its activity, taken away, and none for one the app does not have', async () => {
+    const db = await phoneDatabase();
+    const repo = new ActivityRepository(db);
+    await repo.save({ ...make('water'), area: 'health' });
+    expect((await repo.get('water'))?.area).toBe('health');
+    await repo.save(make('water'));
+    expect((await repo.get('water'))?.area).toBeUndefined();
+    await db.run("UPDATE activities SET area = 'garden' WHERE id = 'read'");
+    expect((await repo.get('read'))?.area).toBeUndefined();
+  });
+});
+
+describe.skipIf(!sqlite)("a routine's reminder in SQLite (TR-170)", () => {
+  it('is kept with its routine, and none for a routine without one', async () => {
+    const db = await phoneDatabase();
+    await saveRoutines(db, [{ ...morning, reminder: '07:30' }, evening]);
+    expect((await new RoutineRepository(db).list()).map((r) => r.reminder)).toEqual(['07:30', undefined]);
   });
 });

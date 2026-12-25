@@ -2,35 +2,66 @@
  * Repositories (TR-16): typed access to activities, logs, the days' mood and sleep (TR-95), routines (TR-94) and
  * settings. The engine reads logs through `LogLookup`; `loadLogLookup` builds one from a date range.
  */
-import type { Activity, DateKey, Log, LogLookup, LogState } from '../engine/types';
+import { isArea } from '../areas/areas';
+import { tidyPauses } from '../engine/pauses';
+import type { Activity, DateKey, HealthLink, Log, LogLookup, LogState, Pause } from '../engine/types';
+import { readOrigin } from '../family/links';
+import { tidyHealthLink } from '../health/link';
 import type { Routine } from '../routines/routineModel';
 import type { DailyNote, Mood } from '../wellness/dailyNotes';
 import type { Param, Row, SqlDriver } from './driver';
 
 interface ActivityRow extends Row {
   id: string; name: string; icon: string; color: string; record_type: Activity['record'];
-  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null;
+  unit: string | null; minimal: string | null; start: string; end: string | null; reminder: string | null; archived: number; archived_on: string | null; pauses: string | null; area: string | null; health: string | null;
   type: Activity['freq']['type']; n: number | null; days: string | null; times: number | null; anchor: 'calendar' | 'relative';
 }
 interface StepRow extends Row { activity_id: string; position: number; label: string; rest: number }
-interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null }
-interface RoutineRow extends Row { id: string; name: string }
+interface LogRow extends Row { activity_id: string; date: string; state: LogState; value: number | null; note: string | null; reason: string | null; origin: string | null }
+interface RoutineRow extends Row { id: string; name: string; reminder: string | null }
 interface RoutineStepRow extends Row { routine_id: string; activity_id: string; minutes: number | null }
+interface FamilyRow extends Row { activity_id: string; app: string; ref: string; scheme: string }
 
 const ACTIVITY_SELECT = `SELECT a.*, s.type, s.n, s.days, s.times, s.anchor
   FROM activities a JOIN schedules s ON s.activity_id = a.id`;
 
-function toActivity(r: ActivityRow, steps: StepRow[]): Activity {
+/** An activity's pauses as its row holds them (TR-167). Text that is no list of them is none. */
+function pausesOf(json: string | null): Pause[] {
+  if (!json) return [];
+  try { return tidyPauses(JSON.parse(json)); } catch { return []; }
+}
+
+/** The health goal in an activity's row (TR-101). Text that is no link is none. */
+function healthOf(json: string | null): HealthLink | null {
+  if (!json) return null;
+  try { return tidyHealthLink(JSON.parse(json)); } catch { return null; }
+}
+
+/**
+ * An activity as the screens take it. Its family origin is read back through `readOrigin`, so a row the catalogue
+ * does not hold (written by hand, or by a later build with more apps) is no origin; an activity with none has no
+ * `family` key at all, as before the table existed.
+ */
+function toActivity(r: ActivityRow, steps: StepRow[], families: ReadonlyMap<string, FamilyRow>): Activity {
+  const pauses = pausesOf(r.pauses);
+  const health = healthOf(r.health);
+  const family = readOrigin(families.get(r.id));
   return {
     id: r.id, name: r.name, icon: r.icon, color: r.color, record: r.record_type,
     unit: r.unit, minimal: r.minimal, start: r.start, end: r.end, reminder: r.reminder, archived: !!r.archived, archivedOn: r.archived_on ?? null,
+    ...(pauses.length ? { pauses } : {}),
+    ...(isArea(r.area) ? { area: r.area } : {}),
+    ...(health ? { health } : {}),
     freq: {
       type: r.type, n: r.n ?? undefined, times: r.times ?? undefined, anchor: r.anchor,
       days: r.days ? (JSON.parse(r.days) as number[]) : undefined,
       steps: steps.filter((s) => s.activity_id === r.id).sort((a, b) => a.position - b.position).map((s) => ({ label: s.label, rest: !!s.rest })),
     },
+    ...(family ? { family } : {}),
   };
 }
+
+const byActivity = (rows: FamilyRow[]) => new Map(rows.map((r) => [r.activity_id, r] as const));
 
 export class ActivityRepository {
   constructor(private readonly db: SqlDriver) {}
@@ -38,25 +69,27 @@ export class ActivityRepository {
   async list(opts: { includeArchived?: boolean } = {}): Promise<Activity[]> {
     const rows = await this.db.all<ActivityRow>(`${ACTIVITY_SELECT} ${opts.includeArchived ? '' : 'WHERE a.archived = 0'} ORDER BY a.created_at`);
     const steps = await this.db.all<StepRow>('SELECT * FROM cycle_steps');
-    return rows.map((r) => toActivity(r, steps));
+    const families = byActivity(await this.db.all<FamilyRow>('SELECT * FROM family_links'));
+    return rows.map((r) => toActivity(r, steps, families));
   }
 
   async get(id: string): Promise<Activity | null> {
     const rows = await this.db.all<ActivityRow>(`${ACTIVITY_SELECT} WHERE a.id = ?`, [id]);
     if (!rows.length) return null;
     const steps = await this.db.all<StepRow>('SELECT * FROM cycle_steps WHERE activity_id = ?', [id]);
-    return toActivity(rows[0], steps);
+    const families = byActivity(await this.db.all<FamilyRow>('SELECT * FROM family_links WHERE activity_id = ?', [id]));
+    return toActivity(rows[0], steps, families);
   }
 
   async save(a: Activity): Promise<void> {
     const f = a.freq;
     await this.db.run(
-      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO activities (id, name, icon, color, record_type, unit, minimal, start, end, reminder, archived, archived_on, pauses, area, health)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET name=excluded.name, icon=excluded.icon, color=excluded.color, record_type=excluded.record_type,
          unit=excluded.unit, minimal=excluded.minimal, start=excluded.start, end=excluded.end, reminder=excluded.reminder, archived=excluded.archived,
-         archived_on=excluded.archived_on`,
-      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null],
+         archived_on=excluded.archived_on, pauses=excluded.pauses, area=excluded.area, health=excluded.health`,
+      [a.id, a.name, a.icon, a.color, a.record, a.unit ?? null, a.minimal ?? null, a.start, a.end ?? null, a.reminder ?? null, a.archived ? 1 : 0, a.archivedOn ?? null, a.pauses?.length ? JSON.stringify(a.pauses) : null, a.area ?? null, a.health ? JSON.stringify(a.health) : null],
     );
     await this.db.run(
       `INSERT INTO schedules (activity_id, type, n, days, times, anchor) VALUES (?,?,?,?,?,?)
@@ -66,6 +99,18 @@ export class ActivityRepository {
     await this.db.run('DELETE FROM cycle_steps WHERE activity_id = ?', [a.id]);
     for (const [i, s] of (f.steps ?? []).entries()) {
       await this.db.run('INSERT INTO cycle_steps (activity_id, position, label, rest) VALUES (?,?,?,?)', [a.id, i, s.label, s.rest ? 1 : 0]);
+    }
+    // The family origin goes with the activity (docs/trace-family-v1.md §2): kept when it is a catalogue one, and an
+    // activity saved without one has none, so an origin that fails the check is never written.
+    const family = readOrigin(a.family);
+    if (family) {
+      await this.db.run(
+        `INSERT INTO family_links (activity_id, app, ref, scheme) VALUES (?,?,?,?)
+         ON CONFLICT(activity_id) DO UPDATE SET app=excluded.app, ref=excluded.ref, scheme=excluded.scheme`,
+        [a.id, family.app, family.ref, family.scheme],
+      );
+    } else {
+      await this.db.run('DELETE FROM family_links WHERE activity_id = ?', [a.id]);
     }
   }
 
@@ -94,9 +139,9 @@ export class LogRepository {
 
   async upsert(log: Log): Promise<void> {
     await this.db.run(
-      `INSERT INTO logs (activity_id, date, state, value, note, reason, updated_at) VALUES (?,?,?,?,?,?, datetime('now'))
-       ON CONFLICT(activity_id, date) DO UPDATE SET state=excluded.state, value=excluded.value, note=excluded.note, reason=excluded.reason, updated_at=excluded.updated_at`,
-      [log.activityId, log.date, log.state, log.value ?? null, log.note ?? null, log.reason ?? null],
+      `INSERT INTO logs (activity_id, date, state, value, note, reason, origin, updated_at) VALUES (?,?,?,?,?,?,?, datetime('now'))
+       ON CONFLICT(activity_id, date) DO UPDATE SET state=excluded.state, value=excluded.value, note=excluded.note, reason=excluded.reason, origin=excluded.origin, updated_at=excluded.updated_at`,
+      [log.activityId, log.date, log.state, log.value ?? null, log.note ?? null, log.reason ?? null, log.origin ?? null],
     );
   }
 
@@ -111,7 +156,7 @@ export class LogRepository {
     let sql = 'SELECT * FROM logs WHERE date BETWEEN ? AND ?';
     if (activityId) { sql += ' AND activity_id = ?'; params.push(activityId); }
     const rows = await this.db.all<LogRow>(sql, params);
-    return rows.map((r) => ({ activityId: r.activity_id, date: r.date, state: r.state, value: r.value, note: r.note, reason: r.reason }));
+    return rows.map((r) => ({ activityId: r.activity_id, date: r.date, state: r.state, value: r.value, note: r.note, reason: r.reason, ...(r.origin === 'health' ? { origin: 'health' as const } : {}) }));
   }
 
   /** Builds the engine's `LogLookup` from every log up to `to` (relative rules need history). */
@@ -154,7 +199,7 @@ export class RoutineRepository {
 
   /** Every routine with at least one step, in the user's order, its steps in theirs. */
   async list(): Promise<Routine[]> {
-    const rows = await this.db.all<RoutineRow>('SELECT id, name FROM routines ORDER BY position, id');
+    const rows = await this.db.all<RoutineRow>('SELECT id, name, reminder FROM routines ORDER BY position, id');
     const steps = await this.db.all<RoutineStepRow>('SELECT routine_id, activity_id, minutes FROM routine_steps ORDER BY position, activity_id');
     const routines: Routine[] = [];
     for (const r of rows) {
@@ -162,7 +207,7 @@ export class RoutineRepository {
       if (!own.length) continue;
       const stepMinutes: Record<string, number> = {};
       for (const s of own) if (s.minutes != null) stepMinutes[s.activity_id] = s.minutes;
-      routines.push({ id: r.id, name: r.name, activityIds: own.map((s) => s.activity_id), stepMinutes });
+      routines.push({ id: r.id, name: r.name, activityIds: own.map((s) => s.activity_id), stepMinutes, ...(r.reminder ? { reminder: r.reminder } : {}) });
     }
     return routines;
   }
@@ -175,7 +220,7 @@ export class RoutineRepository {
     await this.db.run('DELETE FROM routine_steps');
     await this.db.run('DELETE FROM routines');
     for (const [position, r] of routines.entries()) {
-      await this.db.run('INSERT INTO routines (id, name, position) VALUES (?,?,?)', [r.id, r.name, position]);
+      await this.db.run('INSERT INTO routines (id, name, position, reminder) VALUES (?,?,?,?)', [r.id, r.name, position, r.reminder ?? null]);
       for (const [i, activityId] of r.activityIds.entries()) {
         await this.db.run('INSERT INTO routine_steps (routine_id, activity_id, position, minutes) VALUES (?,?,?,?)', [r.id, activityId, i, r.stepMinutes?.[activityId] ?? null]);
       }
@@ -205,7 +250,7 @@ export class SettingsRepository {
     return this.db.run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
   }
   async clearAll(): Promise<void> {
-    for (const t of ['routine_steps', 'routines', 'logs', 'cycle_steps', 'schedules', 'activities', 'daily_notes', 'settings']) await this.db.run(`DELETE FROM ${t}`);
+    for (const t of ['routine_steps', 'routines', 'logs', 'cycle_steps', 'schedules', 'family_links', 'activities', 'daily_notes', 'settings']) await this.db.run(`DELETE FROM ${t}`);
   }
 }
 

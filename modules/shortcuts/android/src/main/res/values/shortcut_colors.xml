@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's ground (app.json) and the accent (src/ui/tokens.ts): storeConfig.test.ts keeps them the same. -->
+<resources>
+  <color name="shortcut_ground">#161826</color>
+  <color name="shortcut_accent">#9184d9</color>
+</resources>

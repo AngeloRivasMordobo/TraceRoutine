@@ -13,7 +13,6 @@
     },
     "preview": {
       "distribution": "internal",
-      "channel": "preview",
       "ios": {
         "image": "sdk-57"
       }
@@ -31,7 +30,6 @@
       }
     },
     "production": {
-      "channel": "production",
       "autoIncrement": true,
       "ios": {
         "image": "sdk-57"

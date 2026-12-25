@@ -4,6 +4,7 @@
  */
 import { addDays, cycleLetters, cycleStep, daysBetween, inWindow, isBefore, isDue, isValidKey, monthRange, nextDue, NO_LOGS, projectedLookup, type Activity, type CycleStep, type DateKey, type FrequencyRule, type FrequencyType, type LogLookup } from '../../engine';
 import { DEFAULT_CYCLE_STEPS, defaultRule, validateRule } from '../../engine/presets';
+import type { HabitLink } from '../../family/links';
 import { readTime } from '../../reminders/planner';
 
 /** `endDate`: the end is not a real date (2026-02-30); `end`: it is one, but before the start. */
@@ -48,6 +49,21 @@ export function newDraft(id: string, today: DateKey): Activity {
   };
 }
 
+/**
+ * A new activity's draft with what a traceroutine://new link brings (TR-144, docs/trace-family-v1.md §2): the name,
+ * the weekdays it is due on, its reminder's time, and the Trace app that asked for it. Whatever the link did not
+ * bring, or brought out of range (`readHabitLink` dropped it), stays as a new activity has it: every other day, the
+ * reminder at 08:00. Nothing is saved: the person creates it or not.
+ */
+export function applyHabitLink(d: Activity, link: HabitLink): Activity {
+  let next = d;
+  if (link.name) next = { ...next, name: link.name };
+  if (link.days) next = { ...next, freq: { ...next.freq, type: 'weekdays', days: link.days } };
+  if (link.time) next = { ...next, reminder: link.time };
+  if (link.origin) next = { ...next, family: link.origin };
+  return next;
+}
+
 export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const isValidTime = (s: string): boolean => TIME_RE.test(s);
 
@@ -79,6 +95,10 @@ export function dateToTime(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
+
+/** A day as a picker given timeZoneName "UTC" opens on it, and the day it gives back (TR-167). */
+export const keyToDate = (key: DateKey): Date => new Date(`${key}T00:00:00Z`);
+export const dateToKey = (d: Date): DateKey => d.toISOString().slice(0, 10);
 
 export function validateDraft(a: Activity): DraftError[] {
   const errors: DraftError[] = [];

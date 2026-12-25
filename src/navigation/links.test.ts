@@ -45,6 +45,38 @@ describe('links that name no route of their own (TR-144, TR-145)', () => {
     const routeFile = (path: string) => join(root, 'app', path === '/' ? '(tabs)/index.tsx' : `${path.slice(1)}.tsx`);
     for (const to of Object.values(ALIASES)) expect(existsSync(routeFile(to)), to).toBe(true);
   });
+  it('keeps the Trace family’s query as it came, for the editor to read (docs/trace-family-v1.md §2)', () => {
+    const fromObjective = 'traceroutine://new?name=Ensayar%20en%20voz%20alta%2010%20min&ref=to%3Ag1%3Aa1&v=1&days=1%2C3%2C6&time=18%3A00&from=traceobjective';
+    expect(resolveSystemPath(fromObjective)).toBe('/editor?name=Ensayar%20en%20voz%20alta%2010%20min&ref=to%3Ag1%3Aa1&v=1&days=1%2C3%2C6&time=18%3A00&from=traceobjective');
+  });
+});
+
+describe('the Trace family’s routes (docs/trace-family-v1.md §2)', () => {
+  it('opens an activity’s editor for traceroutine://item/<id>?v=1', () => {
+    expect(resolveSystemPath('traceroutine://item/a_mj4k2?v=1')).toBe('/editor?id=a_mj4k2');
+    expect(resolveSystemPath('traceroutine:///item/a_1/?v=1')).toBe('/editor?id=a_1');
+    expect(resolveSystemPath('TraceRoutine://Item/a_1?x=y&v=1')).toBe('/editor?id=a_1');
+    expect(redirectSystemPath({ path: 'traceroutine://item/a_1?v=1', initial: true })).toBe('/editor?id=a_1');
+  });
+  it('opens the first screen, never the screen for a link it has no screen for, for an item link it cannot read', () => {
+    for (const url of ['traceroutine://item/a_1', 'traceroutine://item/a_1?v=2', 'traceroutine://item?v=1', 'traceroutine://item/a%201?v=1', 'traceroutine://item/a/b?v=1', `traceroutine://item/${'x'.repeat(129)}?v=1`, 'traceroutine://item/%E0?v=1']) {
+      expect(resolveSystemPath(url), url).toBe('/');
+    }
+  });
+  it('opens the first screen for family/linked and family/open, which name nothing in TraceRoutine', () => {
+    for (const url of ['traceroutine://family/linked?app=traceobjective&ref=to%3Ag1&id=g1&v=1', 'traceroutine://family/open?ref=to%3Ag1&v=1', 'traceroutine://family', 'traceroutine:///family/whatever']) {
+      expect(resolveSystemPath(url), url).toBe('/');
+      expect(redirectSystemPath({ path: url, initial: true }), url).toBe('/');
+    }
+  });
+  it('opens such a link as the app’s icon does, on the tab it was left on; an item link names its screen', () => {
+    for (const url of ['traceroutine://family/linked?v=1', 'traceroutine://family/open?ref=x&v=1', 'traceroutine://item/a_1']) {
+      noteLaunch(url);
+      expect(tabToRestore('stats'), url).toBe('stats');
+    }
+    noteLaunch('traceroutine://item/a_1?v=1');
+    expect(tabToRestore('stats')).toBeNull();
+  });
 });
 
 describe('app/+native-intent', () => {
@@ -207,7 +239,21 @@ describe('a link that comes while an editor has unsaved changes (TR-158)', () =>
     const edit = editor();
     expect(link('traceroutine://new')).toBe('/editor');
     expect(link('traceroutine:///new?name=Read')).toBe('/editor?name=Read');
+    expect(link('traceroutine://new?name=Leer&ref=to%3Ag1%3Aa1&v=1&from=traceobjective')).toBe('/editor?name=Leer&ref=to%3Ag1%3Aa1&v=1&from=traceobjective');
     expect(edit.log).toEqual([]);
+  });
+  it("asks first for an activity's editor (traceroutine://item/<id>), as for a tab: an edit never goes under another", async () => {
+    const edit = editor();
+    const item = link('traceroutine://item/a_1?v=1');
+    expect(item).toBeInstanceOf(Promise);
+    edit.answer(true);
+    expect(await item).toBe('/editor?id=a_1');
+    expect(edit.log).toEqual(['editor asks', 'editor lets go', 'editor closes the editors']);
+    edit.release();
+    const other = editor();
+    const family = link('traceroutine://family/linked?v=1');
+    other.answer(false);
+    expect(await family).toBeNull();
   });
   it('asks the editor on top once for two open editors, and lets both go on "Discard"', async () => {
     // traceroutine://new over an edit with changes, then changes in the new one too.

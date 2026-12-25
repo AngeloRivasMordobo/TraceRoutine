@@ -12,16 +12,15 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isHit, type DateKey } from '../../engine';
 import { formatNumber, t } from '../../i18n';
-import { clock, currentStep, isRunning, leftMs, NO_TIMER, runOver, stepsNow, type Routine, type Run, type RunStep } from '../../routines/routineModel';
+import { currentStep, isRunning, leftMs, NO_TIMER, runOver, stepsNow, type Routine, type Run, type RunStep } from '../../routines/routineModel';
 import { useLog, useLogLookup } from '../../store/appStore';
 import { Bar, Button, Kicker, TextLink, Title } from '../components';
 import { Help } from '../controls';
 import { ActivityIcon } from '../icons';
 import { useTheme } from '../theme';
+import { TimerFace } from '../timer/TimerFace';
 import { activityColor, font, radius, rgba, space, TOUCH, track } from '../tokens';
 
-/** The timer's readout, in the platform's monospace as every number the canvas draws. */
-const CLOCK_SIZE = 44;
 /** The step's icon, in a tile tinted with its activity's hue, as the first-activity screen draws its suggestions. */
 const TILE = 72;
 
@@ -113,21 +112,9 @@ export function RunView({ routine, steps: offered, run, now, day, onDone, onSkip
         {logged ? (
           <LoggedLine step={step} day={day} />
         ) : minutes !== null ? (
-          <View style={styles.timer}>
-            <Text
-              accessibilityRole="timer"
-              accessibilityLabel={ended ? t('routines.timeUp') : t('routines.timeLeft', { time: clock(left) })}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[styles.clock, { color: ended ? th.accentText : th.text }]}>
-              {clock(left)}
-            </Text>
-            {ended ? (
-              <Text style={[styles.sub, { color: th.accentText }]}>{t('routines.timeUp')}</Text>
-            ) : (
-              <Button testID="run-timer" variant="secondary" label={t(counting ? 'routines.pauseTimer' : started ? 'routines.resumeTimer' : 'routines.startTimer')} onPress={onToggleTimer} style={styles.timerButton} />
-            )}
-          </View>
+          <TimerFace left={left} ended={ended}>
+            <Button testID="run-timer" variant="secondary" label={t(counting ? 'routines.pauseTimer' : started ? 'routines.resumeTimer' : 'routines.startTimer')} onPress={onToggleTimer} style={styles.timerButton} />
+          </TimerFace>
         ) : null}
       </ScrollView>
       <View style={styles.foot}>
@@ -182,8 +169,6 @@ const styles = StyleSheet.create({
   name: { fontFamily: font.medium, fontSize: font.size.title, letterSpacing: track('title', font.size.title), textAlign: 'center', marginTop: space[6] },
   sub: { fontFamily: font.family, fontSize: font.size.sm, textAlign: 'center', marginTop: space[2] },
   logged: { fontFamily: font.family, fontSize: font.size.md, textAlign: 'center', marginTop: space[6] },
-  timer: { alignItems: 'center', marginTop: space[8] },
-  clock: { fontFamily: font.mono, fontWeight: '500', fontSize: CLOCK_SIZE, fontVariant: ['tabular-nums'] },
   timerButton: { marginTop: space[4], minWidth: 160 },
   foot: { paddingHorizontal: space[6], paddingBottom: space[6] },
   links: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: TOUCH, marginTop: space[2] },

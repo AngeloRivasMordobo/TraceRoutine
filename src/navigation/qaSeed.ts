@@ -27,6 +27,12 @@ export interface QaSeed {
   /** Whether Pro is on until the app is relaunched (`pro=1`), to test the Pro features before the purchase exists. */
   pro: boolean;
   /**
+   * `demo`: until the app is relaunched the app sells Pro from a made-up catalogue that charges nothing (`store=demo`,
+   * src/purchases/demo.ts, TR-96), so the Pro screen can be walked before the products exist in the stores. Left out,
+   * the build sells what its keys let it sell.
+   */
+  store?: 'demo';
+  /**
    * The editor a new activity opens in until the app is relaunched, when the link names one the app has
    * (`editor=conversation`, TR-98). Left out, it is the form.
    */
@@ -58,7 +64,7 @@ export function readQaSeed(url: string): QaSeed | null {
   const data = params.get('data') ?? 'sample';
   if (!isValidKey(today) || !isLang(lang) || !(QA_DATA as readonly string[]).includes(data)) return null;
   const editor = params.get('editor');
-  return { today, lang, data: data as QaData, pro: params.get('pro') === '1', ...(isEditorVariant(editor) ? { editor } : {}) };
+  return { today, lang, data: data as QaData, pro: params.get('pro') === '1', ...(params.get('store') === 'demo' ? { store: 'demo' as const } : {}), ...(isEditorVariant(editor) ? { editor } : {}) };
 }
 
 type Apply = (seed: QaSeed) => Promise<void>;
