@@ -80,8 +80,14 @@ describe('privacy policy text (docs/privacy.html)', () => {
     // (TR-96), it gained "Compras: TraceRoutine Pro" / "Purchases: TraceRoutine Pro", which names RevenueCat and what it
     // receives. The owner approved that text on 2026-12-24 (docs/backlog.md, "Version 1.2"); a change to it needs a new
     // approval. It is public only once this branch reaches main.
-    expect(es).toContain('Última actualización: 24 de diciembre de 2026');
-    expect(en).toContain('Last updated: December 24, 2026');
+    // On 2026-12-25 the owner decided Pro is sold as a month or a year and never as one payment, so one sentence of that
+    // section changed ("as a yearly or a monthly subscription") and the date with it. That change waits for the owner's
+    // approval (APP-STORE-CONNECT.md §8.5, point 7).
+    expect(es).toContain('Última actualización: 25 de diciembre de 2026');
+    expect(en).toContain('Last updated: December 25, 2026');
+    expect(es).toContain('la app ofrece TraceRoutine Pro, como suscripción anual o mensual.');
+    expect(en).toContain('the app offers TraceRoutine Pro, as a yearly or a monthly subscription.');
+    for (const half of [es, en]) expect(half).not.toMatch(/pago único|one-time purchase/i);
     expect(es).toContain('<h2>Compras: TraceRoutine Pro</h2>');
     expect(en).toContain('<h2>Purchases: TraceRoutine Pro</h2>');
     for (const half of [es, en]) expect(half).toContain('<a href="https://www.revenuecat.com/privacy">');

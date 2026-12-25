@@ -58,7 +58,7 @@ In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 re
 - [x] TR-95 Mood and sleep, optional and off by default: one tap a day on Today, a row in Month, a card in Stats; never an activity and never in a count
 - [x] TR-94 Routines: activities run in order with a step-by-step screen and an optional timer; a routine never changes what is due
 - [x] TR-91 home-screen widget (on top of 1.2; on iOS only in a build made with `IOS_WIDGET=1`)
-- [x] TR-96 the Pro purchase (RevenueCat: a year and one payment at the store's prices, restore, no account), on top of 1.2; a build sells where it carries that store's key (`src/purchases/revenuecat.json`), and both keys are in since 2026-12-24
+- [x] TR-96 the Pro purchase (RevenueCat: a year or a month at the store's prices, never one payment since 2026-12-25, restore, no account), on top of 1.2; a build sells where it carries that store's key (`src/purchases/revenuecat.json`), and both keys are in since 2026-12-24
 - [x] TR-166 Trace family links (an activity asked for by TraceObjective or TraceMastery, its id handed back, "Open in" that app), on top of 1.2 since 2026-12-21
 - [ ] Device review on iOS and Android; what remains is listed in `docs/backlog.md` → Progress
 

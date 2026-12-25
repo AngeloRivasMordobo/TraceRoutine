@@ -43,7 +43,7 @@ export function revenueCatBilling(key: string, entitlement: string, ios: boolean
 
   /** Per product, whether its free start still applies. On a failed check every free start is left out: the store's own sheet then says more than the screen, never less. */
   const freeStarts = async (current: PurchasesOffering): Promise<Record<string, boolean>> => {
-    const products = [current.annual, current.lifetime].flatMap((pkg) => (pkg ? [pkg.product.identifier] : []));
+    const products = [current.annual, current.monthly].flatMap((pkg) => (pkg ? [pkg.product.identifier] : []));
     if (!ios) return {};
     try {
       const answers = await sdk.checkTrialOrIntroductoryPriceEligibility(products);

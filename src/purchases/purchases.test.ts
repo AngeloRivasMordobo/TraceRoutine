@@ -66,10 +66,12 @@ const some = (n: number, prefix = 'a') => Array.from({ length: n }, (_, i) => ac
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const YEAR: Owned = { until: '2027-12-20', renews: true, trial: false, manageUrl: null };
+const MONTH: Owned = { until: '2027-01-25', renews: true, trial: false, manageUrl: null };
+/** Pro with no end: no plan the app sells, only what a store may still hold for an account. */
 const FOREVER: Owned = { until: null, renews: false, trial: false, manageUrl: null };
 const PLANS: Plan[] = [
   { id: 'annual', product: 'app.traceroutine.pro.annual', price: 'US$19.99', trial: { n: 7, unit: 'day' } },
-  { id: 'lifetime', product: 'app.traceroutine.pro.lifetime', price: 'US$34.99', trial: null },
+  { id: 'monthly', product: 'app.traceroutine.pro.monthly', price: 'US$2.99', trial: null },
 ];
 
 /** The store, as src/purchases/billing.ts answers: what the account owns (or no answer at all), and how the next purchase ends. */
@@ -239,7 +241,7 @@ describe('which builds sell Pro (src/purchases/revenuecat.json)', () => {
 type Entitlement = Partial<CustomerInfo['entitlements']['active'][string]>;
 const customer = (active: Record<string, Entitlement>, managementURL: string | null = null) => ({ entitlements: { active, all: active, verification: 'NOT_REQUESTED' }, managementURL }) as unknown as CustomerInfo;
 const pkg = (identifier: string, priceString: string, extra: Record<string, unknown> = {}) => ({ identifier, packageType: 'CUSTOM', product: { identifier, priceString, introPrice: null, defaultOption: null, ...extra } }) as unknown as PurchasesPackage;
-const offering = (annual: PurchasesPackage | null, lifetime: PurchasesPackage | null) => ({ identifier: 'default', annual, lifetime, availablePackages: [annual, lifetime].filter(Boolean) }) as unknown as PurchasesOffering;
+const offering = (annual: PurchasesPackage | null, monthly: PurchasesPackage | null) => ({ identifier: 'default', annual, monthly, lifetime: null, availablePackages: [annual, monthly].filter(Boolean) }) as unknown as PurchasesOffering;
 const freeWeek = { price: 0, priceString: 'US$0.00', cycles: 1, period: 'P1W', periodUnit: 'WEEK', periodNumberOfUnits: 1 };
 
 describe('what the account owns', () => {
@@ -249,10 +251,10 @@ describe('what the account owns', () => {
     expect(ownedOf(customer({ other: { isActive: true, expirationDate: null } }), 'pro')).toBeNull();
     expect(ownedOf(customer({ pro: { isActive: false, expirationDate: '2026-01-01T00:00:00Z' } }), 'pro')).toBeNull();
   });
-  it('the one payment: no end and nothing to renew', () => {
+  it('Pro with no end, which the app does not sell and a store may still hold: no end and nothing to renew', () => {
     expect(ownedOf(customer({ pro: { isActive: true, expirationDate: null, willRenew: false, periodType: 'NORMAL' } }), 'pro')).toEqual(FOREVER);
   });
-  it('the year: the day it ends, whether it renews then, and whether it is still in its free days', () => {
+  it('a subscription: the day it ends, whether it renews then, and whether it is still in its free days', () => {
     const end = new Date(2027, 11, 20, 15, 30).toISOString();
     expect(ownedOf(customer({ pro: { isActive: true, expirationDate: end, willRenew: true, periodType: 'NORMAL' } }, 'https://apps.apple.com/account/subscriptions'), 'pro')).toEqual({ ...YEAR, manageUrl: 'https://apps.apple.com/account/subscriptions' });
     expect(ownedOf(customer({ pro: { isActive: true, expirationDate: end, willRenew: false, periodType: 'NORMAL' } }), 'pro')).toEqual({ ...YEAR, renews: false });
@@ -267,17 +269,24 @@ describe('what the account owns', () => {
 
 describe('the plans on offer', () => {
   const annual = pkg('app.traceroutine.pro.annual', 'US$19.99', { introPrice: freeWeek });
-  const lifetime = pkg('app.traceroutine.pro.lifetime', 'US$34.99');
+  const monthly = pkg('app.traceroutine.pro.monthly', 'US$2.99');
 
-  it('are the year and the one payment, the year first, each at the store\'s own price', () => {
-    expect(plansOf(offering(annual, lifetime))).toEqual(PLANS);
-    expect(plansOf(offering(annual, lifetime)).map((p) => p.id)).toEqual([...PLAN_IDS]);
+  it('are the year and the month, the year first, each at the store\'s own price', () => {
+    expect(plansOf(offering(annual, monthly))).toEqual(PLANS);
+    expect(plansOf(offering(annual, monthly)).map((p) => p.id)).toEqual([...PLAN_IDS]);
+    expect([...PLAN_IDS]).toEqual(['annual', 'monthly']);
     // Another country: whatever the store words, the app shows as it is.
-    expect(plansOf(offering(pkg('y', '399,00 MXN'), pkg('l', '$ 34.990')), {}).map((p) => p.price)).toEqual(['399,00 MXN', '$ 34.990']);
+    expect(plansOf(offering(pkg('y', '399,00 MXN'), pkg('m', '$ 2.990')), {}).map((p) => p.price)).toEqual(['399,00 MXN', '$ 2.990']);
+  });
+  it('never one payment (owner decision 2026-12-25): a one-payment package the offering still carried is not offered', () => {
+    const once = pkg('app.traceroutine.pro.lifetime', 'US$34.99');
+    const carried = { ...offering(annual, monthly), lifetime: once, availablePackages: [annual, monthly, once] } as unknown as PurchasesOffering;
+    expect(plansOf(carried)).toEqual(PLANS);
+    expect(plansOf({ ...offering(null, null), lifetime: once, availablePackages: [once] } as unknown as PurchasesOffering)).toEqual([]);
   });
   it('leave out what the store did not return, down to nothing', () => {
     expect(plansOf(offering(annual, null)).map((p) => p.id)).toEqual(['annual']);
-    expect(plansOf(offering(null, lifetime)).map((p) => p.id)).toEqual(['lifetime']);
+    expect(plansOf(offering(null, monthly)).map((p) => p.id)).toEqual(['monthly']);
     expect(plansOf(offering(null, null))).toEqual([]);
     expect(plansOf(null)).toEqual([]);
     expect(plansOf(offering(pkg('y', ''), null))).toEqual([]);
@@ -288,17 +297,19 @@ describe('the plans on offer', () => {
     expect(trialOf(pkg('y', 'US$19.99', { introPrice: { ...freeWeek, periodUnit: 'MONTH', periodNumberOfUnits: 1 } }))).toEqual({ n: 1, unit: 'month' });
     // A cheaper first period is no free start.
     expect(trialOf(pkg('y', 'US$19.99', { introPrice: { ...freeWeek, price: 0.99, priceString: 'US$0.99' } }))).toBeNull();
-    expect(trialOf(lifetime)).toBeNull();
+    expect(trialOf(monthly)).toBeNull();
   });
   it('read Google Play\'s free start from the offer the store would apply', () => {
     const play = pkg('tr_pro:annual', 'US$19.99', { defaultOption: { freePhase: { billingPeriod: { unit: 'WEEK', value: 1, iso8601: 'P1W' } } } });
     expect(trialOf(play)).toEqual({ n: 7, unit: 'day' });
     expect(trialOf(pkg('tr_pro:annual', 'US$19.99', { defaultOption: { freePhase: null } }))).toBeNull();
   });
-  it('drop the free start for an account that already used it, and never give the one payment one', () => {
-    expect(plansOf(offering(annual, lifetime), { 'app.traceroutine.pro.annual': false })[0]?.trial).toBeNull();
-    expect(plansOf(offering(annual, lifetime), { 'app.traceroutine.pro.annual': true })[0]?.trial).toEqual({ n: 7, unit: 'day' });
-    expect(plansOf(offering(annual, pkg('app.traceroutine.pro.lifetime', 'US$34.99', { introPrice: freeWeek })))[1]?.trial).toBeNull();
+  it('drop the free start for an account that already used it, and never give the month one (owner decision 2026-12-25)', () => {
+    expect(plansOf(offering(annual, monthly), { 'app.traceroutine.pro.annual': false })[0]?.trial).toBeNull();
+    expect(plansOf(offering(annual, monthly), { 'app.traceroutine.pro.annual': true })[0]?.trial).toEqual({ n: 7, unit: 'day' });
+    // Whatever the store's record says: an introductory week on the month, or Google Play's free phase on it.
+    expect(plansOf(offering(annual, pkg('app.traceroutine.pro.monthly', 'US$2.99', { introPrice: freeWeek })))[1]).toEqual(PLANS[1]);
+    expect(plansOf(offering(annual, pkg('tr_pro:monthly', 'US$2.99', { defaultOption: { freePhase: { billingPeriod: { unit: 'WEEK', value: 1 } } } })), { 'tr_pro:monthly': true })[1]?.trial).toBeNull();
   });
 });
 
@@ -337,8 +348,8 @@ function fakeSdk(start: { info?: CustomerInfo; offering?: PurchasesOffering | nu
     calls: [] as string[],
     configured: [] as unknown[],
     info: start.info ?? customer({}),
-    offering: start.offering === undefined ? offering(pkg('app.traceroutine.pro.annual', 'US$19.99', { introPrice: freeWeek }), pkg('app.traceroutine.pro.lifetime', 'US$34.99')) : start.offering,
-    eligible: start.eligible ?? { 'app.traceroutine.pro.annual': 2, 'app.traceroutine.pro.lifetime': 3 },
+    offering: start.offering === undefined ? offering(pkg('app.traceroutine.pro.annual', 'US$19.99', { introPrice: freeWeek }), pkg('app.traceroutine.pro.monthly', 'US$2.99')) : start.offering,
+    eligible: start.eligible ?? { 'app.traceroutine.pro.annual': 2, 'app.traceroutine.pro.monthly': 3 },
     purchase: null as (() => Promise<{ customerInfo: CustomerInfo }>) | null,
     listeners: new Set<(info: CustomerInfo) => void>(),
     refuses: false,
@@ -384,7 +395,7 @@ describe('the store behind RevenueCat (src/purchases/billing.ts)', () => {
     const { revenueCatBilling } = await import('./billing');
     const apple = fakeSdk();
     expect(await revenueCatBilling(KEYS.ios, 'pro', true, apple.load)!.plans()).toEqual(PLANS);
-    expect(apple.sdk.calls).toEqual(['getOfferings', 'eligibility app.traceroutine.pro.annual,app.traceroutine.pro.lifetime']);
+    expect(apple.sdk.calls).toEqual(['getOfferings', 'eligibility app.traceroutine.pro.annual,app.traceroutine.pro.monthly']);
     const used = fakeSdk({ eligible: { 'app.traceroutine.pro.annual': 1 } });
     expect((await revenueCatBilling(KEYS.ios, 'pro', true, used.load)!.plans())[0]).toEqual({ ...PLANS[0], trial: null });
     // An answer that cannot be had promises no free days: the store's own sheet then says more, never less.
@@ -408,9 +419,9 @@ describe('the store behind RevenueCat (src/purchases/billing.ts)', () => {
     const { revenueCatBilling } = await import('./billing');
     const { sdk, load } = fakeSdk();
     const billing = revenueCatBilling(KEYS.ios, 'pro', true, load)!;
-    sdk.purchase = async () => ({ customerInfo: proInfo });
-    expect(await billing.buy('lifetime')).toEqual({ status: 'owned', owned: FOREVER });
-    expect(sdk.calls).toContain('purchase app.traceroutine.pro.lifetime');
+    sdk.purchase = async () => ({ customerInfo: customer({ pro: { isActive: true, expirationDate: new Date(2027, 0, 25, 12).toISOString(), willRenew: true, periodType: 'NORMAL' } }) });
+    expect(await billing.buy('monthly')).toEqual({ status: 'owned', owned: MONTH });
+    expect(sdk.calls).toContain('purchase app.traceroutine.pro.monthly');
     // Paid, the entitlement not there yet: the store confirms it later.
     sdk.purchase = async () => ({ customerInfo: customer({}) });
     expect(await billing.buy('annual')).toEqual({ status: 'pending' });
@@ -583,7 +594,7 @@ describe('a build that sells Pro', () => {
     const { appStore, store, service } = await launch({ os: 'ios', keys: KEYS });
     for (const outcome of [{ status: 'cancelled' }, { status: 'failed' }, { status: 'pending' }] as Outcome[]) {
       store.nextBuy = outcome;
-      expect(await service.buyPro('lifetime')).toEqual(outcome);
+      expect(await service.buyPro('monthly')).toEqual(outcome);
       expect(appStore.getState().pro).toBe(false);
     }
     expect(disk.settings.pro).toBeUndefined();
@@ -677,7 +688,7 @@ describe('a QA build\'s demo store (traceroutine://qa/seed …&store=demo)', () 
     expect(service.shopNow().plans).toEqual(DEMO_PLANS);
     for (const plan of DEMO_PLANS) expect(plan.price).toMatch(/^DEMO /);
     expect(store.made).toEqual([]); // RevenueCat is never asked
-    expect(await service.buyPro('lifetime')).toEqual({ status: 'owned', owned: FOREVER });
+    expect(await service.buyPro('monthly')).toEqual({ status: 'owned', owned: { until: '2099-12-31', renews: true, trial: false, manageUrl: null } });
     expect(owned.hasPro()).toBe(true);
     expect(appStore.getState().pro).toBe(true);
     expect(disk.settings.pro).toBeUndefined();

@@ -705,10 +705,11 @@ function purchaseStatements(declared: boolean): { claim: string; holds: boolean;
   const prompt = freeLimitPrompt('ios');
   return [
     {
-      claim: 'inAppPurchases is true: TraceRoutine Pro, a year and one payment, bought from Settings with no account and restored there',
+      claim: 'inAppPurchases is true: TraceRoutine Pro, a year or a month and never one payment (owner decision 2026-12-25), bought from Settings with no account and restored there',
       holds:
         sells &&
-        isDeepStrictEqual([...PLAN_IDS], ['annual', 'lifetime']) &&
+        isDeepStrictEqual([...PLAN_IDS], ['annual', 'monthly']) &&
+        read('src/purchases/model.ts').includes("return [plan('annual', offering.annual), plan('monthly', offering.monthly)]") &&
         settings.includes("label={t('settings.proSee')}") &&
         settings.includes("router.navigate('/pro')") &&
         proScreen.includes("label={t('pro.restore')}") &&
@@ -719,11 +720,11 @@ function purchaseStatements(declared: boolean): { claim: string; holds: boolean;
         !/logIn\(|appUserID/.test(billing) &&
         billing.includes('sdk.restorePurchases()'),
       phrases: [
-        ['notes', 'TraceRoutine Pro is sold as in-app purchases: a yearly auto-renewable subscription and a one-time purchase, with no account.'],
+        ['notes', 'TraceRoutine Pro is sold as in-app purchases: two auto-renewable subscriptions, yearly and monthly, with no account.'],
         ['notes', `Settings → "${ui('en', 'settings.proSee')}" opens the screen with both plans, "${ui('en', 'pro.restore')}", "${ui('en', 'pro.terms')}" and "${ui('en', 'pro.privacy')}"`],
         ['notes', `The purchase needs no account: it stays with the App Store account, and "${ui('en', 'pro.restore')}" brings it back on another iPhone.`],
-        ['supportEn', `It is in Settings → "${ui('en', 'settings.proSee')}", as a yearly subscription or as a one-time purchase, paid with your store account, with no account to create in the app.`],
-        ['supportEs', `Está en Ajustes → "${ui('es', 'settings.proSee')}", como suscripción anual o como pago único, y se paga con tu cuenta de la tienda, sin crear ninguna cuenta en la app.`],
+        ['supportEn', `It is in Settings → "${ui('en', 'settings.proSee')}", as a yearly or a monthly subscription, paid with your store account, with no account to create in the app.`],
+        ['supportEs', `Está en Ajustes → "${ui('es', 'settings.proSee')}", como suscripción anual o mensual, y se paga con tu cuenta de la tienda, sin crear ninguna cuenta en la app.`],
         ['supportEn', `tap "${ui('en', 'pro.restore')}" on that same screen`],
         ['supportEs', `toca "${ui('es', 'pro.restore')}" en esa misma pantalla`],
       ],
