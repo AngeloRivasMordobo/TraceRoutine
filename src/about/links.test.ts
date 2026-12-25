@@ -81,8 +81,8 @@ describe('privacy policy text (docs/privacy.html)', () => {
     // receives. The owner approved that text on 2026-12-24 (docs/backlog.md, "Version 1.2"); a change to it needs a new
     // approval. It is public only once this branch reaches main.
     // On 2026-12-25 the owner decided Pro is sold as a month or a year and never as one payment, so one sentence of that
-    // section changed ("as a yearly or a monthly subscription") and the date with it. That change waits for the owner's
-    // approval (APP-STORE-CONNECT.md §8.5, point 7).
+    // section changed ("as a yearly or a monthly subscription") and the date with it. The owner approved that change the
+    // same day (APP-STORE-CONNECT.md §8.5, point 7); another change needs a new approval.
     expect(es).toContain('Última actualización: 25 de diciembre de 2026');
     expect(en).toContain('Last updated: December 25, 2026');
     expect(es).toContain('la app ofrece TraceRoutine Pro, como suscripción anual o mensual.');
