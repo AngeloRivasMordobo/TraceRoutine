@@ -49,7 +49,7 @@ cellState(activity, date, today, lookup);         // done | min | skip | pending
 
 ## Wave 5 status (v1.1, on `feat/v1.1`)
 
-In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 release branch, and waiting for device QA. No build sent to a store sells Pro yet: the stores' keys are in the code since 2026-12-24, so the next builds made from `feat/v1.2` do, and until then the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
+In code on the branch `feat/v1.1` (a draft pull request), on top of the 1.0.1 release branch, and waiting for device QA. Nothing published or in review sells Pro yet: the stores' keys are in the code since 2026-12-24, so builds made from `feat/v1.2` since then do, and the first two are with the testers since 2026-12-25 (TestFlight and Google Play's internal testing). In a build without the keys the Pro features show only in a QA build opened with the seed link's `&pro=1` (`CLAUDE.md`).
 
 - [x] TR-98 Appearance in Settings: cell style (filled, outlined, dots), Today as a list or as blocks, colours per activity or a single one; a conversational editor as an experiment no store build shows
 - [x] TR-92 Share a month as an image, square or story, with or without the activities' names; once each calendar month on the free plan
